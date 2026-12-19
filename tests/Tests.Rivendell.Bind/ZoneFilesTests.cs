@@ -56,7 +56,7 @@ public sealed class ZoneFilesTests : IDisposable
 
 	// BIND is another user in the same group, and writes its signed copies and journals beside the zone files (#28)
 	[Fact]
-	public async Task Only_The_Zones_Folder_Can_Be_Written_To_By_The_Group()
+	public async Task The_Zones_Folder_Can_Be_Written_To_By_The_Group()
 	{
 		if (OperatingSystem.IsWindows())
 		{
@@ -64,18 +64,12 @@ public sealed class ZoneFilesTests : IDisposable
 			return; // the analyser doesn't know that Skip never returns
 		}
 
-		// Arrange
-		var shared = new BindPaths(folder.FullName + "/bind");
-
 		// Act
-		var result = await ZoneFiles.PutZoneAsync(
-			shared, (_, _, _) => R.Wrap(new ProcessOutput(0, "OK", "")).AsTask(), ExampleCom, "one", Ct);
+		var result = await PutAsync("one");
 
 		// Assert
 		result.AssertOk();
-		Assert.True(File.GetUnixFileMode(shared.Directory + "/zones").HasFlag(UnixFileMode.GroupWrite));
-		Assert.False(File.GetUnixFileMode(shared.Directory).HasFlag(UnixFileMode.GroupWrite));
-		Assert.False(File.GetUnixFileMode(shared.ZonePath(ExampleCom)).HasFlag(UnixFileMode.GroupWrite));
+		Assert.True(File.GetUnixFileMode(Path.GetDirectoryName(ZonePath)!).HasFlag(UnixFileMode.GroupWrite));
 	}
 
 	// BIND obeys every one of these, except where it is only text, which is refused too because that is simpler

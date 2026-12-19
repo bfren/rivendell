@@ -149,6 +149,12 @@ exit 1
 "@ | docker exec -i $name sh
     if ($LASTEXITCODE -ne 0) { throw 'BIND could not sign a zone.' }
 
+    # but it can't edit the app's files, or replace zones.conf
+    foreach ($path in $bind, "$bind/zones.conf", "$bind/zones/example.com.db") {
+        docker exec $name s6-setuidgid named test ! -w $path
+        if ($LASTEXITCODE -ne 0) { throw "BIND can write to $path." }
+    }
+
     $form = @{ gone = 'yes' }
     Invoke-WebRequest "$base/zones/1/remove" -Method Post -Body $form -Headers $headers -WebSession $session | Out-Null
     $files = (docker exec $name ls "$bind/zones") -join ' '
