@@ -92,6 +92,25 @@ public class EditorTests
 			Assert.Empty(fixture.Calls);
 		}
 
+		[Theory]
+		[InlineData("0", "contactemail")]
+		[InlineData("0", "issue 0 x\nevil 300 IN A 192.0.2.66 ;")] // would add a record: the tag isn't quoted
+		[InlineData("7", "issue")]
+		public async Task A_Choice_That_The_Form_Does_Not_Offer_Is_Refused(string flags, string tag)
+		{
+			// Arrange
+			using var fixture = await PublishFixture.CreateAsync();
+			var zone = await fixture.AddAsync();
+
+			// Act
+			var result = await AddAsync(
+				fixture, zone, $"type=CAA|name=|ttl=3600|flags={flags}|tag={tag}|data=ca.example");
+
+			// Assert
+			Assert.Equal(["data"], Refused(result).Fields.Where(x => !x.Problems.IsEmpty).Select(x => x.Key));
+			Assert.Single((await fixture.LoadAsync(zone.Id)).Records);
+		}
+
 		[Fact]
 		public async Task A_Clash_Is_Shown_On_The_Form_And_Beside_The_Other_Record()
 		{
