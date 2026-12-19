@@ -11,7 +11,10 @@ namespace Rivendell.Domain;
 /// </summary>
 public static class ZoneFile
 {
-	private const uint ApexNsTtl =
+	/// <summary>
+	/// The TTL of the NS records made from the providers, in seconds.
+	/// </summary>
+	public const uint ApexNsTtl =
 		86400;
 
 	/// <summary>

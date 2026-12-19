@@ -16,6 +16,13 @@ namespace Rivendell.Bind;
 public sealed record Swap(string Path, bool HadPrevious);
 
 /// <summary>
+/// What <c>named-checkzone</c> said about a zone file.
+/// </summary>
+/// <param name="Passed">Whether BIND would load it.</param>
+/// <param name="Output">Everything the tool printed.</param>
+public sealed record ZoneCheck(bool Passed, string Output);
+
+/// <summary>
 /// Checks the files BIND reads and puts them in place.
 /// </summary>
 public static class ZoneFiles
@@ -55,14 +62,53 @@ public static class ZoneFiles
 	{
 		var path = paths.ZonePath(zone);
 
-		// -k fail: named refuses to load a bad host name, but without this the tool only warns about it
-		// -i local: the default, full, looks up names outside the zone, so a check would need the network (#11)
 		return
 			from temp in WriteAsync(path + ".tmp", text, ct)
-			from output in run("named-checkzone", ["-k", "fail", "-i", "local", zone.Value, temp], ct)
+			from output in RunCheckZoneAsync(run, zone, temp, ct)
 			from passed in output.MustSucceed("named-checkzone")
 			from swap in R.Try(() => Replace(path, temp))
 			select swap;
+	}
+
+	/// <summary>
+	/// Check a zone file with <c>named-checkzone</c>, and change nothing.
+	/// </summary>
+	/// <param name="paths">Where to write a temporary file, which is deleted again.</param>
+	/// <param name="run">Runs the tool.</param>
+	/// <param name="zone">The zone name.</param>
+	/// <param name="text">The zone file.</param>
+	/// <param name="ct">Cancellation token.</param>
+	/// <returns>
+	/// What the tool said, whether or not it refused the file, or a failure if it could not be run or the temporary
+	/// file could not be written.
+	/// </returns>
+	public static async Task<Result<ZoneCheck>> CheckZoneAsync(
+		BindPaths paths,
+		RunTool run,
+		DomainName zone,
+		string text,
+		CancellationToken ct)
+	{
+		// a name of its own, because a publish or another check of the same zone can run at the same time
+		var path = $"{paths.ZonePath(zone)}.{Guid.NewGuid():N}.check";
+		try
+		{
+			return await (
+				from temp in WriteAsync(path, text, ct)
+				from output in RunCheckZoneAsync(run, zone, temp, ct)
+				select new ZoneCheck(
+					output.ExitCode == 0,
+					(output.StdOut + output.StdErr).Trim().Replace(temp, "zone file", StringComparison.Ordinal)));
+		}
+		finally
+		{
+			// ignored: a file left behind does no harm, and there may be no folder to delete it from
+			_ = R.Try(() =>
+			{
+				File.Delete(path);
+				return true;
+			});
+		}
 	}
 
 	/// <summary>
@@ -138,6 +184,15 @@ public static class ZoneFiles
 			? true
 			: R.Fail("{Tool} failed: {Output}", tool, (output.StdOut + output.StdErr).Trim())
 				.WithKind(FailureKind.Invalid);
+
+	// -k fail: named refuses to load a bad host name, but without this the tool only warns about it
+	// -i local: the default, full, looks up names outside the zone, so a check would need the network (#11)
+	private static Task<Result<ProcessOutput>> RunCheckZoneAsync(
+		RunTool run,
+		DomainName zone,
+		string path,
+		CancellationToken ct) =>
+		run("named-checkzone", ["-k", "fail", "-i", "local", zone.Value, path], ct);
 
 	private static Task<Result<string>> WriteAsync(string path, string text, CancellationToken ct) =>
 		R.TryAsync(async () =>
