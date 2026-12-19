@@ -445,6 +445,7 @@ public sealed record Caa(byte Flags, string Tag, string Value) : RData;
 public sealed record Ns(DomainName Host) : RData;          // delegations below the apex only
 public sealed record Raw(string Type, string Text) : RData; // TLSA, SSHFP, HTTPS… validated by named-checkzone only
 
+// An unsaved record has its own negative Id, so a Problem can be traced to it.
 public sealed record Record(long Id, OwnerName Name, uint Ttl, RData Data, Maybe<string> Ddns);
 public sealed record Zone(long Id, DomainName Name, uint Serial, uint DefaultTtl, Soa Soa, DnssecState Dnssec,
                           ImmutableArray<Provider> Providers, ImmutableArray<Record> Records);
@@ -492,6 +493,7 @@ Using Wrap, steps 2–9 form one railway: each step returns a `Result`, and the 
 Errors block publishing. Warnings are shown but allowed. `Validate` returns both lists, each problem naming its record and field (§4.4), and the publish pipeline turns any errors into a single `Failure` ([#5](https://github.com/bfren/rivendell/issues/5)).
 
 - **Owner names:** labels of 1–63 octets; the whole name at most 253; letters, digits and hyphen, plus `_` for service labels; `*` only as the whole leftmost label.
+- **Host names:** the owners of A, AAAA and MX records, and the targets of MX, SRV and NS, can't have underscores, or a hyphen at either end of a label. BIND refuses to load the whole zone otherwise.
 - **Targets:** stored absolute. The UI accepts `host`, `host.example.com` or `host.example.com.` and normalises, which prevents the classic missing-dot bug. A name with no dot is relative to the zone; a name with a dot is already complete, so `a.b` in `example.com` is `a.b.`, not `a.b.example.com.`.
 - **CNAME:** not at the apex; nothing else may exist at the same name; at most one CNAME per name.
 - **Apex NS:** generated from providers and never user-editable. User NS records are allowed only *below* the apex (delegations). Warn when a delegation needs glue and has none.
@@ -502,7 +504,9 @@ Errors block publishing. Warnings are shown but allowed. `Validate` returns both
 - **CAA:** flags 0 or 128; tags `issue`, `issuewild` and `iodef` get guided fields; others go through `Raw`.
 - **TTL:** one of 60, 120, 300, 900, 1800, 3600, 10800, 21600 or 86400 (the choices 1984 offers, plus 60). Any other value is an error. DDNS records default to 300. Import rounds other values down to the nearest of these (or up to 60) and shows the change in the preview.
 - **Data:** must be the same after being rendered and parsed again, so nothing typed into a record can change another line of the zone file.
-- **Final gate:** `named-checkzone` on the rendered file, with integrity checks limited to in-zone data so it never needs network access (§12).
+- **Generated types:** SOA and the records BIND adds when signing (DNSKEY, RRSIG, NSEC, NSEC3, NSEC3PARAM, CDS, CDNSKEY) are refused, and import drops them with a note. A key left over from an old host would otherwise be served beside BIND's own.
+- **SOA expire:** longer than refresh and retry together, and at most 30 days, when signatures are renewed (§6.1).
+- **Final gate:** `named-checkzone -k fail` on the rendered file (without `-k fail` it only warns about a bad host name that `named` then refuses to load), with integrity checks limited to in-zone data so it never needs network access (§12).
 
 ### 4.7 Zone rendering
 
