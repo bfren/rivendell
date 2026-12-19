@@ -1,0 +1,166 @@
+using System.Collections.Immutable;
+using Wrap;
+
+namespace Rivendell.Domain;
+
+/// <summary>
+/// The rules a zone must follow before it is published (design §4.6).
+/// </summary>
+public static class ZoneRules
+{
+    /// <summary>
+    /// Check a zone against every rule. <c>named-checkzone</c> still has the final say on the rendered file.
+    /// </summary>
+    /// <param name="zone">The zone, with any change already applied.</param>
+    /// <returns>Every problem found. The zone can be rendered and published if there are no errors.</returns>
+    public static Validation Validate(Zone zone)
+    {
+        var names = zone.Records.ToLookup(r => r.Name.In(zone.Name), r => r.Data);
+
+        return new(
+            Errors:
+            [
+                .. ProviderErrors(zone),
+                .. DefaultTtlErrors(zone),
+                .. zone.Records.SelectMany(r => RecordErrors(r, zone.Name)),
+                .. CnameErrors(zone.Records),
+                .. NullMxErrors(zone.Records),
+                .. MixedTtlErrors(zone.Records),
+                .. DuplicateErrors(zone.Records),
+            ],
+            Warnings:
+            [
+                .. zone.Records.SelectMany(r => RecordWarnings(r, r.Name.In(zone.Name), names)),
+            ]);
+    }
+
+    private static IEnumerable<Problem> ProviderErrors(Zone zone)
+    {
+        if (!zone.Providers.Any(p => p.NsNames.Length > 0))
+        {
+            yield return new(M.None, ProblemField.Providers, "Choose at least one provider with a nameserver");
+        }
+
+        // the key name is written into zones.conf, so it must not be able to close the quotes around it
+        foreach (var provider in zone.Providers)
+        {
+            if (provider.TsigKey is Some<string>(var key) && !key.Split('.').All(Label.IsValid))
+            {
+                yield return new(
+                    M.None, ProblemField.Providers, $"The TSIG key name for {provider.Name} is not valid");
+            }
+        }
+    }
+
+    private static IEnumerable<Problem> DefaultTtlErrors(Zone zone)
+    {
+        if (!RecordTtl.Allowed.Contains(zone.DefaultTtl))
+        {
+            yield return new(M.None, ProblemField.DefaultTtl, "Choose one of the listed TTLs");
+        }
+    }
+
+    private static IEnumerable<Problem> RecordErrors(Record record, DomainName zone)
+    {
+        if (record.Name.In(zone).Length - 1 > DomainName.MaxLength)
+        {
+            yield return About(record, ProblemField.Name, "The name is too long once the zone name is added");
+        }
+
+        if (!RecordTtl.Allowed.Contains(record.Ttl))
+        {
+            yield return About(record, ProblemField.Ttl, "Choose one of the listed TTLs");
+        }
+
+        // data that doesn't survive being written and read back would not be what is published
+        var type = RDataText.TypeOf(record.Data);
+        var problem = RDataText.Parse(type, RDataText.Render(record.Data)) switch
+        {
+            Ok<RData>(var same) when same == record.Data => string.Empty,
+            Ok<RData> => $"This is not valid data for a record of type {type}",
+            Failure f => f.ToString(),
+        };
+        if (problem.Length > 0)
+        {
+            yield return About(record, ProblemField.Data, problem);
+        }
+
+        if (record.Ddns is Some<string> && record.Data is not (A or Aaaa))
+        {
+            yield return About(record, ProblemField.Ddns, "Only A and AAAA records can use DDNS");
+        }
+
+        if (record.Data is Ns && record.Name == OwnerName.Apex)
+        {
+            yield return About(
+                record, ProblemField.Name, "The zone's own nameservers come from its providers");
+        }
+
+        if (record.Data is Cname && record.Name == OwnerName.Apex)
+        {
+            yield return About(record, ProblemField.Name, "The zone itself can't be a CNAME");
+        }
+
+        if (record.Data is Cname(var target) && target == DomainName.Root
+            || record.Data is Ns(var host) && host == DomainName.Root)
+        {
+            yield return About(record, ProblemField.Data, "The target must be a name, not '.'");
+        }
+    }
+
+    private static IEnumerable<Problem> CnameErrors(ImmutableArray<Record> records) =>
+        from set in records.GroupBy(r => r.Name)
+        where set.Count() > 1 && set.Any(r => r.Data is Cname)
+        from record in set
+        select About(record, ProblemField.Name, "A CNAME must be the only record at its name");
+
+    private static IEnumerable<Problem> NullMxErrors(ImmutableArray<Record> records) =>
+        from set in records.Where(r => r.Data is Mx).GroupBy(r => r.Name)
+        from record in set
+        where record.Data is Mx(var preference, var exchange)
+            && exchange == DomainName.Root
+            && (preference != 0 || set.Count() > 1)
+        select About(record, ProblemField.Data, "'.' means no mail, so it must be the only MX, with preference 0");
+
+    private static IEnumerable<Problem> MixedTtlErrors(ImmutableArray<Record> records) =>
+        from set in records.GroupBy(r => (r.Name, Type: RDataText.TypeOf(r.Data)))
+        where set.Select(r => r.Ttl).Distinct().Count() > 1
+        from record in set
+        select About(
+            record, ProblemField.Ttl, $"Every {set.Key.Type} record at {set.Key.Name} must have the same TTL");
+
+    private static IEnumerable<Problem> DuplicateErrors(ImmutableArray<Record> records) =>
+        from set in records.GroupBy(r => (r.Name, r.Data))
+        from record in set.Skip(1)
+        select About(record, ProblemField.Data, "There is already an identical record");
+
+    private static IEnumerable<Problem> RecordWarnings(
+        Record record, string owner, ILookup<string, RData> names)
+    {
+        var target = record.Data switch
+        {
+            Mx(_, var exchange) => exchange.Value,
+            Srv(_, _, _, var host) => host.Value,
+            Ns(var host) => host.Value,
+            A or Aaaa or Cname or Txt or Caa or Raw => string.Empty,
+        };
+
+        if (names[target].Any(d => d is Cname))
+        {
+            yield return About(
+                record, ProblemField.Data, $"{target} is a CNAME, so some resolvers won't follow it (RFC 2181)");
+        }
+
+        // a nameserver inside the zone it serves can't be looked up without its address here
+        if (record.Data is Ns
+            && (target == owner || target.EndsWith("." + owner, StringComparison.Ordinal))
+            && !names[target].Any(d => d is A or Aaaa))
+        {
+            yield return About(
+                record, ProblemField.Data, $"{target} is inside the delegated zone, so it needs an address here");
+        }
+    }
+
+    private static Problem About(Record record, string field, string message) =>
+        new(record.Id, field, message);
+}
