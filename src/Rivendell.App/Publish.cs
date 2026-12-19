@@ -42,6 +42,12 @@ public sealed record EditZone(long ZoneId, Func<Zone, Result<Zone>> Apply, strin
 public sealed record RemoveZone(long ZoneId) : PublishRequest;
 
 /// <summary>
+/// Add a provider. No zone uses it yet, so nothing is published.
+/// </summary>
+/// <param name="Provider">The provider. Its ID is ignored.</param>
+public sealed record AddProvider(Provider Provider) : PublishRequest;
+
+/// <summary>
 /// Change a provider, and publish every zone that uses it. If one of them can't be published, nothing changes.
 /// </summary>
 /// <param name="ProviderId">The provider's ID.</param>
@@ -71,6 +77,32 @@ public static class PublishReason
 
 	/// <summary>A provider that serves it changed.</summary>
 	public const string Provider = "provider";
+}
+
+/// <summary>
+/// Problems held in the arguments of a <see cref="Failure"/>, so that it can still say which record and field each one
+/// is about.
+/// </summary>
+/// <param name="Items">The problems.</param>
+public sealed record Problems(ImmutableArray<Problem> Items)
+{
+	/// <summary>
+	/// Return the problems that a failure holds.
+	/// </summary>
+	/// <param name="failure">The failure.</param>
+	/// <returns>The problems, or one about nothing in particular with the failure's message if it holds none.</returns>
+	public static ImmutableArray<Problem> In(Failure failure) =>
+		[
+			.. failure.Args.OfType<Problems>().SelectMany(x => x.Items)
+				.DefaultIfEmpty(new(M.None, string.Empty, failure.ToString())),
+		];
+
+	/// <summary>
+	/// Return the messages.
+	/// </summary>
+	/// <returns>The messages, with a space between them.</returns>
+	public override string ToString() =>
+		string.Join(" ", Items.Select(x => x.Message));
 }
 
 /// <summary>
@@ -229,10 +261,14 @@ public static class Publish
 		CancellationToken ct) =>
 		request switch
 		{
-			AddZone add => PutAsync(tx, [add.Zone with { Id = 0 }], add.Reason, deps, swaps, ct),
+			AddZone add =>
+				from zone in WithStoredProvidersAsync(tx, add.Zone with { Id = 0 }, ct)
+				from saved in PutAsync(tx, [zone], add.Reason, deps, swaps, ct)
+				select saved,
 			EditZone edit =>
 				from old in ZoneStore.LoadAsync(tx, edit.ZoneId, ct)
-				from zone in Edit(old, edit).AsTask()
+				from edited in Edit(old, edit).AsTask()
+				from zone in WithStoredProvidersAsync(tx, edited, ct)
 				from saved in PutAsync(tx, [zone], edit.Reason, deps, swaps, ct)
 				select saved,
 			RemoveZone remove =>
@@ -241,6 +277,9 @@ public static class Publish
 				from marked in PendingStore.MarkAsync(tx, zone.Name, ct)
 				from newConf in PutConfAsync(tx, deps, swaps, ct)
 				select new Saved([zone], [], Removed: true, newConf),
+			AddProvider add =>
+				from stored in ProviderStore.SaveAsync(tx, add.Provider with { Id = 0 }, ct)
+				select new Saved([], [], Removed: false, NewConf: false),
 			EditProvider edit =>
 				from old in ProviderStore.LoadAsync(tx, edit.ProviderId, ct)
 				from provider in edit.Apply(old).AsTask()
@@ -257,6 +296,11 @@ public static class Publish
 			? R.True
 			: R.Fail("A zone can't be renamed. Add a new one instead.").WithKind(FailureKind.Invalid)
 		select zone with { Serial = old.Serial };
+
+	// a provider may have changed since whoever asked for this loaded it, and its details go into the files
+	private static Task<Result<Zone>> WithStoredProvidersAsync(SqliteTransaction tx, Zone zone, CancellationToken ct) =>
+		from providers in zone.Providers.Select(x => ProviderStore.LoadAsync(tx, x.Id, ct)).CollectAsync()
+		select zone with { Providers = [.. providers] };
 
 	private static ImmutableArray<Zone> Using(ImmutableArray<Zone> zones, long providerId) =>
 		[.. zones.Where(zone => zone.Providers.Any(x => x.Id == providerId))];
@@ -317,9 +361,6 @@ public static class Publish
 		select put;
 
 	private static Failure Invalid(Zone zone, ImmutableArray<Problem> errors) =>
-		R.Fail(
-			"The zone {Zone} is not valid: {Problems}",
-			zone.Name.Value,
-			string.Join(" ", errors.Select(x => x.Message)))
+		R.Fail("The zone {Zone} is not valid: {Problems}", zone.Name.Value, new Problems(errors))
 			.WithKind(FailureKind.Invalid);
 }
