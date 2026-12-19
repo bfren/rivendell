@@ -60,6 +60,8 @@ public static class Deps
 		return new(
 			Zones: ct => Db.ReadAsync(db, tx => ZoneStore.AllAsync(tx, ct), ct),
 			Zone: (id, ct) => Db.ReadAsync(db, tx => ZoneStore.LoadAsync(tx, id, ct), ct),
+			History: (zone, ct) => Db.ReadAsync(db, tx => SnapshotStore.ListAsync(tx, zone, ct), ct),
+			Snapshot: (zone, id, ct) => Db.ReadAsync(db, tx => SnapshotStore.LoadAsync(tx, zone, id, ct), ct),
 			Providers: ct => Db.ReadAsync(db, tx => ProviderStore.AllAsync(tx, ct), ct),
 			Pending: ct => Db.ReadAsync(db, tx => PendingStore.AllAsync(tx, ct), ct),
 			Check: (zone, text, ct) => ZoneFiles.CheckZoneAsync(paths, run, zone, text, ct),

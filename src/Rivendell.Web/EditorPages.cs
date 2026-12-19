@@ -43,6 +43,25 @@ internal static class EditorPages
 		Respond.Page(
 			await WithZone(ctx, id => ZonePages.CheckAsync(id, deps, ctx.RequestAborted)), Slices.ZoneText.Create);
 
+	public static async Task<IResult> History(HttpContext ctx, EditorDeps deps) =>
+		Respond.Page(
+			await WithZone(ctx, id => HistoryPages.ViewAsync(id, deps, ctx.RequestAborted)), Slices.History.Create);
+
+	public static async Task<IResult> Snapshot(HttpContext ctx, EditorDeps deps) =>
+		Respond.Page(
+			await WithSnapshot(ctx, (zone, id) => HistoryPages.FileAsync(zone, id, deps, ctx.RequestAborted)),
+			Slices.ZoneText.Create);
+
+	public static async Task<IResult> Restoration(HttpContext ctx, EditorDeps deps) =>
+		Respond.Page(
+			await WithSnapshot(ctx, (zone, id) => HistoryPages.RestorationAsync(zone, id, deps, ctx.RequestAborted)),
+			Slices.Form.Create);
+
+	public static async Task<IResult> RestoreSnapshot(HttpContext ctx, EditorDeps deps) =>
+		Respond.Submitted(
+			await WithSnapshot(ctx, (zone, id) => HistoryPages.RestoreAsync(zone, id, deps, ctx.RequestAborted)),
+			Slices.Form.Create);
+
 	public static async Task<IResult> Settings(HttpContext ctx, EditorDeps deps) =>
 		Respond.Page(
 			await WithZone(ctx, id => ZoneForms.SettingsAsync(id, deps, ctx.RequestAborted)), Slices.Form.Create);
@@ -121,4 +140,7 @@ internal static class EditorPages
 
 	private static Task<Result<T>> WithRecord<T>(HttpContext ctx, Func<long, long, Task<Result<T>>> f) =>
 		WithZone(ctx, zone => Parse.Id(ctx, "record").BindAsync(record => f(zone, record)));
+
+	private static Task<Result<T>> WithSnapshot<T>(HttpContext ctx, Func<long, long, Task<Result<T>>> f) =>
+		WithZone(ctx, zone => Parse.Id(ctx, "snapshot").BindAsync(snapshot => f(zone, snapshot)));
 }

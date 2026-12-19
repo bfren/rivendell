@@ -173,6 +173,7 @@ public sealed class SiteTests : IAsyncLifetime
 		[
 			"/", "/zones/new", "/zones/import",
 			$"/zones/{zone.Id}", $"/zones/{zone.Id}/file", $"/zones/{zone.Id}/settings",
+			$"/zones/{zone.Id}/history", $"/zones/{zone.Id}/history/1", $"/zones/{zone.Id}/history/1/restore",
 			$"/zones/{zone.Id}/remove", $"/zones/{zone.Id}/records/new", $"/zones/{zone.Id}/records/new?type=SRV",
 			$"/zones/{zone.Id}/records/{zone.Records[0].Id}", "/providers", "/providers/new",
 			$"/providers/{zone.Providers[0].Id}", "/status",
@@ -189,6 +190,8 @@ public sealed class SiteTests : IAsyncLifetime
 		Assert.All(shown.Values, x => Assert.Contains("id=\"main\"", x));
 		Assert.Contains("name=\"port\"", shown[$"/zones/{zone.Id}/records/new?type=SRV"]);
 		Assert.Contains("value=\"192.0.2.1\"", shown[$"/zones/{zone.Id}/records/{zone.Records[0].Id}"]);
+		Assert.Contains($"href=\"/zones/{zone.Id}/history/1/restore\"", shown[$"/zones/{zone.Id}/history"]);
+		Assert.Contains("the old file", shown[$"/zones/{zone.Id}/history/1"]);
 		Assert.Contains("BIND not told yet", shown["/"]);
 		Assert.Contains("BIND has not been told yet", shown[$"/zones/{zone.Id}"]);
 	}
@@ -197,6 +200,8 @@ public sealed class SiteTests : IAsyncLifetime
 	[InlineData("/zones/1")]
 	[InlineData("/zones/x")]
 	[InlineData("/zones/1/records/1")]
+	[InlineData("/zones/1/history")]
+	[InlineData("/zones/1/history/1")]
 	[InlineData("/providers/1")]
 	public async Task A_Page_About_Something_That_Does_Not_Exist_Is_Not_Found(string path)
 	{
@@ -248,7 +253,7 @@ public sealed class SiteTests : IAsyncLifetime
 		return client;
 	}
 
-	// straight into the database, because publishing needs BIND's tools
+	// straight into the database, because publishing needs BIND's tools, with an earlier version in its history
 	private async Task<Zone> SaveZoneAsync()
 	{
 		var name = DomainName.Parse("example.com").AssertOk();
@@ -261,7 +266,7 @@ public sealed class SiteTests : IAsyncLifetime
 					new(0, "Hetzner", [DomainName.Parse("ns1.first-ns.de").AssertOk()], [], [], [], M.None),
 					Ct)).AssertOk();
 				(await PendingStore.MarkAsync(tx, name, Ct)).AssertOk();
-				return await ZoneStore.SaveAsync(
+				var zone = (await ZoneStore.SaveAsync(
 					tx,
 					new(
 						0,
@@ -273,7 +278,15 @@ public sealed class SiteTests : IAsyncLifetime
 						[provider],
 						[new(-1, OwnerName.Apex, 3600, new A(IPAddress.Parse("192.0.2.1")), M.None, M.None)]),
 					DateTimeOffset.UnixEpoch,
-					Ct);
+					Ct)).AssertOk();
+				(await SnapshotStore.AddAsync(
+					tx,
+					zone with { Serial = 2026121800 },
+					"the old file",
+					"edit",
+					DateTimeOffset.UnixEpoch,
+					Ct)).AssertOk();
+				return R.Wrap(zone);
 			},
 			Ct)).AssertOk();
 	}

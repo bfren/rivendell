@@ -184,6 +184,7 @@ public static class ZonePages
 			[
 				new("View zone file", Links.Zone(zone.Id, "/file")),
 				new("Check", Links.Zone(zone.Id, "/check")),
+				new("History", Links.Zone(zone.Id, "/history")),
 				new("Settings and providers", Links.Zone(zone.Id, "/settings")),
 				new("Remove", Links.Zone(zone.Id, "/remove")),
 			],

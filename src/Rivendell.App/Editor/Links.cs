@@ -56,6 +56,16 @@ public static class Links
 			: Zone(zoneId, string.Create(CultureInfo.InvariantCulture, $"/records/{recordId}"));
 
 	/// <summary>
+	/// Return the address of an earlier version of a zone, or of a page below it.
+	/// </summary>
+	/// <param name="zoneId">The zone's ID.</param>
+	/// <param name="snapshotId">The snapshot's ID.</param>
+	/// <param name="page">What to add, such as <c>/restore</c>.</param>
+	/// <returns>The address.</returns>
+	public static string Snapshot(long zoneId, long snapshotId, string page = "") =>
+		Zone(zoneId, string.Create(CultureInfo.InvariantCulture, $"/history/{snapshotId}{page}"));
+
+	/// <summary>
 	/// Return the address of a provider's form.
 	/// </summary>
 	/// <param name="provider">The provider.</param>

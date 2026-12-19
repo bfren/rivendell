@@ -600,6 +600,7 @@ How the pages work ([#16](https://github.com/bfren/rivendell/issues/16)):
 - **A form is sent to the address that shows it.** If it is saved, the answer is a redirect to the next page. If it is refused, the answer is the same page with status 422, what was typed and what is wrong with it. Reloading then shows the form again.
 - **One view renders every form**, from a list of fields that the handler builds.
 - **The providers page** lists, adds and edits providers. It can't delete them yet, and the config snippets come in v1.2.
+- **Restoring a version** ([#18](https://github.com/bfren/rivendell/issues/18)) asks first, then publishes the zone with that version's records and a new serial. Only the records come back, because a snapshot doesn't hold the SOA settings, default TTL or providers as data. If today's rules refuse a record, nothing changes and the page says which one and why.
 - **Removing a zone** asks for a tick to say that the delegation has gone. Nothing checks the registrar until the status checks are built (§4.8).
 
 ### 4.10 Auth and request safety
@@ -632,6 +633,7 @@ v1 runs on ASP.NET, but these rules hold from the first commit:
   - Alternative with no echo endpoint: `wg show wg-rivendell endpoints` on galadriel reports home's current public IPv4.
 - **Debounce:** an address must be seen on two consecutive checks before it counts.
 - **Update:** every record with `ddns = 'home'` gets the new address: A records for IPv4, AAAA for IPv6. A single publish request is queued per affected zone.
+- **Restoring an earlier version** (§4.9) also brings back the home address of that time. So each check must compare every DDNS record with the home IP, and not only act when the IP changes.
 - **TTL:** 300 s on DDNS records. End-to-end, a change usually reaches the providers within a minute, and resolvers within TTL + 1 minute.
 - If IPv6 isn't available at home, AAAA DDNS records are left alone. They are not deleted.
 - A home IP change doesn't affect publishing at all. The tunnel re-establishes from home (keepalive), and the providers only ever see galadriel's address.
