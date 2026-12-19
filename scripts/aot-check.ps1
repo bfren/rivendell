@@ -8,6 +8,7 @@
       - all tests pass;
       - the AOT publish produces no warnings (any warning fails the build);
       - the running app reports Native AOT, loads the SQLite native library, and can run dig;
+      - the app runs as www, which can open the folder that rndc's key is mounted in, and the health check passes;
       - the status page (RazorSlices + layout) and typed query parsing respond;
       - a request without the proxy's header is refused, and a form can be sent with an antiforgery token;
       - a zone can be added, checked and imported, which runs named-checkzone and named-compilezone.
@@ -57,6 +58,13 @@ try {
     if ($aot -notmatch 'aot=yes') { throw 'App is not running as Native AOT.' }
     if ($aot -match 'sqlite=unavailable') { throw 'SQLite native library did not load.' }
     if ($aot -match 'dig=unavailable') { throw 'dig could not be run.' }
+
+    docker exec $name pgrep -u www Rivendell.Web
+    if ($LASTEXITCODE -ne 0) { throw 'The app is not running as www.' }
+    docker exec $name s6-setuidgid www test -x /etc/bind
+    if ($LASTEXITCODE -ne 0) { throw "www can't open /etc/bind, so rndc can't read its key." }
+    docker exec $name bf-healthcheck
+    if ($LASTEXITCODE -ne 0) { throw 'The health check failed.' }
 
     docker exec $name named-checkzone -v
     if ($LASTEXITCODE -ne 0) { throw 'named-checkzone could not be run.' }

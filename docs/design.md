@@ -285,7 +285,7 @@ Notes:
 - **Port clash:** none. The listener is a tunnel address on 5353, so Pi-hole on port 53 doesn't matter, whatever host this runs on.
 - **Transfer access.** A provider with a TSIG key is allowed by key only, and one without by its transfer addresses.
 - **App/BIND split.** The app owns the unsigned zone file and BIND only reads it. With inline signing, BIND writes its signed copy and journals (`*.signed`, `*.jnl`) in the same directory, so the directory must be writable by BIND.
-- **Shared tooling.** The app and BIND share `/var/lib/rivendell/bind`. The app image has BIND's tools but never runs `named`. Both must see the directory at the same path, because `zones.conf` holds full paths. The app's `rndc` uses the key in `/etc/bind/rndc.key`, which must be mounted there and readable by the app's user: the image has none.
+- **Shared tooling.** The app and BIND share `/var/lib/rivendell/bind`. The app image has BIND's tools but never runs `named`. Both must see the directory at the same path, because `zones.conf` holds full paths. The app's `rndc` uses the key in `/etc/bind/rndc.key`, which must be mounted there and readable by the app's user, `www` (UID 1000): the image has none. The folder belongs to `www` in the image. If it is mounted from the host, its owner must be set there: the app doesn't change it at start-up, because that would take BIND's own files too.
 - **The app never needs a DNS listener.** It controls BIND over rndc on loopback. It reads the served (signed) serial with a local SOA query to `10.99.0.2:5353`.
 - **Local resolution.** Because inline signing serves the *signed* zone, an Unbound stub to home BIND would validate correctly. It isn't needed, though: LAN clients resolve through the public path.
 
@@ -328,7 +328,7 @@ Notes:
 | DI | None: `Composition` builds the few objects the host needs by hand. Pure.DI was dropped, because it put its whole API, with 250 broken doc links, into our assembly for very little wiring. DryIoc was tried, and gives trim and AOT warnings ([#20](https://github.com/bfren/rivendell/issues/20)) |
 | DNS status checks | `dig` as a process (alongside `named-checkzone`, `named-compilezone` and `rndc`) |
 | Auth | Caddy forward-auth to Authentik; app trusts identity headers only from the proxy. Antiforgery tokens from ASP.NET Core, which work under Native AOT |
-| Container | Alpine; multi-stage build that compiles the AOT binary **on Alpine** (linux-musl-x64 / linux-musl-arm64) |
+| Container | Multi-stage build that compiles the AOT binary **on Alpine** (linux-musl-x64 / linux-musl-arm64). It runs on `bfren/alpine-s6`, as an S6 service and as `www`, like the other bfren images. Not `bfren/aspnet`, which would add a .NET runtime that the binary doesn't use. This made the image bigger: 58 MB compressed instead of 38 MB on arm64 ([#22](https://github.com/bfren/rivendell/issues/22)) |
 | Local development | A normal build from the host, run in `bfren/aspnet` with BIND's tools (`Dockerfile.dev`, `scripts/run.ps1`), because the AOT build is too slow to repeat after every change ([#21](https://github.com/bfren/rivendell/issues/21)) |
 | Tests | xUnit v3 on Microsoft.Testing.Platform (opted into in `global.json`; the .NET 11 SDK no longer runs these tests through VSTest) + NSubstitute + the Wrap test-support package; the domain layer needs no mocks |
 | Front-end build | None beyond vendored files (dart-sass arrives with Sassy in v2) |

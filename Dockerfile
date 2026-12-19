@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 
-# Rivendell — Native AOT build on Alpine (musl), so the binary links against the libc it runs on.
+# Rivendell — Native AOT build on Alpine, so the binary links against musl, which the live image has too.
 # Any AOT or trim warning fails the publish (TreatWarningsAsErrors in src/Directory.Build.props).
 
 ARG DOTNET_VERSION=11.0
@@ -18,18 +18,27 @@ RUN case "${TARGETARCH}" in \
     esac \
     && dotnet publish src/Rivendell.Web/Rivendell.Web.csproj -c Release -r "${rid}" -o /out
 
-FROM mcr.microsoft.com/dotnet/runtime-deps:${DOTNET_VERSION}-alpine AS final
-# bind-tools has dig and named-checkzone; bind has named-checkconf and rndc.
-# Installing them makes an rndc key, which would be the same for everyone who uses the image: the real one is mounted.
-RUN apk add --no-cache bind bind-tools \
+# The app runs as www, as an S6 service (overlay/). This Alpine must not be older than the build stage's, because a
+# binary may not run on an older musl.
+FROM quay.io/bfren/alpine-s6:alpine3.25-7.1 AS final
+COPY overlay/ /
+COPY Version /tmp/
+# The app loads libssl3 when it runs. bind-tools has dig and named-checkzone; bind has named-checkconf and rndc.
+# Installing bind makes an rndc key, which would be the same for everyone who uses the image: the real one is mounted.
+# Only root and named can open /etc/bind at first, so the app couldn't read that key.
+# BIND's folder gets its owner here and not in ch.d, which would also take the files BIND writes there at every start.
+RUN apk add --no-cache bind bind-tools libssl3 \
     && rm -f /etc/bind/rndc.key \
+    && chmod 755 /etc/bind \
+    && nu -c 'use bf ; bf user add www' \
     && mkdir -p /data /var/lib/rivendell/bind \
-    && chown "${APP_UID}" /data /var/lib/rivendell/bind
-WORKDIR /app
-COPY --from=build /out/ ./
+    && chown www:www /data /var/lib/rivendell/bind \
+    && BF_IMAGE=rivendell BF_VERSION="$(cat /tmp/Version)" bf-install
+COPY --from=build /out/ /app/
+# without DOTNET_CONTENTROOT, the app looks for wwwroot in the S6 service's folder
 ENV ASPNETCORE_HTTP_PORTS=8080 \
+    DOTNET_CONTENTROOT=/app \
+    DOTNET_RUNNING_IN_CONTAINER=true \
     Rivendell__Database=/data/rivendell.db \
     Rivendell__BindDirectory=/var/lib/rivendell/bind
 VOLUME /data /var/lib/rivendell/bind
-USER ${APP_UID}
-ENTRYPOINT ["./Rivendell.Web"]
