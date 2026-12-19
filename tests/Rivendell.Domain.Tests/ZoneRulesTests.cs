@@ -143,6 +143,32 @@ public class ZoneRulesTests
             (0, ProblemField.Providers));
     }
 
+    [Fact]
+    public void Zone_Cannot_Be_The_Root()
+    {
+        AssertErrors(With() with { Name = DomainName.Root }, (0, ProblemField.Name));
+    }
+
+    [Theory]
+    [InlineData(300u, 300u, 60u, true)]
+    [InlineData(3600u, 600u, 86400u, true)]
+    [InlineData(299u, 600u, 300u, false)]
+    [InlineData(0u, 600u, 300u, false)]
+    [InlineData(3600u, 299u, 300u, false)]
+    [InlineData(3600u, 0u, 300u, false)]
+    [InlineData(3600u, 600u, 59u, false)]
+    [InlineData(3600u, 600u, 86401u, false)]
+    public void Soa_Timers_Must_Be_Within_Limits(uint refresh, uint retry, uint minimum, bool valid)
+    {
+        // Arrange
+        var zone = With();
+
+        // Act & Assert
+        AssertErrors(
+            zone with { Soa = zone.Soa with { Refresh = refresh, Retry = retry, Minimum = minimum } },
+            valid ? [] : [(0, ProblemField.Soa)]);
+    }
+
     // the first label is the part before the @ of an email address, so it can be anything
     [Theory]
     [InlineData("host_master.example.com", true)]

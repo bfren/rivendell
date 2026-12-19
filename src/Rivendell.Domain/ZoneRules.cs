@@ -13,6 +13,17 @@ public static class ZoneRules
     private const uint MaxExpire =
         30 * 24 * 60 * 60;
 
+    // a secondary must not be able to contact home constantly
+    private const uint MinRefreshAndRetry =
+        5 * 60;
+
+    // a new record can seem missing for this long to anyone who looked it up too early
+    private const uint MaxNegativeTtl =
+        24 * 60 * 60;
+
+    private const uint MinNegativeTtl =
+        60;
+
     private const string HostNameRule =
         "must use only letters, digits and hyphens, with no hyphen at either end of a part";
 
@@ -28,6 +39,7 @@ public static class ZoneRules
         return new(
             Errors:
             [
+                .. ZoneNameErrors(zone.Name),
                 .. ProviderErrors(zone),
                 .. DefaultTtlErrors(zone),
                 .. SoaErrors(zone.Soa),
@@ -41,6 +53,15 @@ public static class ZoneRules
             [
                 .. zone.Records.SelectMany(r => RecordWarnings(r, r.Name.In(zone.Name), names)),
             ]);
+    }
+
+    private static IEnumerable<Problem> ZoneNameErrors(DomainName name)
+    {
+        // the root is a valid name only because MX and SRV use it as a target
+        if (name == DomainName.Root)
+        {
+            yield return new(M.None, ProblemField.Name, "The zone must have a name, not '.'");
+        }
     }
 
     private static IEnumerable<Problem> ProviderErrors(Zone zone)
@@ -81,6 +102,16 @@ public static class ZoneRules
         if (host.Length == 0 || !Label.IsHostName(host))
         {
             yield return new(M.None, ProblemField.Soa, $"The domain of the contact {HostNameRule}");
+        }
+
+        if (soa.Refresh < MinRefreshAndRetry || soa.Retry < MinRefreshAndRetry)
+        {
+            yield return new(M.None, ProblemField.Soa, "Refresh and retry must each be at least 5 minutes");
+        }
+
+        if (soa.Minimum is < MinNegativeTtl or > MaxNegativeTtl)
+        {
+            yield return new(M.None, ProblemField.Soa, "The negative-cache TTL must be from 1 minute to 1 day");
         }
 
         if (soa.Expire > MaxExpire || soa.Expire <= (ulong)soa.Refresh + soa.Retry)

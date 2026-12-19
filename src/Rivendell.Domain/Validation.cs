@@ -24,7 +24,7 @@ public sealed record Problem(Maybe<long> RecordId, string Field, string Message)
 /// </summary>
 public static class ProblemField
 {
-    /// <summary>A record's name.</summary>
+    /// <summary>A record's name, or the zone's if the problem has no record.</summary>
     public const string Name = "name";
 
     /// <summary>A record's TTL.</summary>
@@ -39,7 +39,7 @@ public static class ProblemField
     /// <summary>The zone's default TTL.</summary>
     public const string DefaultTtl = "default-ttl";
 
-    /// <summary>The zone's SOA timers.</summary>
+    /// <summary>The zone's SOA timers and contact.</summary>
     public const string Soa = "soa";
 
     /// <summary>The zone's providers.</summary>
