@@ -1,0 +1,92 @@
+using System.Collections.Immutable;
+using System.Net;
+using Wrap;
+
+namespace Rivendell.Domain;
+
+/// <summary>
+/// A zone, with everything needed to validate and render it.
+/// </summary>
+/// <param name="Id">The database ID.</param>
+/// <param name="Name">The zone name.</param>
+/// <param name="Serial">The serial to publish (see <see cref="Domain.Serial.Next"/>).</param>
+/// <param name="DefaultTtl">The TTL for new records, one of <see cref="RecordTtl.Allowed"/>.</param>
+/// <param name="Soa">The SOA timers and contact.</param>
+/// <param name="Dnssec">Where the zone is in the DNSSEC lifecycle.</param>
+/// <param name="Providers">The secondaries that serve the zone. The first nameserver of the first is the MNAME.</param>
+/// <param name="Records">The records, without the generated SOA and apex NS.</param>
+public sealed record Zone(
+    long Id,
+    DomainName Name,
+    uint Serial,
+    uint DefaultTtl,
+    Soa Soa,
+    DnssecState Dnssec,
+    ImmutableArray<Provider> Providers,
+    ImmutableArray<Record> Records);
+
+/// <summary>
+/// One record.
+/// </summary>
+/// <param name="Id">
+/// The database ID. Give each record that has not been saved its own negative number, so that a
+/// <see cref="Problem"/> can be traced to it.
+/// </param>
+/// <param name="Name">The name it belongs to.</param>
+/// <param name="Ttl">The TTL in seconds, one of <see cref="RecordTtl.Allowed"/>.</param>
+/// <param name="Data">The type and data.</param>
+/// <param name="Ddns">The DDNS source that keeps the address up to date, such as <c>home</c> (A and AAAA only).</param>
+public sealed record Record(long Id, OwnerName Name, uint Ttl, RData Data, Maybe<string> Ddns);
+
+/// <summary>
+/// The parts of the SOA record that are set per zone, with times in seconds.
+/// </summary>
+/// <param name="Rname">The contact, as a name: <c>hostmaster.example.com.</c>.</param>
+/// <param name="Refresh">How often secondaries check for changes.</param>
+/// <param name="Retry">How soon they try again after a failed check.</param>
+/// <param name="Expire">How long they keep serving without reaching the primary.</param>
+/// <param name="Minimum">How long resolvers cache that a name does not exist.</param>
+public sealed record Soa(DomainName Rname, uint Refresh, uint Retry, uint Expire, uint Minimum);
+
+/// <summary>
+/// An external secondary service.
+/// </summary>
+/// <param name="Id">The database ID.</param>
+/// <param name="Name">The name shown to people.</param>
+/// <param name="NsNames">The nameservers to publish as the zone's NS records.</param>
+/// <param name="NsAddresses">The addresses of those nameservers, for status checks.</param>
+/// <param name="TransferIps">The addresses it transfers from.</param>
+/// <param name="NotifyIps">The addresses to notify of changes.</param>
+/// <param name="TsigKey">The name of its TSIG key. The secret is never stored here.</param>
+public sealed record Provider(
+    long Id,
+    string Name,
+    ImmutableArray<DomainName> NsNames,
+    ImmutableArray<IPAddress> NsAddresses,
+    ImmutableArray<IPAddress> TransferIps,
+    ImmutableArray<IPAddress> NotifyIps,
+    Maybe<string> TsigKey);
+
+/// <summary>
+/// Where a zone is in the DNSSEC lifecycle (design §6.2).
+/// </summary>
+public enum DnssecState
+{
+    /// <summary>Not signed.</summary>
+    Off,
+
+    /// <summary>Signed, but not yet by every provider.</summary>
+    Signing,
+
+    /// <summary>Signed everywhere, waiting for the DS at the parent.</summary>
+    AwaitingDs,
+
+    /// <summary>Signed, with a matching DS at the parent.</summary>
+    Secure,
+
+    /// <summary>
+    /// Signatures are being removed. Enter this state only once the DS has gone from the parent and its TTL has
+    /// passed: before that, resolvers would treat the zone as bogus.
+    /// </summary>
+    Unsigning,
+}

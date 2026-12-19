@@ -54,6 +54,6 @@ public static class GetStatus
         result switch
         {
             Ok<string>(var value) => value,
-            Failure f => "unavailable: " + f.Message,
+            Failure f => "unavailable: " + f.ToString(),
         };
 }

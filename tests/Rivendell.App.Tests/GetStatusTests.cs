@@ -32,8 +32,8 @@ public class GetStatusTests
     [Fact]
     public async Task HandleAsync_Describes_A_Failed_Dependency()
     {
-        var result = await GetStatus.HandleAsync(FakeDeps(R.Fail("boom"), "DiG 9.20.31"), TestContext.Current.CancellationToken);
+        var result = await GetStatus.HandleAsync(FakeDeps(R.Fail("no {File}", "e_sqlite3"), "DiG 9.20.31"), TestContext.Current.CancellationToken);
 
-        Assert.Equal("unavailable: boom", Unwrap(result).Sqlite);
+        Assert.Equal("unavailable: no e_sqlite3", Unwrap(result).Sqlite);
     }
 }

@@ -1,0 +1,47 @@
+using System.Collections.Immutable;
+using Wrap;
+
+namespace Rivendell.Domain;
+
+/// <summary>
+/// Everything found by <see cref="ZoneRules.Validate"/>. Not a <c>Result</c>, which carries a single failure: the
+/// editor needs every problem at once, plus the warnings (#5).
+/// </summary>
+/// <param name="Errors">Problems that block publishing.</param>
+/// <param name="Warnings">Problems to show, but allow.</param>
+public sealed record Validation(ImmutableArray<Problem> Errors, ImmutableArray<Problem> Warnings);
+
+/// <summary>
+/// One thing wrong with a zone.
+/// </summary>
+/// <param name="RecordId">The record, or <c>None</c> if the problem is with the whole zone.</param>
+/// <param name="Field">The field, one of <see cref="ProblemField"/>.</param>
+/// <param name="Message">What is wrong, for people to read.</param>
+public sealed record Problem(Maybe<long> RecordId, string Field, string Message);
+
+/// <summary>
+/// The fields a <see cref="Problem"/> can be about.
+/// </summary>
+public static class ProblemField
+{
+    /// <summary>A record's name, or the zone's if the problem has no record.</summary>
+    public const string Name = "name";
+
+    /// <summary>A record's TTL.</summary>
+    public const string Ttl = "ttl";
+
+    /// <summary>A record's data.</summary>
+    public const string Data = "data";
+
+    /// <summary>A record's DDNS source.</summary>
+    public const string Ddns = "ddns";
+
+    /// <summary>The zone's default TTL.</summary>
+    public const string DefaultTtl = "default-ttl";
+
+    /// <summary>The zone's SOA timers and contact.</summary>
+    public const string Soa = "soa";
+
+    /// <summary>The zone's providers.</summary>
+    public const string Providers = "providers";
+}
