@@ -344,9 +344,10 @@ rivendell/
 │  ├─ Rivendell.App/        use cases: host-agnostic handlers, view models, background loops
 │  └─ Rivendell.Web/        ASP.NET adapter only: route table, form parsing, Result → IResult, RazorSlices, hosting
 ├─ tests/
-│  ├─ Rivendell.Domain.Tests/   round-trip, validation and golden-file tests (no IO)
-│  ├─ Rivendell.App.Tests/      handlers with substituted effects
-│  └─ Rivendell.Bind.Tests/     integration: real named-checkzone in a container
+│  ├─ Tests.Rivendell.Domain/   round-trip, validation and golden-file tests (no IO)
+│  ├─ Tests.Rivendell.App/      handlers with substituted effects
+│  ├─ Tests.Rivendell.Web/      turning a Result into a response
+│  └─ Tests.Rivendell.Bind/     planned integration tests: real named-checkzone in a container
 └─ deploy/
    ├─ home/        compose.yml, named.conf, Caddyfile snippet
    ├─ relay/       Dockerfile (bfren/rivendell-relay), compose.yml, nft template, health check
@@ -354,6 +355,8 @@ rivendell/
 ```
 
 `Rivendell.Domain` has no IO and no clock. Time, the current serial and so on are passed in. `Rivendell.App` references no ASP.NET types. In v2, `Rivendell.Web` is replaced by a Merlin adapter project and nothing else changes except the templates.
+
+Shared files (EditorConfig, build settings, workspace, GitHub workflows) follow the other bfren .NET repositories. Rivendell has no `Pack.csproj` or `publish.yml`, because it ships as a container and not as NuGet packages ([#8](https://github.com/bfren/rivendell/issues/8)).
 
 ### 4.3 Data model (SQLite)
 

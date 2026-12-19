@@ -13,6 +13,15 @@ published to external secondary providers. See [docs/design.md](docs/design.md).
 | `Rivendell.App` | Host-agnostic handlers, view models, composition (Pure.DI) |
 | `Rivendell.Web` | ASP.NET adapter: route table, parsing, `Result` → response, RazorSlices views |
 
+## Build and test
+
+Requires the .NET 11 SDK. Open `rivendell.code-workspace` in VS Code, or `Rivendell.slnx` in Visual Studio.
+
+```pwsh
+dotnet build Rivendell.slnx
+dotnet test --solution Rivendell.slnx
+```
+
 ## AOT check
 
 Requires the .NET 11 SDK, Docker and PowerShell 7. On Windows without Docker Desktop, the script uses the Docker
