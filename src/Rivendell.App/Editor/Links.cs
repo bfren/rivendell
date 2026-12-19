@@ -1,0 +1,61 @@
+// Rivendell: DNS Zone Manager for BIND
+// Copyright (c) bfren - licensed under https://mit.bfren.dev/2026
+
+using System.Globalization;
+using Rivendell.Domain;
+
+namespace Rivendell.App;
+
+/// <summary>
+/// The address of each page. View models hold these, so that views only print them (design §4.11).
+/// </summary>
+public static class Links
+{
+	/// <summary>The list of zones.</summary>
+	public const string Zones =
+		"/";
+
+	/// <summary>The form that adds a zone.</summary>
+	public const string NewZone =
+		"/zones/new";
+
+	/// <summary>The list of providers.</summary>
+	public const string Providers =
+		"/providers";
+
+	/// <summary>The form that adds a provider.</summary>
+	public const string NewProvider =
+		"/providers/new";
+
+	/// <summary>The status page.</summary>
+	public const string Status =
+		"/status";
+
+	/// <summary>
+	/// Return the address of a zone's page, or of one below it.
+	/// </summary>
+	/// <param name="zoneId">The zone's ID.</param>
+	/// <param name="page">What to add, such as <c>/settings</c>.</param>
+	/// <returns>The address.</returns>
+	public static string Zone(long zoneId, string page = "") =>
+		string.Create(CultureInfo.InvariantCulture, $"/zones/{zoneId}{page}");
+
+	/// <summary>
+	/// Return the address of a record's form.
+	/// </summary>
+	/// <param name="zoneId">The zone's ID.</param>
+	/// <param name="recordId">The record's ID, or <see cref="RecordForm.NewId"/> for the form that adds one.</param>
+	/// <returns>The address.</returns>
+	public static string Record(long zoneId, long recordId) =>
+		recordId == RecordForm.NewId
+			? Zone(zoneId, "/records/new")
+			: Zone(zoneId, string.Create(CultureInfo.InvariantCulture, $"/records/{recordId}"));
+
+	/// <summary>
+	/// Return the address of a provider's form.
+	/// </summary>
+	/// <param name="provider">The provider.</param>
+	/// <returns>The address.</returns>
+	public static string Provider(Provider provider) =>
+		string.Create(CultureInfo.InvariantCulture, $"/providers/{provider.Id}");
+}

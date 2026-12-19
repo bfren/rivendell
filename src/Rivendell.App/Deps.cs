@@ -4,6 +4,7 @@
 using Rivendell.Bind;
 using Rivendell.Data;
 using Rivendell.Domain;
+using Wrap;
 
 namespace Rivendell.App;
 
@@ -32,7 +33,41 @@ public static class Deps
 		ForPublish(settings, Proc.RunAsync);
 
 	/// <summary>
-	/// Return the same, with another way to run BIND's tools.
+	/// Return the dependencies of the zone, record and provider pages: the real database, <c>named-checkzone</c> and
+	/// the publisher.
+	/// </summary>
+	/// <param name="settings">App settings.</param>
+	/// <param name="publisher">Makes every change.</param>
+	/// <returns>Functions that run each effect when called.</returns>
+	public static EditorDeps ForEditor(Settings settings, Publisher publisher) =>
+		ForEditor(settings, Proc.RunAsync, publisher.PublishAsync);
+
+	/// <summary>
+	/// Return the same, with another way to run BIND's tools and to make changes.
+	/// </summary>
+	/// <param name="settings">App settings.</param>
+	/// <param name="run">Runs a tool.</param>
+	/// <param name="publish">Makes a change.</param>
+	/// <returns>Functions that run each effect when called.</returns>
+	internal static EditorDeps ForEditor(
+		Settings settings,
+		RunTool run,
+		Func<PublishRequest, Task<Result<Published>>> publish)
+	{
+		var db = settings.ConnectionString;
+		var paths = new BindPaths(settings.BindDirectory);
+
+		return new(
+			Zones: ct => Db.ReadAsync(db, tx => ZoneStore.AllAsync(tx, ct), ct),
+			Zone: (id, ct) => Db.ReadAsync(db, tx => ZoneStore.LoadAsync(tx, id, ct), ct),
+			Providers: ct => Db.ReadAsync(db, tx => ProviderStore.AllAsync(tx, ct), ct),
+			Pending: ct => Db.ReadAsync(db, tx => PendingStore.AllAsync(tx, ct), ct),
+			Check: (zone, text, ct) => ZoneFiles.CheckZoneAsync(paths, run, zone, text, ct),
+			Publish: publish);
+	}
+
+	/// <summary>
+	/// Return what <see cref="ForPublish(Settings)"/> does, with another way to run BIND's tools.
 	/// </summary>
 	/// <param name="settings">App settings.</param>
 	/// <param name="run">Runs a tool.</param>

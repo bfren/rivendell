@@ -1,0 +1,26 @@
+// Rivendell: DNS Zone Manager for BIND
+// Copyright (c) bfren - licensed under https://mit.bfren.dev/2026
+
+using System.Collections.Immutable;
+using Rivendell.Bind;
+using Rivendell.Domain;
+using Wrap;
+
+namespace Rivendell.App;
+
+/// <summary>
+/// Effects the zone, record and provider pages need.
+/// </summary>
+/// <param name="Zones">Loads every zone.</param>
+/// <param name="Zone">Loads one zone.</param>
+/// <param name="Providers">Loads every provider.</param>
+/// <param name="Pending">Lists the zones BIND has not been told about.</param>
+/// <param name="Check">Runs <c>named-checkzone</c> on the text of a zone file.</param>
+/// <param name="Publish">Makes a change, as <see cref="Publisher.PublishAsync"/> does.</param>
+public sealed record EditorDeps(
+	Func<CancellationToken, Task<Result<ImmutableArray<Zone>>>> Zones,
+	Func<long, CancellationToken, Task<Result<Zone>>> Zone,
+	Func<CancellationToken, Task<Result<ImmutableArray<Provider>>>> Providers,
+	Func<CancellationToken, Task<Result<ImmutableArray<DomainName>>>> Pending,
+	Func<DomainName, string, CancellationToken, Task<Result<ZoneCheck>>> Check,
+	Func<PublishRequest, Task<Result<Published>>> Publish);
