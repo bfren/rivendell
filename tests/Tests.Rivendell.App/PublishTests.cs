@@ -70,6 +70,29 @@ public class PublishTests
 	}
 
 	[Fact]
+	public async Task An_Old_Copy_Of_A_Provider_Is_Not_Published()
+	{
+		// Arrange: whoever asks for the change loaded the provider before it got its new nameserver
+		using var fixture = await PublishFixture.CreateAsync();
+		var zone = await fixture.AddAsync();
+		var old = zone.Providers[0];
+		(await fixture.PublishAsync(new EditProvider(old.Id, x => x with { NsNames = [Name("ns9.example.net")] })))
+			.AssertOk();
+
+		// Act
+		var edited = await fixture.PublishAsync(
+			new EditZone(zone.Id, x => x with { Providers = [old] }, PublishReason.Edit));
+		var add = await fixture.NewZoneAsync("example.org");
+		var added = await fixture.PublishAsync(add with { Zone = add.Zone with { Providers = [old] } });
+
+		// Assert
+		edited.AssertOk();
+		added.AssertOk();
+		Assert.Contains("IN NS ns9.example.net.\n", fixture.ZoneText());
+		Assert.Contains("IN NS ns9.example.net.\n", fixture.ZoneText("example.org"));
+	}
+
+	[Fact]
 	public async Task Removing_A_Zone_Deletes_Its_Files_Once_Bind_Has_Dropped_It()
 	{
 		// Arrange

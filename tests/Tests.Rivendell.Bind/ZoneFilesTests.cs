@@ -55,6 +55,46 @@ public sealed class ZoneFilesTests : IDisposable
 	}
 
 	[Theory]
+	[InlineData(0, true)]
+	[InlineData(1, false)]
+	public async Task Check_Says_What_The_Tool_Said_And_Leaves_The_File_In_Place(int exitCode, bool passed)
+	{
+		// Arrange
+		(await PutAsync("one")).AssertOk();
+		var read = "";
+
+		// Act
+		var result = await ZoneFiles.CheckZoneAsync(
+			Paths,
+			async (_, args, ct) =>
+			{
+				read = await File.ReadAllTextAsync(args[^1], ct);
+				return new ProcessOutput(exitCode, $"{args[^1]}:2: ", "it is odd\n");
+			},
+			ExampleCom,
+			"two",
+			Ct);
+
+		// Assert
+		Assert.Equal(new(passed, "zone file:2: it is odd"), result.AssertOk());
+		Assert.Equal("two", read);
+		Assert.Equal("one", await File.ReadAllTextAsync(ZonePath, Ct));
+		Assert.Single(Directory.GetFiles(Path.GetDirectoryName(ZonePath)!));
+	}
+
+	[Fact]
+	public async Task Check_Fails_If_The_Tool_Can_Not_Be_Run()
+	{
+		// Act
+		var result = await ZoneFiles.CheckZoneAsync(
+			Paths, (_, _, _) => R.Fail("no such tool").AsTask<ProcessOutput>(), ExampleCom, "one", Ct);
+
+		// Assert
+		Assert.Equal("no such tool", result.AssertFailure().ToString());
+		Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(ZonePath)!));
+	}
+
+	[Theory]
 	[InlineData(0)] // the tool refuses the file
 	[InlineData(1)] // the tool can't be run
 	public async Task A_File_That_Can_Not_Be_Checked_Is_Not_Put_In_Place(int how)

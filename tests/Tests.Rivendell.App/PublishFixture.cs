@@ -38,6 +38,12 @@ internal sealed class PublishFixture : IDisposable
 	internal PublishDeps Deps { get; set; }
 
 	/// <summary>
+	/// Gets the dependencies of the zone, record and provider pages, with the same database, files and tools.
+	/// </summary>
+	internal EditorDeps Editor =>
+		App.Deps.ForEditor(new(Database, Paths.Directory), RunAsync, PublishAsync);
+
+	/// <summary>
 	/// Gets the tools that were run: the name, then the first argument of an rndc command and any zone.
 	/// </summary>
 	internal List<string> Calls { get; } =
