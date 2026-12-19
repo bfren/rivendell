@@ -412,7 +412,7 @@ CREATE TABLE snapshot (               -- history; one row per successful publish
     zone_id      INTEGER NOT NULL REFERENCES zone(id) ON DELETE CASCADE,
     serial       INTEGER NOT NULL,
     created_at   TEXT    NOT NULL,
-    reason       TEXT    NOT NULL,    -- 'edit', 'ddns', 'restore', 'import', ...
+    reason       TEXT    NOT NULL,    -- 'edit', 'ddns', 'restore', 'import', 'provider'
     records_json TEXT    NOT NULL,    -- for restore
     zone_text    TEXT    NOT NULL     -- for viewing / diffing
 );
@@ -510,7 +510,9 @@ Using Wrap, steps 2–9 form one railway: each step returns a `Result`, and the 
 
 **`zones.conf` can't be checked alone**, because the TSIG keys and DNSSEC policy it names are defined in `named.conf`. The app checks it through a temporary file that defines them with made-up values, so it never needs the secrets.
 
-**Zone-level changes** (add or remove a zone, change which providers serve it, toggle DNSSEC policy) go through the same steps, and change `zones.conf`. Editing a provider's own details must republish every zone that uses it, which is [#13](https://github.com/bfren/rivendell/issues/13). A removed zone's files are deleted once BIND has dropped it. Removing a zone is only allowed after the delegation has been removed at the registrar (the UI warns and checks).
+**Zone-level changes** (add or remove a zone, change which providers serve it, toggle DNSSEC policy) go through the same steps, and change `zones.conf`. A removed zone's files are deleted once BIND has dropped it. Removing a zone is only allowed after the delegation has been removed at the registrar (the UI warns and checks).
+
+**Changing a provider's own details** (its nameservers, addresses or TSIG key) publishes every zone that uses it, because those details are in the zone files and `zones.conf`. It is one change: one transaction saves the provider and takes every zone through steps 3–7, saving them all before the first file is touched, and `zones.conf` is written once. If any zone fails, nothing is saved and every file is put back. In step 9, a zone that can't be reloaded stays pending and the others are still reloaded ([#13](https://github.com/bfren/rivendell/issues/13)).
 
 ### 4.6 Validation rules
 
