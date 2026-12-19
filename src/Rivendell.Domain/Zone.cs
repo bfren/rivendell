@@ -10,7 +10,7 @@ namespace Rivendell.Domain;
 /// <summary>
 /// A zone, with everything needed to validate and render it.
 /// </summary>
-/// <param name="Id">The database ID.</param>
+/// <param name="Id">The database ID, or 0 for a zone that has not been saved.</param>
 /// <param name="Name">The zone name.</param>
 /// <param name="Serial">The serial to publish (see <see cref="Domain.Serial.Next"/>).</param>
 /// <param name="DefaultTtl">The TTL for new records, one of <see cref="RecordTtl.Allowed"/>.</param>
@@ -39,7 +39,14 @@ public sealed record Zone(
 /// <param name="Ttl">The TTL in seconds, one of <see cref="RecordTtl.Allowed"/>.</param>
 /// <param name="Data">The type and data.</param>
 /// <param name="Ddns">The DDNS source that keeps the address up to date, such as <c>home</c> (A and AAAA only).</param>
-public sealed record Record(long Id, OwnerName Name, uint Ttl, RData Data, Maybe<string> Ddns);
+/// <param name="Comment">A note for people. It is never published.</param>
+public sealed record Record(
+	long Id,
+	OwnerName Name,
+	uint Ttl,
+	RData Data,
+	Maybe<string> Ddns,
+	Maybe<string> Comment);
 
 /// <summary>
 /// The parts of the SOA record that are set per zone, with times in seconds.
@@ -54,7 +61,7 @@ public sealed record Soa(DomainName Rname, uint Refresh, uint Retry, uint Expire
 /// <summary>
 /// An external secondary service.
 /// </summary>
-/// <param name="Id">The database ID.</param>
+/// <param name="Id">The database ID, or 0 for a provider that has not been saved.</param>
 /// <param name="Name">The name shown to people.</param>
 /// <param name="NsNames">The nameservers to publish as the zone's NS records.</param>
 /// <param name="NsAddresses">The addresses of those nameservers, for status checks.</param>

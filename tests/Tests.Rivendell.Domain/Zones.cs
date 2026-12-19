@@ -35,7 +35,7 @@ internal static class Zones
 		DomainName.Parse(name).AssertOk();
 
 	internal static Record Rec(long id, string name, string type, string data, uint ttl = 3600) =>
-		new(id, OwnerName.Parse(name).AssertOk(), ttl, RDataText.Parse(type, data).AssertOk(), M.None);
+		new(id, OwnerName.Parse(name).AssertOk(), ttl, RDataText.Parse(type, data).AssertOk(), M.None, M.None);
 
 	internal static Zone With(params Record[] records) =>
 		new(

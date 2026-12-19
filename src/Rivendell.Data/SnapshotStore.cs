@@ -1,0 +1,130 @@
+// Rivendell: DNS Zone Manager for BIND
+// Copyright (c) bfren - licensed under https://mit.bfren.dev/2026
+
+using System.Collections.Immutable;
+using System.Text.Json;
+using Microsoft.Data.Sqlite;
+using Rivendell.Domain;
+using Wrap;
+using Wrap.Extensions;
+using Wrap.Linq;
+
+namespace Rivendell.Data;
+
+/// <summary>
+/// One entry in a zone's history.
+/// </summary>
+/// <param name="Id">The database ID.</param>
+/// <param name="ZoneId">The zone's ID.</param>
+/// <param name="Serial">The serial that was published.</param>
+/// <param name="CreatedAt">When it was published.</param>
+/// <param name="Reason">What caused it, such as <c>edit</c>, <c>ddns</c>, <c>restore</c> or <c>import</c>.</param>
+public sealed record Snapshot(long Id, long ZoneId, uint Serial, DateTimeOffset CreatedAt, string Reason);
+
+/// <summary>
+/// What a zone held when a snapshot was taken.
+/// </summary>
+/// <param name="Records">
+/// The records, each with its own negative ID. Their old IDs may be gone, so restoring them adds new records.
+/// </param>
+/// <param name="ZoneText">The zone file that was published.</param>
+public sealed record SnapshotContent(ImmutableArray<Record> Records, string ZoneText);
+
+/// <summary>
+/// Saving and loading snapshots, one for each successful publish.
+/// </summary>
+public static class SnapshotStore
+{
+	/// <summary>
+	/// Add a snapshot of a zone.
+	/// </summary>
+	/// <param name="tx">The transaction.</param>
+	/// <param name="zone">The zone as published. It must be saved already.</param>
+	/// <param name="zoneText">The zone file that was published.</param>
+	/// <param name="reason">What caused it, such as <c>edit</c>.</param>
+	/// <param name="now">The time.</param>
+	/// <param name="ct">Cancellation token.</param>
+	/// <returns>The snapshot, or a failure if the zone is not in the database.</returns>
+	public static Task<Result<Snapshot>> AddAsync(
+		SqliteTransaction tx,
+		Zone zone,
+		string zoneText,
+		string reason,
+		DateTimeOffset now,
+		CancellationToken ct) =>
+		R.TryAsync(async () =>
+		{
+			var id = await tx.ScalarAsync(
+				"""
+				INSERT INTO snapshot (zone_id, serial, created_at, reason, records_json, zone_text)
+				VALUES ($zone_id, $serial, $created_at, $reason, $records_json, $zone_text)
+				RETURNING id
+				""",
+				ct,
+				("$zone_id", zone.Id),
+				("$serial", zone.Serial),
+				("$created_at", Sql.FormatTime(now)),
+				("$reason", reason),
+				("$records_json", ToJson(zone.Records)),
+				("$zone_text", zoneText));
+			return new Snapshot(id, zone.Id, zone.Serial, now.ToUniversalTime(), reason);
+		});
+
+	/// <summary>
+	/// List a zone's snapshots, newest first.
+	/// </summary>
+	/// <param name="tx">The transaction.</param>
+	/// <param name="zoneId">The zone's ID.</param>
+	/// <param name="ct">Cancellation token.</param>
+	/// <returns>The snapshots, with none for a zone that doesn't exist, or a failure if any can't be read.</returns>
+	public static Task<Result<ImmutableArray<Snapshot>>> ListAsync(
+		SqliteTransaction tx,
+		long zoneId,
+		CancellationToken ct) =>
+		Sql.TryAsync(() => tx.QueryAsync(
+			"SELECT id, zone_id, serial, created_at, reason FROM snapshot WHERE zone_id = $zone_id ORDER BY id DESC",
+			row => R.Wrap(new Snapshot(
+				Id: row.GetInt64(0),
+				ZoneId: row.GetInt64(1),
+				Serial: row.GetUInt32(2),
+				CreatedAt: Sql.ParseTime(row.GetString(3)),
+				Reason: row.GetString(4))),
+			ct,
+			("$zone_id", zoneId)));
+
+	/// <summary>
+	/// Load what a snapshot holds, to view or restore it.
+	/// </summary>
+	/// <param name="tx">The transaction.</param>
+	/// <param name="zoneId">The zone's ID, so that one zone can't be given another's records.</param>
+	/// <param name="id">The snapshot's ID.</param>
+	/// <param name="ct">Cancellation token.</param>
+	/// <returns>
+	/// The records and zone file, or a failure if the zone has no such snapshot or it can't be read.
+	/// </returns>
+	public static Task<Result<SnapshotContent>> LoadAsync(
+		SqliteTransaction tx,
+		long zoneId,
+		long id,
+		CancellationToken ct) =>
+		Sql.TryAsync(() => tx
+			.QueryAsync(
+				"SELECT records_json, zone_text FROM snapshot WHERE id = $id AND zone_id = $zone_id",
+				row =>
+					from records in FromJson(row.GetString(0))
+					select new SnapshotContent(records, row.GetString(1)),
+				ct,
+				("$id", id),
+				("$zone_id", zoneId))
+			.BindAsync(found => found is [var content]
+				? R.Wrap(content)
+				: R.Fail("There is no snapshot with ID {Id}", id).WithKind(FailureKind.NotFound)));
+
+	private static string ToJson(ImmutableArray<Record> records) =>
+		JsonSerializer.Serialize([.. records.Select(RecordRow.From)], Json.Default.RecordRowArray);
+
+	private static Result<ImmutableArray<Record>> FromJson(string json) =>
+		Json.Parse(json, Json.Default.RecordRowArray)
+			.Bind(rows => rows.Select((row, i) => row.ToRecord(-1 - i)).Collect())
+			.Map(records => records.ToImmutableArray());
+}
