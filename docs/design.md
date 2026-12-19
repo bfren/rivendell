@@ -572,6 +572,7 @@ The UI shows per-zone pills: `Home ✓ · Hetzner 3/3 · 1984 5/5 · DNSSEC ✓`
 ### 4.10 Auth and request safety
 
 - Caddy (LAN-only hostname, e.g. `rivendell.bfn.sh`) uses forward-auth to Authentik. The app listens only on loopback or a private Docker network, so the identity headers can't be forged from elsewhere.
+- The app serves HTTP only, because Caddy handles HTTPS. `CreateSlimBuilder` leaves Kestrel's HTTPS support out, and adding it with `UseKestrelHttpsConfiguration()` makes the binary about a third bigger (10.8 MB to 14.6 MB). So a local `launchSettings.json`, which git ignores, must have only an `http://` address, or the app won't start ([#12](https://github.com/bfren/rivendell/pull/12)).
 - Every state-changing request needs an antiforgery token (htmx sends it as a header).
 - Single user means no roles. The app simply refuses requests without the proxy identity header.
 
