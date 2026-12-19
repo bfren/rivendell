@@ -285,7 +285,7 @@ Notes:
 - **Port clash:** none. The listener is a tunnel address on 5353, so Pi-hole on port 53 doesn't matter, whatever host this runs on.
 - **Transfer access.** A provider with a TSIG key is allowed by key only, and one without by its transfer addresses.
 - **App/BIND split.** The app owns the unsigned zone file and BIND only reads it. With inline signing, BIND writes its signed copy and journals (`*.signed`, `*.jnl`) in the same directory, so the directory must be writable by BIND.
-- **Shared tooling.** The app and BIND share `/var/lib/rivendell/bind`. The app image needs `named-checkzone` and `rndc`.
+- **Shared tooling.** The app and BIND share `/var/lib/rivendell/bind`. The app image has BIND's tools but never runs `named`. Both must see the directory at the same path, because `zones.conf` holds full paths. The app's `rndc` uses the key in `/etc/bind/rndc.key`, which must be mounted there and readable by the app's user: the image has none.
 - **The app never needs a DNS listener.** It controls BIND over rndc on loopback. It reads the served (signed) serial with a local SOA query to `10.99.0.2:5353`.
 - **Local resolution.** Because inline signing serves the *signed* zone, an Unbound stub to home BIND would validate correctly. It isn't needed, though: LAN clients resolve through the public path.
 
@@ -348,7 +348,7 @@ rivendell/
 │  ├─ Tests.Rivendell.Data/     migrations, zones, providers and snapshots, on real SQLite files
 │  ├─ Tests.Rivendell.App/      handlers with substituted effects
 │  ├─ Tests.Rivendell.Web/      turning a Result into a response
-│  └─ Tests.Rivendell.Bind/     planned integration tests: real named-checkzone in a container
+│  └─ Tests.Rivendell.Bind/     file handling, and the rendered files against real BIND in a container (needs Docker)
 └─ deploy/
    ├─ home/        compose.yml, named.conf, Caddyfile snippet
    ├─ relay/       Dockerfile (bfren/rivendell-relay), compose.yml, nft template, health check
@@ -415,6 +415,10 @@ CREATE TABLE snapshot (               -- history; one row per successful publish
     reason       TEXT    NOT NULL,    -- 'edit', 'ddns', 'restore', 'import', ...
     records_json TEXT    NOT NULL,    -- for restore
     zone_text    TEXT    NOT NULL     -- for viewing / diffing
+);
+
+CREATE TABLE pending_reload (         -- zones with a saved change that BIND has not been told about (§4.5)
+    zone_name TEXT NOT NULL PRIMARY KEY   -- a name, not a foreign key: the zone may have been removed
 );
 
 CREATE TABLE setting (key TEXT NOT NULL PRIMARY KEY, value TEXT NOT NULL);
@@ -488,16 +492,25 @@ Publish(zoneId, change):
   3. Validate                                                     (pure; any errors → one Failure, problems back to UI)
   4. serial = Serial.Next(zone.Serial, today)
   5. text   = ZoneFile.Render(zone with serial)                   (pure)
-  6. Write text to zones/<zone>.db.tmp; named-checkzone it        (fail → rollback; show checker output)
-  7. Rename current → .prev; rename .tmp → current                (atomic swap)
-  8. Persist change + serial + snapshot; COMMIT                   (fail → restore .prev)
-  9. rndc reload <zone>                                           (fail → zone flagged "pending reload"; retried)
+  6. Save change + serial + snapshot + "pending reload"           (not committed yet)
+  7. Write text to zones/<zone>.db.tmp; named-checkzone it        (fail → rollback; show checker output)
+     Copy current → .prev; rename .tmp → current                  (there is always a file for BIND to read)
+     If zones.conf changes too: the same, with named-checkconf    (fail → rollback; restore the zone's .prev)
+  8. COMMIT                                                       (fail → restore each .prev)
+  9. rndc reconfig, if zones.conf changed; rndc reload <zone>     (fail → still "pending reload"; retried)
+     Clear "pending reload"
  10. Trigger status check
 ```
 
-Using Wrap, steps 2–9 form one railway: each step returns a `Result`, and the first failure stops the chain and carries a typed error back to the UI.
+Using Wrap, steps 2–9 form one railway: each step returns a `Result`, and the first failure stops the chain and carries a typed error back to the UI. Saving comes before the files, so once they are in place only the commit can fail.
 
-**Zone-level changes** (add or remove a zone, change providers, toggle DNSSEC policy) re-render `zones.conf` and run `rndc reconfig`. Removing a zone is only allowed after the delegation has been removed at the registrar (the UI warns and checks).
+**Sync** runs at start-up and every minute, on the same background service. It rewrites any file that doesn't match the database, such as after a crash between steps 7 and 8, then tells BIND about every zone that is pending. "Pending reload" is saved with the change itself, so a crash or restart before step 9 can't lose it ([#11](https://github.com/bfren/rivendell/issues/11)).
+
+**`rndc reload` only queues the work**, so it succeeds even if BIND then refuses the file. Step 7 makes that unlikely, and the "Loaded" status check (§4.8) is what confirms it.
+
+**`zones.conf` can't be checked alone**, because the TSIG keys and DNSSEC policy it names are defined in `named.conf`. The app checks it through a temporary file that defines them with made-up values, so it never needs the secrets.
+
+**Zone-level changes** (add or remove a zone, change which providers serve it, toggle DNSSEC policy) go through the same steps, and change `zones.conf`. Editing a provider's own details must republish every zone that uses it, which is [#13](https://github.com/bfren/rivendell/issues/13). A removed zone's files are deleted once BIND has dropped it. Removing a zone is only allowed after the delegation has been removed at the registrar (the UI warns and checks).
 
 ### 4.6 Validation rules
 
@@ -518,7 +531,7 @@ Errors block publishing. Warnings are shown but allowed. `Validate` returns both
 - **Generated types:** SOA and the records BIND adds when signing (DNSKEY, RRSIG, NSEC, NSEC3, NSEC3PARAM, CDS, CDNSKEY) are refused, and import drops them with a note. A key left over from an old host would otherwise be served beside BIND's own.
 - **SOA timers:** refresh and retry at least 5 minutes each; negative-cache TTL from 1 minute to 1 day; expire longer than refresh and retry together, and at most 30 days, when signatures are renewed (§6.1).
 - **Zone name:** not the root, `.`.
-- **Final gate:** `named-checkzone -k fail` on the rendered file (without `-k fail` it only warns about a bad host name that `named` then refuses to load), with integrity checks limited to in-zone data so it never needs network access (§12).
+- **Final gate:** `named-checkzone -k fail -i local` on the rendered file. Without `-k fail` it only warns about a bad host name that `named` then refuses to load. `-i local` limits the integrity checks to names inside the zone, so it never needs network access.
 
 ### 4.7 Zone rendering
 
@@ -758,7 +771,7 @@ Phase 0 must confirm each of these.
 - [ ] BIND 9.20 accepts the `rivendell` policy values (`signatures-refresh P30D` with `signatures-validity P60D`) and `inline-signing yes` with `dnssec-policy none`; policy changes via re-rendered config + `rndc reconfig` behave as expected. *`named-checkconf` 9.20.30 accepts the configuration (19 December 2026); the behaviour is still to be tested.*
 - [ ] BIND: `also-notify { <ip> key "<name>"; }` syntax (*accepted by `named-checkconf` 9.20.30, 19 December 2026*); `notify-source 10.99.0.2` with the tunnel route.
 - [ ] `rndc zonestatus` output fields for inline-signed zones (unsigned vs signed serial).
-- [ ] `named-checkzone` flags that restrict integrity checks to in-zone data (no network).
+- [x] `named-checkzone` flags that restrict integrity checks to in-zone data (no network). *`-i local`. The default, `full`, looks up the targets of MX, SRV and NS records outside the zone. Confirmed 19 December 2026 with BIND 9.20.30, and tested in `Tests.Rivendell.Bind`.*
 - [ ] If run on the host instead of the relay container: nftables rules coexist with Docker's.
 - [ ] Relay container: provider source IPs survive Docker's port publishing (iptables DNAT, not the userland proxy), so the `@secondaries` filter works inside the container.
 - [x] AOT spike, linux-musl-x64: a `CreateSlimBuilder` app with one RazorSlice, Microsoft.Data.Sqlite and Pure.DI publishes with zero AOT warnings, and the SQLite native library loads on Alpine. *Confirmed 19 December 2026 with `scripts/aot-check.ps1` (.NET 11.0.1, SQLite 3.53.4, dig 9.20.30). Needed Wrap 3.0 (§4.1).*

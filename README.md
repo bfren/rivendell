@@ -8,9 +8,9 @@ published to external secondary providers. See [docs/design.md](docs/design.md).
 | Project | Role |
 |---|---|
 | `Rivendell.Domain` | Pure: types, parsing, validation, rendering, serials |
-| `Rivendell.Bind` | Effects: zone files, `named-checkzone`, `rndc`, `dig` |
+| `Rivendell.Bind` | Effects: zone files, `named-checkzone`, `named-checkconf`, `rndc`, `dig` |
 | `Rivendell.Data` | Effects: SQLite |
-| `Rivendell.App` | Host-agnostic handlers, view models, composition (Pure.DI) |
+| `Rivendell.App` | Host-agnostic handlers, view models, the background publisher, composition (Pure.DI) |
 | `Rivendell.Web` | ASP.NET adapter: route table, parsing, `Result` → response, RazorSlices views |
 
 ## Build and test
@@ -21,6 +21,9 @@ Requires the .NET 11 SDK. Open `rivendell.code-workspace` in VS Code, or `Rivend
 dotnet build Rivendell.slnx
 dotnet test --solution Rivendell.slnx
 ```
+
+`Tests.Rivendell.Bind` runs real BIND in a container. Without Docker those tests are skipped, except in CI, where they
+fail. On Windows without Docker Desktop, they use the Docker engine in the default WSL distribution.
 
 ## AOT check
 
