@@ -8,9 +8,9 @@ namespace Rivendell.App;
 /// </summary>
 public static class Deps
 {
-    public static StatusDeps ForStatus(Settings settings) =>
-        new(
-            SqliteVersion: ct => Db.VersionAsync(settings.ConnectionString, ct),
-            DigVersion: Tools.DigVersionAsync,
-            Now: () => DateTimeOffset.UtcNow);
+	public static StatusDeps ForStatus(Settings settings) =>
+		new(
+			SqliteVersion: ct => Db.VersionAsync(settings.ConnectionString, ct),
+			DigVersion: Tools.DigVersionAsync,
+			Now: () => DateTimeOffset.UtcNow);
 }

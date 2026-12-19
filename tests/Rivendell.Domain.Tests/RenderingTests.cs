@@ -4,7 +4,7 @@ namespace Rivendell.Domain.Tests;
 
 public class RenderingTests
 {
-    private const string Header = """
+	private const string Header = """
         $ORIGIN example.com.
         $TTL 3600
         @ IN SOA ns1.first-ns.de. hostmaster.example.com. (
@@ -19,50 +19,50 @@ public class RenderingTests
 
         """;
 
-    // git may check these files out with CRLF, but the output is always LF
-    private static string Lf(string text) =>
-        text.ReplaceLineEndings("\n");
+	// git may check these files out with CRLF, but the output is always LF
+	private static string Lf(string text) =>
+		text.ReplaceLineEndings("\n");
 
-    [Fact]
-    public void ZoneFile_With_No_Records()
-    {
-        // Act & Assert
-        Assert.Equal(Lf(Header), ZoneFile.Render(With()));
-    }
+	[Fact]
+	public void ZoneFile_With_No_Records()
+	{
+		// Act & Assert
+		Assert.Equal(Lf(Header), ZoneFile.Render(With()));
+	}
 
-    [Theory]
-    [InlineData("www", "A", "192.0.2.1", "www 3600 IN A 192.0.2.1")]
-    [InlineData("www", "AAAA", "2001:DB8:0:0::1", "www 3600 IN AAAA 2001:db8::1")]
-    [InlineData("www", "CNAME", "example.net.", "www 3600 IN CNAME example.net.")]
-    [InlineData("@", "MX", "10 mail.example.com.", "@ 3600 IN MX 10 mail.example.com.")]
-    [InlineData("@", "TXT", "\"v=spf1 -all\"", "@ 3600 IN TXT \"v=spf1 -all\"")]
-    [InlineData("_sip._tcp", "SRV", "10 60 5060 sip.example.com.",
-        "_sip._tcp 3600 IN SRV 10 60 5060 sip.example.com.")]
-    [InlineData("@", "CAA", "0 issue letsencrypt.org", "@ 3600 IN CAA 0 issue \"letsencrypt.org\"")]
-    [InlineData("sub", "NS", "ns1.example.net.", "sub 3600 IN NS ns1.example.net.")]
-    [InlineData("_443._tcp", "TLSA", "3 1 1 abcdef", "_443._tcp 3600 IN TLSA 3 1 1 abcdef")]
-    public void ZoneFile_With_One_Record_Of_Each_Type(string name, string type, string data, string expected)
-    {
-        // Act & Assert
-        Assert.Equal(Lf(Header) + expected + "\n", ZoneFile.Render(With(Rec(1, name, type, data))));
-    }
+	[Theory]
+	[InlineData("www", "A", "192.0.2.1", "www 3600 IN A 192.0.2.1")]
+	[InlineData("www", "AAAA", "2001:DB8:0:0::1", "www 3600 IN AAAA 2001:db8::1")]
+	[InlineData("www", "CNAME", "example.net.", "www 3600 IN CNAME example.net.")]
+	[InlineData("@", "MX", "10 mail.example.com.", "@ 3600 IN MX 10 mail.example.com.")]
+	[InlineData("@", "TXT", "\"v=spf1 -all\"", "@ 3600 IN TXT \"v=spf1 -all\"")]
+	[InlineData("_sip._tcp", "SRV", "10 60 5060 sip.example.com.",
+		"_sip._tcp 3600 IN SRV 10 60 5060 sip.example.com.")]
+	[InlineData("@", "CAA", "0 issue letsencrypt.org", "@ 3600 IN CAA 0 issue \"letsencrypt.org\"")]
+	[InlineData("sub", "NS", "ns1.example.net.", "sub 3600 IN NS ns1.example.net.")]
+	[InlineData("_443._tcp", "TLSA", "3 1 1 abcdef", "_443._tcp 3600 IN TLSA 3 1 1 abcdef")]
+	public void ZoneFile_With_One_Record_Of_Each_Type(string name, string type, string data, string expected)
+	{
+		// Act & Assert
+		Assert.Equal(Lf(Header) + expected + "\n", ZoneFile.Render(With(Rec(1, name, type, data))));
+	}
 
-    [Fact]
-    public void ZoneFile_Does_Not_Depend_On_The_Order_Of_Records()
-    {
-        // Arrange
-        Record[] records =
-        [
-            Rec(1, "www", "A", "192.0.2.2"),
-            Rec(2, "www", "A", "192.0.2.1"),
-            Rec(3, "www", "TXT", "x"),
-            Rec(4, "*", "A", "192.0.2.3"),
-            Rec(5, "@", "A", "192.0.2.4"),
-            Rec(6, "_dmarc", "TXT", "x"),
-            Rec(7, "a-b", "A", "192.0.2.5"),
-            Rec(8, "ab", "A", "192.0.2.6"),
-        ];
-        var expected = Lf(Header) + Lf("""
+	[Fact]
+	public void ZoneFile_Does_Not_Depend_On_The_Order_Of_Records()
+	{
+		// Arrange
+		Record[] records =
+		[
+			Rec(1, "www", "A", "192.0.2.2"),
+			Rec(2, "www", "A", "192.0.2.1"),
+			Rec(3, "www", "TXT", "x"),
+			Rec(4, "*", "A", "192.0.2.3"),
+			Rec(5, "@", "A", "192.0.2.4"),
+			Rec(6, "_dmarc", "TXT", "x"),
+			Rec(7, "a-b", "A", "192.0.2.5"),
+			Rec(8, "ab", "A", "192.0.2.6"),
+		];
+		var expected = Lf(Header) + Lf("""
             * 3600 IN A 192.0.2.3
             @ 3600 IN A 192.0.2.4
             _dmarc 3600 IN TXT "x"
@@ -74,27 +74,27 @@ public class RenderingTests
 
             """);
 
-        // Act & Assert
-        Assert.Equal(expected, ZoneFile.Render(With(records)));
-        Assert.Equal(expected, ZoneFile.Render(With([.. records.Reverse()])));
-    }
+		// Act & Assert
+		Assert.Equal(expected, ZoneFile.Render(With(records)));
+		Assert.Equal(expected, ZoneFile.Render(With([.. records.Reverse()])));
+	}
 
-    [Fact]
-    public void ZonesConf_Has_A_Block_Per_Zone_In_Name_Order()
-    {
-        // Arrange
-        Zone[] zones =
-        [
-            With(),
-            With() with { Name = Name("another.example"), Providers = [FreeDns], Dnssec = DnssecState.Secure },
-        ];
+	[Fact]
+	public void ZonesConf_Has_A_Block_Per_Zone_In_Name_Order()
+	{
+		// Arrange
+		Zone[] zones =
+		[
+			With(),
+			With() with { Name = Name("another.example"), Providers = [FreeDns], Dnssec = DnssecState.Secure },
+		];
 
-        // Act
-        var result = ZonesConf.Render(zones, new("/var/lib/rivendell/bind/zones"));
+		// Act
+		var result = ZonesConf.Render(zones, new("/var/lib/rivendell/bind/zones"));
 
-        // Assert
-        Assert.Equal(
-            Lf("""
+		// Assert
+		Assert.Equal(
+			Lf("""
                 zone "another.example" {
                     type primary;
                     file "/var/lib/rivendell/bind/zones/another.example.db";
@@ -114,35 +114,35 @@ public class RenderingTests
                 };
 
                 """),
-            result);
-    }
+			result);
+	}
 
-    [Theory]
-    [InlineData(DnssecState.Off, "none")]
-    [InlineData(DnssecState.Signing, "\"rivendell\"")]
-    [InlineData(DnssecState.AwaitingDs, "\"rivendell\"")]
-    [InlineData(DnssecState.Secure, "\"rivendell\"")]
-    [InlineData(DnssecState.Unsigning, "insecure")] // straight to 'none' would make the zone bogus
-    public void ZonesConf_Policy_Follows_The_Dnssec_State(DnssecState state, string policy)
-    {
-        // Act
-        var result = ZonesConf.Render([With() with { Dnssec = state }], new("/zones"));
+	[Theory]
+	[InlineData(DnssecState.Off, "none")]
+	[InlineData(DnssecState.Signing, "\"rivendell\"")]
+	[InlineData(DnssecState.AwaitingDs, "\"rivendell\"")]
+	[InlineData(DnssecState.Secure, "\"rivendell\"")]
+	[InlineData(DnssecState.Unsigning, "insecure")] // straight to 'none' would make the zone bogus
+	public void ZonesConf_Policy_Follows_The_Dnssec_State(DnssecState state, string policy)
+	{
+		// Act
+		var result = ZonesConf.Render([With() with { Dnssec = state }], new("/zones"));
 
-        // Assert
-        Assert.Contains($"dnssec-policy {policy};\n", result);
-    }
+		// Assert
+		Assert.Contains($"dnssec-policy {policy};\n", result);
+	}
 
-    [Fact]
-    public void ZonesConf_Allows_No_Transfers_When_There_Is_Nobody_To_Transfer_To()
-    {
-        // Arrange
-        var zone = With() with { Providers = [FreeDns with { TransferIps = [], NotifyIps = [] }] };
+	[Fact]
+	public void ZonesConf_Allows_No_Transfers_When_There_Is_Nobody_To_Transfer_To()
+	{
+		// Arrange
+		var zone = With() with { Providers = [FreeDns with { TransferIps = [], NotifyIps = [] }] };
 
-        // Act
-        var result = ZonesConf.Render([zone], new("/zones"));
+		// Act
+		var result = ZonesConf.Render([zone], new("/zones"));
 
-        // Assert
-        Assert.Contains("allow-transfer { none; };\n", result);
-        Assert.Contains("also-notify {  };\n", result);
-    }
+		// Assert
+		Assert.Contains("allow-transfer { none; };\n", result);
+		Assert.Contains("also-notify {  };\n", result);
+	}
 }
