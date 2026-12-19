@@ -39,6 +39,7 @@ public sealed class SiteTests : IAsyncLifetime
 	{
 		foreach (var app in apps)
 		{
+			await app.StopAsync(CancellationToken.None); // waits for the publisher, which may have the database open
 			await app.DisposeAsync();
 		}
 
@@ -170,7 +171,8 @@ public sealed class SiteTests : IAsyncLifetime
 		var zone = await SaveZoneAsync();
 		string[] pages =
 		[
-			"/", "/zones/new", $"/zones/{zone.Id}", $"/zones/{zone.Id}/file", $"/zones/{zone.Id}/settings",
+			"/", "/zones/new", "/zones/import",
+			$"/zones/{zone.Id}", $"/zones/{zone.Id}/file", $"/zones/{zone.Id}/settings",
 			$"/zones/{zone.Id}/remove", $"/zones/{zone.Id}/records/new", $"/zones/{zone.Id}/records/new?type=SRV",
 			$"/zones/{zone.Id}/records/{zone.Records[0].Id}", "/providers", "/providers/new",
 			$"/providers/{zone.Providers[0].Id}", "/status",

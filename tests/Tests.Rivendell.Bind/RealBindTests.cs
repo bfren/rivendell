@@ -145,6 +145,71 @@ public class RealBindTests(BindContainer bind) : IClassFixture<BindContainer>
 		await AssertServesAsync("");
 	}
 
+	[Fact]
+	public async Task A_Zone_From_FreeDns_Can_Be_Imported_And_Published()
+	{
+		// Arrange
+		var zone = With() with { Name = Name("imported.example") };
+		var text = FreeDnsAxfr.Replace("example.com", "imported.example", StringComparison.Ordinal);
+
+		// Act
+		var compiled = (await CompileAsync(zone.Name, text)).AssertOk();
+		var imported = ZoneImport.Parse(zone.Name, compiled.Text).AssertOk();
+		var result = await PutZoneAsync(zone with { Records = imported.Records });
+
+		// Assert
+		Assert.True(compiled.Passed);
+		Assert.Empty(compiled.Messages);
+		Assert.Empty(imported.Found.Errors);
+		Assert.Equal(14, imported.Records.Length);
+		result.AssertOk();
+	}
+
+	// a name that starts with a hyphen would be read as options without '--', and -k ignore lets the odd host name by
+	[Fact]
+	public async Task A_Hand_Written_Zone_File_Is_Read_With_What_Bind_Said_About_It()
+	{
+		// Arrange
+		var name = Name("-ox.example");
+
+		// Act
+		var compiled = (await CompileAsync(
+			name,
+			"""
+			$TTL 1h
+			@ SOA ns hostmaster ( 5 1h 10m 4w 5m )
+			  NS ns.example.net.
+			a_b 300 A 192.0.2.1
+			    600 A 192.0.2.2
+			www.other.example. A 192.0.2.3
+			_443._tcp TLSA 3 1 1 0C72AC70B745AC19998811B131D662C9AC69DBDBE7CB23E5B514B56664C5D3D6
+			""")).AssertOk();
+		var imported = ZoneImport.Parse(name, compiled.Text).AssertOk();
+
+		// Assert
+		Assert.Equal(
+			["line 5: TTL set to prior TTL (300)", "line 6: ignoring out-of-zone data (www.other.example)"],
+			compiled.Messages);
+		Assert.Equal(5u, imported.Serial);
+		Assert.Equal(
+			["_443._tcp", "a_b", "a_b"],
+			imported.Records.Select(x => x.Name.Value).Order(StringComparer.Ordinal));
+	}
+
+	[Fact]
+	public async Task A_Line_That_Bind_Can_Not_Read_Is_Named()
+	{
+		// Act
+		var compiled = (await CompileAsync(ExampleCom, FreeDnsAxfr + "\nbad 900 IN A 999.1.1.1\n")).AssertOk();
+
+		// Assert
+		Assert.False(compiled.Passed);
+		Assert.Contains("line 22: near '999.1.1.1'", compiled.Messages[0]);
+	}
+
+	private Task<Result<CompiledZone>> CompileAsync(DomainName zone, string text) =>
+		ZoneFiles.CompileZoneAsync(bind.Paths, bind.RunAsync, zone, text, Ct);
+
 	private Task<Result<Swap>> PutZoneAsync(Zone zone) =>
 		ZoneFiles.PutZoneAsync(bind.Paths, bind.RunAsync, zone.Name, ZoneFile.Render(zone), Ct);
 
