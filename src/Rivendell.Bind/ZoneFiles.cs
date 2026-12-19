@@ -72,7 +72,7 @@ public static class ZoneFiles
 		var path = paths.ZonePath(zone);
 
 		return
-			from temp in WriteAsync(path + ".tmp", text, ct)
+			from temp in WriteZoneAsync(path + ".tmp", text, ct)
 			from output in RunCheckZoneAsync(run, zone, temp, ct)
 			from passed in output.MustSucceed("named-checkzone")
 			from swap in R.Try(() => Replace(path, temp))
@@ -259,7 +259,7 @@ public static class ZoneFiles
 		var path = $"{paths.ZonePath(zone)}.{Guid.NewGuid():N}.check";
 		try
 		{
-			return await WriteAsync(path, text, ct).BindAsync(f);
+			return await WriteZoneAsync(path, text, ct).BindAsync(f);
 		}
 		finally
 		{
@@ -270,6 +270,34 @@ public static class ZoneFiles
 				return true;
 			});
 		}
+	}
+
+	private static Task<Result<string>> WriteZoneAsync(string path, string text, CancellationToken ct) =>
+		R.Try(() => CreateZonesFolder(Path.GetDirectoryName(path) ?? "."))
+			.BindAsync(_ => WriteAsync(path, text, ct));
+
+	// BIND runs as another user in the app's group, and writes its signed copies and journals here (#28). The shared
+	// folder above is left alone, so BIND can't replace zones.conf. A folder that is already there keeps its mode,
+	// because its owner may not be the app
+	private static bool CreateZonesFolder(string folder)
+	{
+		if (Directory.Exists(folder))
+		{
+			return false;
+		}
+
+		Directory.CreateDirectory(folder);
+		if (!OperatingSystem.IsWindows())
+		{
+			// not given to CreateDirectory, because the umask would take the group's write permission away again
+			File.SetUnixFileMode(
+				folder,
+				UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute |
+				UnixFileMode.GroupRead | UnixFileMode.GroupWrite | UnixFileMode.GroupExecute |
+				UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
+		}
+
+		return true;
 	}
 
 	private static Task<Result<string>> WriteAsync(string path, string text, CancellationToken ct) =>
