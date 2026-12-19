@@ -48,6 +48,10 @@ public static class ZoneStore
 	/// <summary>
 	/// Add a zone, or change one. Its records and providers are replaced by those given.
 	/// </summary>
+	/// <remarks>
+	/// To change a zone, load it in the same <see cref="Db.WriteAsync"/> transaction, apply the change and save it
+	/// (design §4.5). Saving a copy loaded earlier would undo what others have saved since.
+	/// </remarks>
 	/// <param name="tx">The transaction. Roll it back after a failure, which can leave the zone half saved.</param>
 	/// <param name="zone">
 	/// The zone. With an ID of 0 or less, it is added. So is each record with an ID of 0 or less: the others keep

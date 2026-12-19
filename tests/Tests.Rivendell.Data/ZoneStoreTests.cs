@@ -3,6 +3,7 @@
 
 using System.Globalization;
 using Rivendell.Domain;
+using Wrap.Linq;
 using static Rivendell.Domain.Tests.Zones;
 
 namespace Rivendell.Data.Tests;
@@ -144,6 +145,26 @@ public class ZoneStoreTests
 
 		result.AssertFailure().AssertKind(FailureKind.Conflict);
 		Assert.Equal(current.Records, (await db.LoadAsync(stale.Id)).Records);
+	}
+
+	// SaveAsync replaces every record, so this relies on loading and saving in one write transaction (design §4.5)
+	[Fact]
+	public async Task Changes_Made_At_The_Same_Time_Are_All_Kept()
+	{
+		using var db = await TestDb.CreateAsync();
+		var zone = await db.AddAsync(With());
+
+		string[] names = ["a", "b", "c", "d", "e", "f", "g", "h"];
+		var results = await Task.WhenAll(names.Select(name => Task.Run(
+			() => db.WriteAsync(tx =>
+				from current in ZoneStore.LoadAsync(tx, zone.Id, TestDb.Ct)
+				let records = current.Records.Add(Rec(-1, name, "A", "192.0.2.1"))
+				from saved in ZoneStore.SaveAsync(tx, current with { Records = records }, Now, TestDb.Ct)
+				select saved),
+			TestDb.Ct)));
+
+		Assert.All(results, x => x.AssertOk());
+		Assert.Equal(names, (await db.LoadAsync(zone.Id)).Records.Select(x => x.Name.Value).Order());
 	}
 
 	[Fact]
