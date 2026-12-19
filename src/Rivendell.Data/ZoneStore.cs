@@ -57,7 +57,7 @@ public static class ZoneStore
 	/// <param name="ct">Cancellation token.</param>
 	/// <returns>
 	/// The zone with the database IDs of it and its records, or a failure if its name is in use, there is no zone with
-	/// its ID, it has two identical records or a record's ID belongs to another zone.
+	/// its ID, it has two identical records or a record's ID is not one that the zone has now.
 	/// </returns>
 	public static Task<Result<Zone>> SaveAsync(
 		SqliteTransaction tx,
@@ -67,7 +67,8 @@ public static class ZoneStore
 		Sql.TryAsync(() =>
 			from id in SaveZoneAsync(tx, zone, now, ct)
 			from saved in ReplaceProvidersAsync(tx, id, zone.Providers, ct)
-			from records in ReplaceRecordsAsync(tx, id, zone.Records, ct)
+			from oldIds in DeleteRecordsAsync(tx, id, ct)
+			from records in InsertRecordsAsync(tx, id, oldIds, zone.Records, ct)
 			select zone with { Id = id, Records = records });
 
 	/// <summary>
@@ -154,13 +155,28 @@ public static class ZoneStore
 	}
 
 	// not an UPDATE for each record: two records that swap their data would break the unique constraint half way
-	private static async Task<Result<ImmutableArray<Record>>> ReplaceRecordsAsync(
+	private static Task<Result<ImmutableArray<long>>> DeleteRecordsAsync(
 		SqliteTransaction tx,
 		long zoneId,
+		CancellationToken ct) =>
+		tx.QueryAsync(
+			"DELETE FROM record WHERE zone_id = $zone_id RETURNING id",
+			row => R.Wrap(row.GetInt64(0)),
+			ct,
+			("$zone_id", zoneId));
+
+	private static async Task<Result<ImmutableArray<Record>>> InsertRecordsAsync(
+		SqliteTransaction tx,
+		long zoneId,
+		ImmutableArray<long> oldIds,
 		ImmutableArray<Record> records,
 		CancellationToken ct)
 	{
-		await tx.ExecuteAsync("DELETE FROM record WHERE zone_id = $zone_id", ct, ("$zone_id", zoneId));
+		// an ID that the zone no longer has is from an out-of-date copy: saving it would bring back a deleted record
+		if (records.Any(x => x.Id > 0 && !oldIds.Contains(x.Id)))
+		{
+			return R.Fail("The zone has changed since it was loaded").WithKind(FailureKind.Conflict);
+		}
 
 		var saved = ImmutableArray.CreateBuilder<Record>(records.Length);
 		foreach (var record in records)

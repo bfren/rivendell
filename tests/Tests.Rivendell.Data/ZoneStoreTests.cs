@@ -132,6 +132,20 @@ public class ZoneStoreTests
 		Assert.NotEqual(first.Records[0].Id, second.Records[0].Id);
 	}
 
+	// one tab deletes the record, then another that still shows it saves the zone
+	[Fact]
+	public async Task A_Deleted_Record_Cannot_Be_Saved_Again_Under_Its_Old_Id()
+	{
+		using var db = await TestDb.CreateAsync();
+		var stale = await db.AddAsync(With(Rec(-1, "a", "A", "192.0.2.1"), Rec(-2, "b", "A", "192.0.2.2")));
+		var current = await db.SaveAsync(stale with { Records = [stale.Records[1]] });
+
+		var result = await db.WriteAsync(tx => ZoneStore.SaveAsync(tx, stale, Now, TestDb.Ct));
+
+		result.AssertFailure().AssertKind(FailureKind.Conflict);
+		Assert.Equal(current.Records, (await db.LoadAsync(stale.Id)).Records);
+	}
+
 	[Fact]
 	public async Task The_Id_Of_A_Deleted_Zone_Is_Never_Used_Again()
 	{

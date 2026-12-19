@@ -364,7 +364,7 @@ Shared files (EditorConfig, build settings, workspace, GitHub workflows) follow 
 ```sql
 CREATE TABLE zone (
     id            INTEGER PRIMARY KEY AUTOINCREMENT, -- never reused
-    name          TEXT    NOT NULL UNIQUE,          -- 'example.com' (lower-case, no trailing dot)
+    name          TEXT    NOT NULL UNIQUE,          -- 'example.com.' (lower-case, with the trailing dot)
     serial        INTEGER NOT NULL,                 -- YYYYMMDDnn (unsigned serial)
     default_ttl   INTEGER NOT NULL,                 -- 3600 for a new zone
     soa_rname     TEXT    NOT NULL,                 -- 'hostmaster.example.com.'
