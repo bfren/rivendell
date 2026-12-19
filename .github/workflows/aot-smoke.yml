@@ -1,0 +1,43 @@
+name: AOT smoke test
+
+on:
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'scripts/aot-check.ps1'
+      - '.dockerignore'
+      - '.editorconfig' # the image build checks code style too
+      - 'Directory.Packages.props'
+      - 'Dockerfile'
+      - 'Version'
+      - '.github/workflows/aot-smoke.yml'
+  workflow_dispatch:
+
+concurrency: # a newer push cancels the superseded run
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  DOTNET_NOLOGO: true                     # Disable the .NET logo in the console output
+  DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true # Disable the .NET first time experience to skip caching NuGet packages and speed up the build
+  DOTNET_CLI_TELEMETRY_OPTOUT: true       # Disable sending .NET CLI telemetry to Microsoft
+
+jobs:
+  aot-smoke:
+    runs-on: ubuntu-latest # amd64; the arm64 check is #1
+    timeout-minutes: 15
+    steps:
+    -
+      name: Checkout
+      uses: actions/checkout@v7
+    -
+      name: Setup .NET
+      uses: actions/setup-dotnet@v6
+      with:
+        global-json-file: global.json
+    -
+      name: Test, build the native AOT image and run it # any trim or AOT warning fails the image build
+      run: pwsh scripts/aot-check.ps1

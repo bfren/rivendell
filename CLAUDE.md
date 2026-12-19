@@ -5,6 +5,11 @@ through a packet-forwarding relay on galadriel, to external secondaries (Hetzner
 **`docs/design.md` is the source of truth** — read it before changing anything structural, and keep it
 up to date when a decision changes.
 
+## Shared rules
+
+The shared bfren .NET rules come from the `dotnet` plugin in [bfren/dotnet](https://github.com/bfren/dotnet), turned on in
+`.claude/settings.json`. This file adds only what is specific to Rivendell.
+
 ## Non-negotiables
 
 - **Native AOT from day one.** Any trim/AOT warning (IL2xxx/IL3xxx) is a bug: fix it, never suppress it without
@@ -41,7 +46,7 @@ up to date when a decision changes.
 
 ```pwsh
 dotnet build Rivendell.slnx
-dotnet test Rivendell.slnx
+dotnet test --solution Rivendell.slnx
 ./scripts/aot-check.ps1                         # tests + Alpine Native AOT build + smoke test (linux/amd64)
 ./scripts/aot-check.ps1 -Platform linux/arm64   # run on an arm64 machine; emulated AOT builds are unreliable
 ```

@@ -6,6 +6,8 @@ TestResults/
 *.user
 .vs/
 .idea/
+# launch profiles Visual Studio writes when the app runs
+launchSettings.json
 
 # local data
 *.db

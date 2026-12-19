@@ -1,0 +1,15 @@
+name: Cleanup
+
+on:
+  workflow_dispatch:
+    inputs:
+      days:
+        description: "Number of days."
+        required: true
+        default: "60"
+
+jobs:
+  cleanup:
+    uses: bfren/dotnet/.github/workflows/workflow-cleanup.yml@main
+    with:
+      days: ${{ inputs.days }}

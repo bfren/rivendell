@@ -15,8 +15,4 @@
     <PackageReference Include="RazorSlices" />
   </ItemGroup>
 
-  <ItemGroup>
-    <InternalsVisibleTo Include="Rivendell.Web.Tests" />
-  </ItemGroup>
-
 </Project>

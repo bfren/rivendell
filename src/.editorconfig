@@ -1,0 +1,9 @@
+[*.{cs,csx,cake,vb,vbx}]
+
+file_header_template = Rivendell: DNS Zone Manager for BIND\nCopyright (c) bfren - licensed under https://mit.bfren.dev/2026
+
+# IDE0073: Require file header
+dotnet_diagnostic.IDE0073.severity = error
+
+# IDE0290: Use primary constructor
+csharp_style_prefer_primary_constructors = false:silent

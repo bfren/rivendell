@@ -1,3 +1,6 @@
+// Rivendell: DNS Zone Manager for BIND
+// Copyright (c) bfren - licensed under https://mit.bfren.dev/2026
+
 using System.Collections.Immutable;
 using Wrap;
 
@@ -24,24 +27,24 @@ public sealed record Problem(Maybe<long> RecordId, string Field, string Message)
 /// </summary>
 public static class ProblemField
 {
-    /// <summary>A record's name, or the zone's if the problem has no record.</summary>
-    public const string Name = "name";
+	/// <summary>A record's name, or the zone's if the problem has no record.</summary>
+	public const string Name = "name";
 
-    /// <summary>A record's TTL.</summary>
-    public const string Ttl = "ttl";
+	/// <summary>A record's TTL.</summary>
+	public const string Ttl = "ttl";
 
-    /// <summary>A record's data.</summary>
-    public const string Data = "data";
+	/// <summary>A record's data.</summary>
+	public const string Data = "data";
 
-    /// <summary>A record's DDNS source.</summary>
-    public const string Ddns = "ddns";
+	/// <summary>A record's DDNS source.</summary>
+	public const string Ddns = "ddns";
 
-    /// <summary>The zone's default TTL.</summary>
-    public const string DefaultTtl = "default-ttl";
+	/// <summary>The zone's default TTL.</summary>
+	public const string DefaultTtl = "default-ttl";
 
-    /// <summary>The zone's SOA timers and contact.</summary>
-    public const string Soa = "soa";
+	/// <summary>The zone's SOA timers and contact.</summary>
+	public const string Soa = "soa";
 
-    /// <summary>The zone's providers.</summary>
-    public const string Providers = "providers";
+	/// <summary>The zone's providers.</summary>
+	public const string Providers = "providers";
 }

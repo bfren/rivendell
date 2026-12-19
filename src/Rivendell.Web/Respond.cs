@@ -1,3 +1,6 @@
+// Rivendell: DNS Zone Manager for BIND
+// Copyright (c) bfren - licensed under https://mit.bfren.dev/2026
+
 using Wrap;
 
 namespace Rivendell.Web;
@@ -7,22 +10,22 @@ namespace Rivendell.Web;
 /// </summary>
 internal static class Respond
 {
-    public static IResult Page<T>(Result<T> result, Func<T, IResult> view) =>
-        result switch
-        {
-            Ok<T>(var value) => view(value),
-            Failure f => Error(StatusCodes.Status400BadRequest, f.ToString()),
-        };
+	public static IResult Page<T>(Result<T> result, Func<T, IResult> view) =>
+		result switch
+		{
+			Ok<T>(var value) => view(value),
+			Failure f => Error(StatusCodes.Status400BadRequest, f.ToString()),
+		};
 
-    public static IResult Text<T>(Result<T> result, Func<T, string> text) =>
-        result switch
-        {
-            Ok<T>(var value) => Results.Text(text(value)),
-            Failure f => Results.Text(f.ToString(), statusCode: StatusCodes.Status400BadRequest),
-        };
+	public static IResult Text<T>(Result<T> result, Func<T, string> text) =>
+		result switch
+		{
+			Ok<T>(var value) => Results.Text(text(value)),
+			Failure f => Results.Text(f.ToString(), statusCode: StatusCodes.Status400BadRequest),
+		};
 
-    private static IResult Error(int status, string message) =>
-        new WithStatus(status, Slices.Error.Create(new ErrorModel(status, message)));
+	private static WithStatus Error(int status, string message) =>
+		new WithStatus(status, Slices.Error.Create(new ErrorModel(status, message)));
 }
 
 /// <summary>
@@ -35,9 +38,9 @@ public sealed record ErrorModel(int Status, string Message);
 /// </summary>
 internal sealed record WithStatus(int Status, IResult Inner) : IResult
 {
-    public Task ExecuteAsync(HttpContext httpContext)
-    {
-        httpContext.Response.StatusCode = Status;
-        return Inner.ExecuteAsync(httpContext);
-    }
+	public Task ExecuteAsync(HttpContext httpContext)
+	{
+		httpContext.Response.StatusCode = Status;
+		return Inner.ExecuteAsync(httpContext);
+	}
 }

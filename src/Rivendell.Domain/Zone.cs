@@ -1,3 +1,6 @@
+// Rivendell: DNS Zone Manager for BIND
+// Copyright (c) bfren - licensed under https://mit.bfren.dev/2026
+
 using System.Collections.Immutable;
 using System.Net;
 using Wrap;
@@ -16,14 +19,14 @@ namespace Rivendell.Domain;
 /// <param name="Providers">The secondaries that serve the zone. The first nameserver of the first is the MNAME.</param>
 /// <param name="Records">The records, without the generated SOA and apex NS.</param>
 public sealed record Zone(
-    long Id,
-    DomainName Name,
-    uint Serial,
-    uint DefaultTtl,
-    Soa Soa,
-    DnssecState Dnssec,
-    ImmutableArray<Provider> Providers,
-    ImmutableArray<Record> Records);
+	long Id,
+	DomainName Name,
+	uint Serial,
+	uint DefaultTtl,
+	Soa Soa,
+	DnssecState Dnssec,
+	ImmutableArray<Provider> Providers,
+	ImmutableArray<Record> Records);
 
 /// <summary>
 /// One record.
@@ -59,34 +62,34 @@ public sealed record Soa(DomainName Rname, uint Refresh, uint Retry, uint Expire
 /// <param name="NotifyIps">The addresses to notify of changes.</param>
 /// <param name="TsigKey">The name of its TSIG key. The secret is never stored here.</param>
 public sealed record Provider(
-    long Id,
-    string Name,
-    ImmutableArray<DomainName> NsNames,
-    ImmutableArray<IPAddress> NsAddresses,
-    ImmutableArray<IPAddress> TransferIps,
-    ImmutableArray<IPAddress> NotifyIps,
-    Maybe<string> TsigKey);
+	long Id,
+	string Name,
+	ImmutableArray<DomainName> NsNames,
+	ImmutableArray<IPAddress> NsAddresses,
+	ImmutableArray<IPAddress> TransferIps,
+	ImmutableArray<IPAddress> NotifyIps,
+	Maybe<string> TsigKey);
 
 /// <summary>
 /// Where a zone is in the DNSSEC lifecycle (design §6.2).
 /// </summary>
 public enum DnssecState
 {
-    /// <summary>Not signed.</summary>
-    Off,
+	/// <summary>Not signed.</summary>
+	Off,
 
-    /// <summary>Signed, but not yet by every provider.</summary>
-    Signing,
+	/// <summary>Signed, but not yet by every provider.</summary>
+	Signing,
 
-    /// <summary>Signed everywhere, waiting for the DS at the parent.</summary>
-    AwaitingDs,
+	/// <summary>Signed everywhere, waiting for the DS at the parent.</summary>
+	AwaitingDs,
 
-    /// <summary>Signed, with a matching DS at the parent.</summary>
-    Secure,
+	/// <summary>Signed, with a matching DS at the parent.</summary>
+	Secure,
 
-    /// <summary>
-    /// Signatures are being removed. Enter this state only once the DS has gone from the parent and its TTL has
-    /// passed: before that, resolvers would treat the zone as bogus.
-    /// </summary>
-    Unsigning,
+	/// <summary>
+	/// Signatures are being removed. Enter this state only once the DS has gone from the parent and its TTL has
+	/// passed: before that, resolvers would treat the zone as bogus.
+	/// </summary>
+	Unsigning,
 }

@@ -1,5 +1,32 @@
 <Solution>
+  <Folder Name="/docs/">
+    <File Path="docs/design.md" />
+  </Folder>
+  <Folder Name="/scripts/">
+    <File Path="scripts/aot-check.ps1" />
+  </Folder>
+  <Folder Name="/Solution Items/">
+    <File Path=".dockerignore" />
+    <File Path=".editorconfig" />
+    <File Path=".gitattributes" />
+    <File Path=".github/dependabot.yml" />
+    <File Path=".github/FUNDING.yml" />
+    <File Path=".github/workflows/aot-smoke.yml" />
+    <File Path=".github/workflows/test.yml" />
+    <File Path=".github/workflows/workflow-cleanup.yml" />
+    <File Path=".gitignore" />
+    <File Path="CLAUDE.md" />
+    <File Path="Directory.Packages.props" />
+    <File Path="Dockerfile" />
+    <File Path="global.json" />
+    <File Path="LICENSE" />
+    <File Path="README.md" />
+    <File Path="rivendell.code-workspace" />
+    <File Path="Version" />
+  </Folder>
   <Folder Name="/src/">
+    <File Path="src/.editorconfig" />
+    <File Path="src/Directory.Build.props" />
     <Project Path="src/Rivendell.Domain/Rivendell.Domain.csproj" />
     <Project Path="src/Rivendell.Bind/Rivendell.Bind.csproj" />
     <Project Path="src/Rivendell.Data/Rivendell.Data.csproj" />
@@ -7,8 +34,16 @@
     <Project Path="src/Rivendell.Web/Rivendell.Web.csproj" />
   </Folder>
   <Folder Name="/tests/">
-    <Project Path="tests/Rivendell.Domain.Tests/Rivendell.Domain.Tests.csproj" />
-    <Project Path="tests/Rivendell.App.Tests/Rivendell.App.Tests.csproj" />
-    <Project Path="tests/Rivendell.Web.Tests/Rivendell.Web.Tests.csproj" />
+    <File Path="tests/.editorconfig" />
+    <File Path="tests/Directory.Build.props" />
+    <Project Path="tests/Tests.Rivendell.Domain/Tests.Rivendell.Domain.csproj">
+      <Build Solution="Release|*" Project="false" />
+    </Project>
+    <Project Path="tests/Tests.Rivendell.App/Tests.Rivendell.App.csproj">
+      <Build Solution="Release|*" Project="false" />
+    </Project>
+    <Project Path="tests/Tests.Rivendell.Web/Tests.Rivendell.Web.csproj">
+      <Build Solution="Release|*" Project="false" />
+    </Project>
   </Folder>
 </Solution>

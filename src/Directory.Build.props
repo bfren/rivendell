@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project>
+
+  <!-- Standard Configuration -->
+  <PropertyGroup Label="Framework and Language">
+    <TargetFramework>net11.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <!-- pinned, so a newer SDK can't add rules that fail the build; raise it with the target framework -->
+    <AnalysisLevel>11.0-recommended</AnalysisLevel>
+    <!-- on everywhere, not only in CI as in the other repositories: the Docker publish relies on it to fail on an AOT or trim warning (#8) -->
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- turns on the trim and AOT analyzers, so every build checks for AOT problems -->
+    <IsAotCompatible>true</IsAotCompatible>
+  </PropertyGroup>
+
+  <!-- Enable Internal Testing -->
+  <ItemGroup Label="Test Internals">
+    <InternalsVisibleTo Include="Tests.$(MSBuildProjectName)" />
+  </ItemGroup>
+
+  <!-- Documentation -->
+  <PropertyGroup Label="Documentation">
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <!-- Version -->
+  <PropertyGroup Label="Version">
+    <Version>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)../Version').Trim())</Version>
+  </PropertyGroup>
+
+</Project>
