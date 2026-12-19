@@ -8,7 +8,7 @@
     <PackageVersion Include="Microsoft.Data.Sqlite" Version="11.0.1" />
     <PackageVersion Include="Pure.DI" Version="2.5.11" />
     <PackageVersion Include="RazorSlices" Version="0.12.2" />
-    <PackageVersion Include="Wrap" Version="2.0.0" />
+    <PackageVersion Include="Wrap" Version="3.0.0-rc.2" />
   </ItemGroup>
 
   <ItemGroup Label="Tests">
