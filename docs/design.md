@@ -505,7 +505,8 @@ Errors block publishing. Warnings are shown but allowed. `Validate` returns both
 - **TTL:** one of 60, 120, 300, 900, 1800, 3600, 10800, 21600 or 86400 (the choices 1984 offers, plus 60). Any other value is an error. DDNS records default to 300. Import rounds other values down to the nearest of these (or up to 60) and shows the change in the preview.
 - **Data:** must be the same after being rendered and parsed again, so nothing typed into a record can change another line of the zone file.
 - **Generated types:** SOA and the records BIND adds when signing (DNSKEY, RRSIG, NSEC, NSEC3, NSEC3PARAM, CDS, CDNSKEY) are refused, and import drops them with a note. A key left over from an old host would otherwise be served beside BIND's own.
-- **SOA expire:** longer than refresh and retry together, and at most 30 days, when signatures are renewed (§6.1).
+- **SOA timers:** refresh and retry at least 5 minutes each; negative-cache TTL from 1 minute to 1 day; expire longer than refresh and retry together, and at most 30 days, when signatures are renewed (§6.1).
+- **Zone name:** not the root, `.`.
 - **Final gate:** `named-checkzone -k fail` on the rendered file (without `-k fail` it only warns about a bad host name that `named` then refuses to load), with integrity checks limited to in-zone data so it never needs network access (§12).
 
 ### 4.7 Zone rendering
