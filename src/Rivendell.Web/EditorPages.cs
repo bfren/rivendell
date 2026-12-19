@@ -24,6 +24,14 @@ internal static class EditorPages
 			await Parse.FormAsync(ctx).BindAsync(form => ZoneForms.AddAsync(form, deps, ctx.RequestAborted)),
 			Slices.Form.Create);
 
+	public static async Task<IResult> ImportZone(HttpContext ctx, EditorDeps deps) =>
+		Respond.Page(await ImportForm.ViewAsync(deps, ctx.RequestAborted), Slices.Import.Create);
+
+	public static async Task<IResult> SendImport(HttpContext ctx, EditorDeps deps) =>
+		Respond.Submitted(
+			await Parse.FormAsync(ctx).BindAsync(form => ImportForm.SendAsync(form, deps, ctx.RequestAborted)),
+			Slices.Import.Create);
+
 	public static async Task<IResult> Zone(HttpContext ctx, EditorDeps deps) =>
 		Respond.Page(await WithZone(ctx, id => ZonePages.ViewAsync(id, deps, ctx.RequestAborted)), Slices.Zone.Create);
 

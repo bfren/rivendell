@@ -12,7 +12,14 @@
     }
     @foreach (var field in Model.Fields)
     {
-        @(await RenderPartialAsync<Field, FormField>(field))
+        if (field.Kind == FieldKind.Hidden)
+        {
+            <input type="hidden" name="@field.Key" value="@field.Value">
+        }
+        else
+        {
+            @(await RenderPartialAsync<Field, FormField>(field))
+        }
     }
     <button class="btn btn-primary" type="submit">@Model.Submit</button>
     <a class="btn" href="@Model.CancelUrl">Cancel</a>

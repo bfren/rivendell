@@ -9,7 +9,8 @@
       - the AOT publish produces no warnings (any warning fails the build);
       - the running app reports Native AOT, loads the SQLite native library, and can run dig;
       - the status page (RazorSlices + layout) and typed query parsing respond;
-      - a request without the proxy's header is refused, and a form can be sent with an antiforgery token.
+      - a request without the proxy's header is refused, and a form can be sent with an antiforgery token;
+      - a zone can be added, checked and imported, which runs named-checkzone and named-compilezone.
 
 .EXAMPLE
     ./scripts/aot-check.ps1
@@ -95,6 +96,14 @@ try {
     if ($zone.Content -notmatch 'BIND has not been told yet') { throw 'The zone was not saved, or is not shown as pending.' }
     $check = Invoke-WebRequest "$base/zones/1/check" -Headers $user
     if ($check.Content -notmatch 'BIND accepts this zone') { throw 'The zone could not be checked.' }
+
+    # shown first, and saved only when the same thing is sent again with 'save'
+    $form = @{ name = 'example.org'; providers = '1'; text = "@ 3600 IN SOA ns. host. 2021091238 3600 1800 1209600 3600`n@ 3600 IN NS ns.`nwww 900 IN A 192.0.2.1" }
+    $preview = Invoke-WebRequest "$base/zones/import" -Method Post -Body $form -Headers $headers -WebSession $session
+    if ($preview.Content -notmatch 'Preview of example.org' -or $preview.Content -notmatch '192.0.2.1') { throw 'The import was not previewed.' }
+    if ((Invoke-WebRequest "$base/" -Headers $user).Content -match 'example.org') { throw 'The preview was saved.' }
+    $imported = Invoke-WebRequest "$base/zones/import" -Method Post -Body ($form + @{ save = 'yes' }) -Headers $headers -WebSession $session
+    if ($imported.Content -notmatch 'BIND has not been told yet' -or $imported.Content -notmatch '192.0.2.1') { throw 'The zone was not imported.' }
 
     Write-Host "AOT check passed for $Platform." -ForegroundColor Green
 }

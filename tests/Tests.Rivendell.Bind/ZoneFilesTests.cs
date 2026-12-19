@@ -54,6 +54,61 @@ public sealed class ZoneFilesTests : IDisposable
 		Assert.False(File.Exists(ZonePath));
 	}
 
+	// BIND obeys every one of these, except where it is only text, which is refused too because that is simpler
+	[Theory]
+	[InlineData("$INCLUDE /etc/passwd")]
+	[InlineData("$include /etc/passwd")]
+	[InlineData("\"$INCLUDE\" /etc/passwd")]
+	[InlineData("( $INCLUDE /etc/passwd )")]
+	[InlineData("$GENERATE 1-9999999 h$ A 192.0.2.1")]
+	[InlineData("www 900 IN TXT \"$INCLUDE\"")]
+	public async Task A_Pasted_File_That_Names_Other_Files_Is_Not_Given_To_The_Tool(string line)
+	{
+		// Arrange
+		var ran = false;
+
+		// Act
+		var result = await ZoneFiles.CompileZoneAsync(
+			Paths,
+			(_, _, _) =>
+			{
+				ran = true;
+				return R.Wrap(new ProcessOutput(0, "", "")).AsTask();
+			},
+			ExampleCom,
+			"www 900 IN A 192.0.2.1\n" + line,
+			Ct);
+
+		// Assert
+		Assert.False(result.AssertOk().Passed);
+		Assert.Contains("can't be used here", Assert.Single(result.AssertOk().Messages));
+		Assert.False(ran);
+	}
+
+	[Theory]
+	[InlineData(0, true, "compiled")]
+	[InlineData(1, false, "")]
+	public async Task Compile_Keeps_Only_The_Messages_That_Say_Something(int exitCode, bool passed, string text)
+	{
+		// Act
+		var result = await ZoneFiles.CompileZoneAsync(
+			Paths,
+			(_, args, _) => R.Wrap(new ProcessOutput(
+				exitCode,
+				"compiled",
+				$"{args[^1]}:4: ignoring out-of-zone data\nloading {args[^1]}\n" +
+				"zone example.com/IN: loaded serial 1\nOK\n")).AsTask(),
+			ExampleCom,
+			"one",
+			Ct);
+
+		// Assert
+		var compiled = result.AssertOk();
+		Assert.Equal((passed, text), (compiled.Passed, compiled.Text));
+		Assert.Equal(["line 4: ignoring out-of-zone data", "loading zone file"], compiled.Messages);
+		Assert.Empty(folder.EnumerateFiles("*", SearchOption.AllDirectories));
+	}
+
 	[Theory]
 	[InlineData(0, true)]
 	[InlineData(1, false)]

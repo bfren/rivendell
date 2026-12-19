@@ -156,6 +156,7 @@ internal sealed class PublishFixture : IDisposable
 	{
 		Calls.Add(tool == "rndc" ? $"{tool} {string.Join(' ', args)}" : tool);
 		var broken = Broken.Contains(tool) || Broken.Contains($"{tool} {args[0]}");
-		return R.Wrap(new ProcessOutput(broken ? 1 : 0, "", broken ? "it is broken" : "")).AsTask();
+		var text = tool == "named-compilezone" ? File.ReadAllText(args[^1]) : ""; // the tests give it the full form
+		return R.Wrap(new ProcessOutput(broken ? 1 : 0, text, broken ? "it is broken" : "")).AsTask();
 	}
 }

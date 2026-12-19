@@ -57,6 +57,9 @@ public static class ProblemField
 	/// <summary>The zone's negative-cache TTL.</summary>
 	public const string NegativeTtl = "negative-ttl";
 
+	/// <summary>The zone file that a zone is imported from.</summary>
+	public const string Text = "text";
+
 	/// <summary>The zone's providers.</summary>
 	public const string Providers = "providers";
 

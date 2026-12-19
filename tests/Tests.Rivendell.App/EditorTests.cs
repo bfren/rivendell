@@ -472,6 +472,165 @@ public class EditorTests
 				[x.Id, x.Name, x.TsigKey, .. x.NsNames, .. x.NsAddresses, .. x.TransferIps, .. x.NotifyIps]);
 	}
 
+	public class Import
+	{
+		[Fact]
+		public async Task A_Zone_Is_Shown_First_And_Saved_Only_When_That_Is_Confirmed()
+		{
+			// Arrange
+			using var fixture = await PublishFixture.CreateAsync();
+			await fixture.AddAsync("other.example"); // so that there is a provider
+
+			// Act
+			var previewed = await SendAsync(fixture, "example.com", FreeDnsAxfr);
+			var page = Assert.IsType<Preview<ImportPage>>(previewed.AssertOk()).Page;
+			var zonesBefore = (await fixture.Editor.Zones(Ct)).AssertOk().Length;
+			var saved = await ImportForm.SendAsync(
+				Filled(page.Preview.AssertSome().Save.AssertSome()), fixture.Editor, Ct);
+
+			// Assert
+			Assert.Equal(1, zonesBefore);
+			Assert.Equal(["NS", "A", "CNAME", "MX", "TXT"], Types(page));
+			Assert.All(Rows(page), x => Assert.True(x.Actions is None));
+
+			var zone = (await fixture.Editor.Zones(Ct)).AssertOk().Single(x => x.Name == ExampleCom);
+			Assert.Equal($"/zones/{zone.Id}", Url(saved));
+			Assert.Equal((2026121900u, DnssecState.Off, 14), (zone.Serial, zone.Dnssec, zone.Records.Length));
+			Assert.Equal(PublishReason.Import, Assert.Single(await fixture.HistoryAsync(zone.Id)).Reason);
+			Assert.Contains("git 900 IN CNAME server.example.com.\n", fixture.ZoneText());
+		}
+
+		[Fact]
+		public async Task The_Serial_Follows_The_Old_One_Even_If_That_Is_Ahead_Of_Today()
+		{
+			// Arrange
+			using var fixture = await PublishFixture.CreateAsync();
+			await fixture.AddAsync("other.example");
+			var text = FreeDnsAxfr.Replace("2021091238", "3000000000", StringComparison.Ordinal);
+
+			// Act
+			Url(await SendAsync(fixture, "example.com", text, save: true));
+
+			// Assert
+			Assert.Equal(
+				3000000001u,
+				(await fixture.Editor.Zones(Ct)).AssertOk().Single(x => x.Name == ExampleCom).Serial);
+		}
+
+		[Theory]
+		[InlineData("www.example.com. 900 IN A 192.0.2.1")] // www is a CNAME
+		[InlineData("www2.example.com. 900 IN TXT \"\\255\"")] // not UTF-8
+		public async Task A_Zone_With_An_Error_Is_Shown_But_Can_Not_Be_Saved(string line)
+		{
+			// Arrange
+			using var fixture = await PublishFixture.CreateAsync();
+			await fixture.AddAsync("other.example");
+
+			// Act: as if the form that saves had been sent
+			var result = await SendAsync(fixture, "example.com", $"{FreeDnsAxfr}\n{line}", save: true);
+
+			// Assert
+			var page = Assert.IsType<Again<ImportPage>>(result.AssertOk()).Page;
+			Assert.True(page.Preview.AssertSome().Save is None);
+			Assert.NotEmpty(Rows(page).SelectMany(x => x.Errors).Concat(page.Form.Fields.SelectMany(x => x.Problems)));
+			Assert.Single((await fixture.Editor.Zones(Ct)).AssertOk());
+		}
+
+		[Fact]
+		public async Task What_Is_Changed_Is_Shown_Beside_The_Record()
+		{
+			// Arrange
+			using var fixture = await PublishFixture.CreateAsync();
+			await fixture.AddAsync("other.example");
+
+			// Act
+			var result = await SendAsync(
+				fixture, "example.com", FreeDnsAxfr + "\nx.example.com. 700 IN TXT \"a=1\" \"b=2\"");
+
+			// Assert
+			var row = Rows(Assert.IsType<Preview<ImportPage>>(result.AssertOk()).Page).Single(x => x.Name == "x");
+			Assert.Equal(("5 minutes", "a=1b=2"), (row.Ttl, row.Data));
+			Assert.Equal(2, row.Warnings.Length);
+		}
+
+		[Theory]
+		[InlineData("", "", "name,text")]
+		[InlineData("a b", "x", "name")]
+		[InlineData("other.example", "x", "name")] // there is one already
+		[InlineData("example.com", "$INCLUDE /etc/passwd", "text")]
+		[InlineData("example.com", "www.example.com. 900 IN A 192.0.2.1", "")] // no SOA: shown above the fields
+		public async Task A_Form_That_Can_Not_Be_Read_Keeps_What_Was_Typed(string name, string text, string fields)
+		{
+			// Arrange
+			using var fixture = await PublishFixture.CreateAsync();
+			await fixture.AddAsync("other.example");
+
+			// Act
+			var result = await SendAsync(fixture, name, text);
+
+			// Assert
+			var page = Assert.IsType<Again<ImportPage>>(result.AssertOk()).Page;
+			var wrong = page.Form.Fields.Where(x => !x.Problems.IsEmpty).Select(x => x.Key);
+			Assert.Equal(fields, string.Join(',', wrong));
+			Assert.Equal(fields.Length == 0, page.Form.Problems.Length == 1);
+			Assert.Equal(text, page.Form.Fields.Single(x => x.Key == "text").Value);
+			Assert.True(page.Preview is None);
+		}
+
+		[Fact]
+		public async Task What_The_Tool_Says_Is_Shown_When_It_Refuses_The_File()
+		{
+			// Arrange
+			using var fixture = await PublishFixture.CreateAsync();
+			await fixture.AddAsync("other.example");
+			fixture.Broken.Add("named-compilezone");
+
+			// Act
+			var result = await SendAsync(fixture, "example.com", FreeDnsAxfr);
+
+			// Assert
+			var page = Assert.IsType<Again<ImportPage>>(result.AssertOk()).Page;
+			Assert.Equal(["it is broken"], page.Form.Fields.Single(x => x.Key == "text").Problems);
+		}
+
+		[Fact]
+		public async Task The_Preview_Says_If_Bind_Would_Refuse_The_Zone()
+		{
+			// Arrange
+			using var fixture = await PublishFixture.CreateAsync();
+			await fixture.AddAsync("other.example");
+			fixture.Broken.Add("named-checkzone");
+
+			// Act
+			var result = await SendAsync(fixture, "example.com", FreeDnsAxfr);
+
+			// Assert
+			var page = Assert.IsType<Again<ImportPage>>(result.AssertOk()).Page;
+			Assert.Equal(["it is broken"], page.Form.Problems);
+			Assert.True(page.Preview.AssertSome().Save is None);
+		}
+
+		private static Task<Result<Submitted<ImportPage>>> SendAsync(
+			PublishFixture fixture,
+			string name,
+			string text,
+			bool save = false) =>
+			ImportForm.SendAsync(
+				new(ImmutableDictionary<string, string>.Empty
+					.Add("name", name)
+					.Add("providers", "1")
+					.Add("text", text)
+					.Add("save", save ? "yes" : "")),
+				fixture.Editor,
+				Ct);
+
+		private static IEnumerable<string> Types(ImportPage page) =>
+			page.Preview.AssertSome().Groups.Select(x => x.Type);
+
+		private static IEnumerable<RecordRow> Rows(ImportPage page) =>
+			page.Preview.AssertSome().Groups.SelectMany(x => x.Rows);
+	}
+
 	private static Task<Result<Submitted<ZonePage>>> AddAsync(PublishFixture fixture, Zone zone, string fields) =>
 		RecordForm.SaveAsync(zone.Id, RecordForm.NewId, Values(fields), fixture.Editor, Ct);
 

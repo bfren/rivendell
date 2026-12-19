@@ -8,7 +8,7 @@ published to external secondary providers. See [docs/design.md](docs/design.md).
 | Project | Role |
 |---|---|
 | `Rivendell.Domain` | Pure: types, parsing, validation, rendering, serials |
-| `Rivendell.Bind` | Effects: zone files, `named-checkzone`, `named-checkconf`, `rndc`, `dig` |
+| `Rivendell.Bind` | Effects: zone files, `named-checkzone`, `named-compilezone`, `named-checkconf`, `rndc`, `dig` |
 | `Rivendell.Data` | Effects: SQLite |
 | `Rivendell.App` | Host-agnostic handlers, view models, the background publisher, composition |
 | `Rivendell.Web` | ASP.NET adapter: route table, parsing, `Result` → response, RazorSlices views |
@@ -41,8 +41,8 @@ The data is kept between runs, in the Docker volumes `rivendell-dev-data` and `r
 No BIND server runs beside the app, so every change stays "BIND has not been told yet". It is a normal build, not Native
 AOT, so run the [AOT check](#aot-check) before merging.
 
-`dotnet run` is enough to look at the pages, but saving a zone needs `named-checkzone` and `named-checkconf`, which
-Windows doesn't have. Don't run it in WSL from a checkout that Windows also builds: they share `obj/`, and the build
+`dotnet run` is enough to look at the pages, but saving or importing a zone needs BIND's tools, which Windows doesn't
+have. Don't run it in WSL from a checkout that Windows also builds: they share `obj/`, and the build
 fails.
 
 The app refuses every request that doesn't come through the proxy with a user's name in a header. To run it without the

@@ -536,7 +536,7 @@ Errors block publishing. Warnings are shown but allowed. `Validate` returns both
 - **CAA:** flags 0 or 128; tags `issue`, `issuewild` and `iodef` get guided fields; others go through `Raw`.
 - **TTL:** one of 60, 120, 300, 900, 1800, 3600, 10800, 21600 or 86400 (the choices 1984 offers, plus 60). Any other value is an error. DDNS records default to 300. Import rounds other values down to the nearest of these (or up to 60) and shows the change in the preview.
 - **Data:** must be the same after being rendered and parsed again, so nothing typed into a record can change another line of the zone file.
-- **Generated types:** SOA and the records BIND adds when signing (DNSKEY, RRSIG, NSEC, NSEC3, NSEC3PARAM, CDS, CDNSKEY) are refused, and import drops them with a note. A key left over from an old host would otherwise be served beside BIND's own.
+- **Generated types:** SOA and the records BIND adds when signing (DNSKEY, RRSIG, NSEC, NSEC3, NSEC3PARAM, CDS, CDNSKEY) are refused, and import drops them with a note, along with `TYPE65534`, where BIND keeps track of signing. A key left over from an old host would otherwise be served beside BIND's own.
 - **SOA timers:** refresh and retry at least 5 minutes each; negative-cache TTL from 1 minute to 1 day; expire longer than refresh and retry together, and at most 30 days, when signatures are renewed (§6.1).
 - **Zone name:** not the root, `.`.
 - **Final gate:** `named-checkzone -k fail -i local` on the rendered file. Without `-k fail` it only warns about a bad host name that `named` then refuses to load. `-i local` limits the integrity checks to names inside the zone, so it never needs network access.
@@ -587,7 +587,11 @@ The UI shows per-zone pills: `Home ✓ · Hetzner 3/3 · 1984 5/5 · DNSSEC ✓`
   - NS rows read-only, each with its own health indicator.
   - DNSSEC card: state, DS values with copy buttons, and parent check.
 - **Providers:** NS names and addresses, transfer/notify IPs, TSIG key name, and **config snippets** (ACL, WireGuard `AllowedIPs`, nftables set) to paste where needed.
-- **Import:** paste a zone file or AXFR output (e.g. copied from FreeDNS's *axfr* view). It is canonicalised with `named-compilezone`, parsed, previewed and saved.
+- **Import:** paste a zone file or AXFR output (e.g. copied from FreeDNS's *axfr* view). It is canonicalised with `named-compilezone`, parsed, previewed and saved ([#17](https://github.com/bfren/rivendell/issues/17)).
+  - It only adds new zones. Only the serial is kept from the old SOA record, and the other settings are the usual ones for a new zone.
+  - The preview shows what will be published, what was left out or changed, and what BIND said about the file. It includes the final check that publishing does (§4.6). Importing sends exactly what was previewed, which is then read and checked again.
+  - A record that can't be read, or breaks a rule (§4.6), is shown as an error, and nothing can be saved until the pasted text is put right.
+  - Text with `$INCLUDE` or `$GENERATE` in it is refused. The first makes BIND read other files on the server and show parts of them in its errors, and the second can make millions of records from one line.
 - **Activity:** publishes, DDNS changes, status transitions.
 
 How the pages work ([#16](https://github.com/bfren/rivendell/issues/16)):

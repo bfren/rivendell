@@ -20,8 +20,8 @@ internal static class Respond
 		};
 
 	/// <summary>
-	/// Goes to the next page if a form was saved, or shows it again if it was refused. The status is then 422, which
-	/// htmx 4 puts in the page like any other.
+	/// Goes to the next page if a form was saved, or shows it again if it was refused or has to be confirmed. If it
+	/// was refused, the status is 422, which htmx 4 puts in the page like any other.
 	/// </summary>
 	public static IResult Submitted<T>(Result<Submitted<T>> result, Func<T, RazorSlice> view) =>
 		result switch
@@ -29,6 +29,7 @@ internal static class Respond
 			Ok<Submitted<T>>(Done<T>(var url)) => Results.Redirect(url),
 			Ok<Submitted<T>>(Again<T>(var page)) =>
 				WithStatus(StatusCodes.Status422UnprocessableEntity, view(page)),
+			Ok<Submitted<T>>(Preview<T>(var page)) => view(page),
 			Failure f => Fail(f),
 		};
 
