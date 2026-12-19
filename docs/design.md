@@ -283,6 +283,7 @@ zone "example.com" {
 Notes:
 
 - **Port clash:** none. The listener is a tunnel address on 5353, so Pi-hole on port 53 doesn't matter, whatever host this runs on.
+- **Transfer access.** A provider with a TSIG key is allowed by key only, and one without by its transfer addresses.
 - **App/BIND split.** The app owns the unsigned zone file and BIND only reads it. With inline signing, BIND writes its signed copy and journals (`*.signed`, `*.jnl`) in the same directory, so the directory must be writable by BIND.
 - **Shared tooling.** The app and BIND share `/var/lib/rivendell/bind`. The app image needs `named-checkzone` and `rndc`.
 - **The app never needs a DNS listener.** It controls BIND over rndc on loopback. It reads the served (signed) serial with a local SOA query to `10.99.0.2:5353`.
@@ -429,10 +430,11 @@ Secrets (TSIG, rndc, WireGuard and DNSSEC keys) are **never** stored in SQLite o
 
 ```csharp
 // Owner names are relative to the zone; targets are always absolute.
-public sealed record DomainName(string Value);           // validated, lower-case, trailing dot
-public sealed record OwnerName(string Value);            // '@', 'www', '*.dev', '_sip._tcp'
+// Both can only be created by parsing, so every instance is valid.
+public sealed record DomainName;                         // lower-case, trailing dot
+public sealed record OwnerName;                          // '@', 'www', '*.dev', '_sip._tcp'
 
-public abstract record RData;
+public closed record RData;
 public sealed record A(IPAddress Address) : RData;
 public sealed record Aaaa(IPAddress Address) : RData;
 public sealed record Cname(DomainName Target) : RData;
@@ -444,7 +446,7 @@ public sealed record Ns(DomainName Host) : RData;          // delegations below 
 public sealed record Raw(string Type, string Text) : RData; // TLSA, SSHFP, HTTPS… validated by named-checkzone only
 
 public sealed record Record(long Id, OwnerName Name, uint Ttl, RData Data, Maybe<string> Ddns);
-public sealed record Zone(long Id, DomainName Name, uint Serial, Soa Soa, DnssecState Dnssec,
+public sealed record Zone(long Id, DomainName Name, uint Serial, uint DefaultTtl, Soa Soa, DnssecState Dnssec,
                           ImmutableArray<Provider> Providers, ImmutableArray<Record> Records);
 
 // Not a Result, which carries a single Failure: the editor needs every problem at once, plus the warnings.
@@ -452,12 +454,12 @@ public sealed record Validation(ImmutableArray<Problem> Errors, ImmutableArray<P
 public sealed record Problem(Maybe<long> RecordId, string Field, string Message);   // no RecordId: about the whole zone
 
 // Pure functions (all in Rivendell.Domain):
-Result<RData>  ParseRData(string type, string text);   // plus per-field form parsing
-string         RenderRData(RData data);                 // Parse ∘ Render = id (tested)
-Validation     Validate(Zone zone);                     // rules in §4.6, every problem collected
-uint           NextSerial(uint current, DateOnly today);
-string         RenderZoneFile(Zone zone);               // §4.7
-string         RenderZonesConf(IEnumerable<Zone> zones, BindPaths paths);
+Result<RData>  RDataText.Parse(string type, string text);
+string         RDataText.Render(RData data);                // Parse ∘ Render = id (tested)
+Validation     ZoneRules.Validate(Zone zone);               // rules in §4.6, every problem collected
+uint           Serial.Next(uint current, DateOnly today);
+string         ZoneFile.Render(Zone zone);                  // §4.7
+string         ZonesConf.Render(IEnumerable<Zone> zones, BindPaths paths);
 ConfigSnippets RenderProviderSnippets(IEnumerable<Provider> providers); // ACL, AllowedIPs, nft set
 ```
 
@@ -472,8 +474,8 @@ Publish(zoneId, change):
   1. BEGIN transaction
   2. Load zone + records; apply change in memory                 → Result<Zone>
   3. Validate                                                     (pure; any errors → one Failure, problems back to UI)
-  4. serial = NextSerial(zone.Serial, today)
-  5. text   = RenderZoneFile(zone with serial)                    (pure)
+  4. serial = Serial.Next(zone.Serial, today)
+  5. text   = ZoneFile.Render(zone with serial)                   (pure)
   6. Write text to zones/<zone>.db.tmp; named-checkzone it        (fail → rollback; show checker output)
   7. Rename current → .prev; rename .tmp → current                (atomic swap)
   8. Persist change + serial + snapshot; COMMIT                   (fail → restore .prev)
@@ -490,7 +492,7 @@ Using Wrap, steps 2–9 form one railway: each step returns a `Result`, and the 
 Errors block publishing. Warnings are shown but allowed. `Validate` returns both lists, each problem naming its record and field (§4.4), and the publish pipeline turns any errors into a single `Failure` ([#5](https://github.com/bfren/rivendell/issues/5)).
 
 - **Owner names:** labels of 1–63 octets; the whole name at most 253; letters, digits and hyphen, plus `_` for service labels; `*` only as the whole leftmost label.
-- **Targets:** stored absolute. The UI accepts `host`, `host.example.com` or `host.example.com.` and normalises, which prevents the classic missing-dot bug.
+- **Targets:** stored absolute. The UI accepts `host`, `host.example.com` or `host.example.com.` and normalises, which prevents the classic missing-dot bug. A name with no dot is relative to the zone; a name with a dot is already complete, so `a.b` in `example.com` is `a.b.`, not `a.b.example.com.`.
 - **CNAME:** not at the apex; nothing else may exist at the same name; at most one CNAME per name.
 - **Apex NS:** generated from providers and never user-editable. User NS records are allowed only *below* the apex (delegations). Warn when a delegation needs glue and has none.
 - **MX/SRV/NS targets:** must be names, not IP literals. Warn if the target is a CNAME inside this zone (RFC 2181 §10.3). Null MX `0 .` is allowed (RFC 7505).
@@ -498,7 +500,8 @@ Errors block publishing. Warnings are shown but allowed. `Validate` returns both
 - **Duplicates:** an identical name/type/rdata is rejected.
 - **TXT:** any length. It is split into ≤255-octet strings on render, with `"` and `\` escaped.
 - **CAA:** flags 0 or 128; tags `issue`, `issuewild` and `iodef` get guided fields; others go through `Raw`.
-- **TTL:** 60–86400 from a picker, plus custom. DDNS records default to 300.
+- **TTL:** one of 60, 120, 300, 900, 1800, 3600, 10800, 21600 or 86400 (the choices 1984 offers, plus 60). Any other value is an error. DDNS records default to 300. Import rounds other values down to the nearest of these (or up to 60) and shows the change in the preview.
+- **Data:** must be the same after being rendered and parsed again, so nothing typed into a record can change another line of the zone file.
 - **Final gate:** `named-checkzone` on the rendered file, with integrity checks limited to in-zone data so it never needs network access (§12).
 
 ### 4.7 Zone rendering
@@ -506,19 +509,20 @@ Errors block publishing. Warnings are shown but allowed. `Validate` returns both
 ```
 $ORIGIN example.com.
 $TTL 3600
-@   IN SOA  <first provider NS>. hostmaster.example.com. (
-            2026121901 ; serial  (YYYYMMDDnn)
-            3600       ; refresh
-            600        ; retry
-            2419200    ; expire  (4 weeks: how long DNS survives a home outage)
-            300 )      ; negative-cache TTL
-; NS — generated from zone_provider, never the hidden primary
-@   86400 IN NS ns1.first-ns.de.
+@ IN SOA <first provider NS>. hostmaster.example.com. (
+    2026121901 ; serial
+    3600 ; refresh
+    600 ; retry
+    2419200 ; expire
+    300 ) ; negative-cache TTL
+@ 86400 IN NS ns1.first-ns.de.
 ...
-; records — sorted by owner, then type, then rdata (stable output → meaningful diffs)
+www 3600 IN A 192.0.2.1
+...
 ```
 
-- **Serial:** `NextSerial = max(today × 100, current + 1)`. More than 99 changes in a day simply runs into the next day's range, which is harmless. With inline signing, the *served* (signed) serial may run ahead of this as BIND re-signs. Status checks therefore compare providers with the served serial (§4.8).
+- **NS** records are generated from `zone_provider`, never the hidden primary. The other records follow, sorted by owner, then type, then rdata, so diffs show only real changes.
+- **Serial:** `Serial.Next = max(today × 100, current + 1)`. More than 99 changes in a day simply runs into the next day's range, which is harmless. With inline signing, the *served* (signed) serial may run ahead of this as BIND re-signs. Status checks therefore compare providers with the served serial (§4.8).
 - **MNAME** is the first provider nameserver, not the hidden primary, so nothing leaks and checkers that expect MNAME ∈ NS are satisfied.
 - Output is deterministic. The same zone always renders byte-identically, so snapshots diff cleanly and there's a golden-file test per record type.
 
@@ -611,8 +615,10 @@ The trade-off: a superseded record, such as an old DDNS address, remains *crypto
 | off → **signing** | Render `dnssec-policy "rivendell"` for the zone; `rndc reconfig` | DNSKEY + RRSIG served by **every** provider NS |
 | signing → **awaiting-ds** | UI shows DS (key tag, 13, 2, digest) to enter at Namecheap | DS visible at the parent and matching the key |
 | awaiting-ds → **secure** | — | Check passes (also link to dnsviz.net) |
-| secure → **unsigning** | User removes DS at Namecheap; wait until it's gone + the parent DS TTL; then render `dnssec-policy insecure` | BIND reports the zone unsigned |
+| secure → **unsigning** | User removes DS at Namecheap; wait, still `secure`, until it's gone + the parent DS TTL; then change state, which renders `dnssec-policy insecure` | BIND reports the zone unsigned |
 | unsigning → off | Render `dnssec-policy none` | — |
+
+**`unsigning` renders `insecure` at once**, so a zone enters that state only after the DS has gone from the parent and its TTL has passed. Until then it stays `secure`.
 
 The UI enforces the order. The DS is never shown as "ready" until every provider serves signed data, and the zone never unsigns while a DS exists at the parent. Switching straight to `none` with a DS in place makes the zone bogus; `insecure` is BIND's graceful route.
 
@@ -732,8 +738,8 @@ Phase 0 must confirm each of these.
 - [ ] Hetzner accepts NOTIFY arriving from galadriel's IP (masqueraded), keyed with TSIG.
 - [ ] Hetzner serves a **pre-signed** zone correctly (DNSKEY, RRSIG, NSEC intact).
 - [ ] 1984 slave zones: which NS names serve them; source IPs of their transfers; whether they react to NOTIFY, and at which IP; TSIG support; pre-signed DNSSEC served correctly.
-- [ ] BIND 9.20 accepts the `rivendell` policy values (`signatures-refresh P30D` with `signatures-validity P60D`) and `inline-signing yes` with `dnssec-policy none`; policy changes via re-rendered config + `rndc reconfig` behave as expected.
-- [ ] BIND: `also-notify { <ip> key "<name>"; }` syntax; `notify-source 10.99.0.2` with the tunnel route.
+- [ ] BIND 9.20 accepts the `rivendell` policy values (`signatures-refresh P30D` with `signatures-validity P60D`) and `inline-signing yes` with `dnssec-policy none`; policy changes via re-rendered config + `rndc reconfig` behave as expected. *`named-checkconf` 9.20.30 accepts the configuration (19 December 2026); the behaviour is still to be tested.*
+- [ ] BIND: `also-notify { <ip> key "<name>"; }` syntax (*accepted by `named-checkconf` 9.20.30, 19 December 2026*); `notify-source 10.99.0.2` with the tunnel route.
 - [ ] `rndc zonestatus` output fields for inline-signed zones (unsigned vs signed serial).
 - [ ] `named-checkzone` flags that restrict integrity checks to in-zone data (no network).
 - [ ] If run on the host instead of the relay container: nftables rules coexist with Docker's.
@@ -741,6 +747,7 @@ Phase 0 must confirm each of these.
 - [x] AOT spike, linux-musl-x64: a `CreateSlimBuilder` app with one RazorSlice, Microsoft.Data.Sqlite and Pure.DI publishes with zero AOT warnings, and the SQLite native library loads on Alpine. *Confirmed 19 December 2026 with `scripts/aot-check.ps1` (.NET 11.0.1, SQLite 3.53.4, dig 9.20.30). Needed Wrap 3.0 (§4.1).*
 - [ ] AOT spike, linux-musl-arm64: the same check, run on an arm64 machine.
 - [ ] htmx 4: how it sends the antiforgery token header and handles non-2xx responses (validation errors rendered into the form).
+- [ ] 1984 serves a 60 s TTL unchanged on a slave zone (its own editor's lowest choice is 120).
 - [ ] Namecheap: DNSSEC available for each TLD in use.
 - [ ] ISC container image name and tags, including arm64.
 
