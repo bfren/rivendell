@@ -52,7 +52,7 @@ public sealed class SiteTests : IAsyncLifetime
 	{
 		// Arrange
 		using var client = await StartAsync(user: "");
-		var routes = Routes.All(new(new(Database, folder.FullName)));
+		var routes = Routes.All(new(new(Database, folder.FullName, new(IPAddress.Loopback, 5353))));
 
 		// Act
 		var answered = new List<string>();
@@ -76,7 +76,9 @@ public sealed class SiteTests : IAsyncLifetime
 		// Arrange: a cookie but no token, which is what another site could make a browser send
 		using var client = await StartAsync();
 		await client.GetStringAsync("/", Ct);
-		var posts = Routes.All(new(new(Database, folder.FullName))).Where(x => x.Method != "GET").ToList();
+		var posts = Routes.All(new(new(Database, folder.FullName, new(IPAddress.Loopback, 5353))))
+			.Where(x => x.Method != "GET")
+			.ToList();
 
 		// Act
 		var statuses = new List<HttpStatusCode>();
@@ -194,6 +196,8 @@ public sealed class SiteTests : IAsyncLifetime
 		Assert.Contains("the old file", shown[$"/zones/{zone.Id}/history/1"]);
 		Assert.Contains("BIND not told yet", shown["/"]);
 		Assert.Contains("BIND has not been told yet", shown[$"/zones/{zone.Id}"]);
+		Assert.Contains("Hetzner ?", shown["/"]);
+		Assert.Contains("Not checked yet", shown[$"/zones/{zone.Id}"]);
 	}
 
 	[Theory]

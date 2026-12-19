@@ -1,6 +1,7 @@
 // Rivendell: Unit Tests
 // Copyright (c) bfren - licensed under https://mit.bfren.dev/2026
 
+using System.Net;
 using Microsoft.Data.Sqlite;
 using Rivendell.Bind;
 using Rivendell.Data;
@@ -24,7 +25,7 @@ internal sealed class PublishFixture : IDisposable
 		Db.Init();
 
 	private PublishFixture() =>
-		Deps = App.Deps.ForPublish(new(Database, Paths.Directory), RunAsync) with { Now = () => Now };
+		Deps = App.Deps.ForPublish(Settings, RunAsync, () => Checks++) with { Now = () => Now };
 
 	internal static CancellationToken Ct =>
 		TestContext.Current.CancellationToken;
@@ -37,11 +38,24 @@ internal sealed class PublishFixture : IDisposable
 
 	internal PublishDeps Deps { get; set; }
 
+	private Settings Settings =>
+		new(Database, Paths.Directory, new(IPAddress.Loopback, 5353));
+
 	/// <summary>
 	/// Gets the dependencies of the zone, record and provider pages, with the same database, files and tools.
 	/// </summary>
 	internal EditorDeps Editor =>
-		App.Deps.ForEditor(new(Database, Paths.Directory), RunAsync, PublishAsync);
+		App.Deps.ForEditor(Settings, RunAsync, PublishAsync, _ => Seen);
+
+	/// <summary>
+	/// Gets or sets what the last status check found, about any zone.
+	/// </summary>
+	internal Maybe<Observation> Seen { get; set; }
+
+	/// <summary>
+	/// Gets how many times a status check was asked for.
+	/// </summary>
+	internal int Checks { get; private set; }
 
 	/// <summary>
 	/// Gets the tools that were run: the name, then the first argument of an rndc command and any zone.
