@@ -1,0 +1,28 @@
+@inherits RazorSlice<ProviderListModel>
+@implements IUsesLayout<MainLayout>
+
+<div class="card">
+    <div class="card-header">
+        <h1 class="card-title">Providers</h1>
+        <div class="card-actions"><a class="btn btn-primary" href="@Links.NewProvider">Add a provider</a></div>
+    </div>
+    <div class="card-body text-secondary">
+        The external secondaries that copy zones from here and answer for them.
+    </div>
+    <div class="table-responsive">
+        <table class="table card-table">
+            <thead><tr><th>Name</th><th>Nameservers</th><th>TSIG key</th><th>Zones</th></tr></thead>
+            <tbody>
+                @foreach (var provider in Model.Providers)
+                {
+                    <tr>
+                        <td><a href="@provider.Url">@provider.Name</a></td>
+                        <td>@provider.Nameservers</td>
+                        <td>@provider.TsigKey</td>
+                        <td>@provider.Zones</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
