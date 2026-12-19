@@ -50,7 +50,7 @@ public static class ZoneRules
             yield return new(M.None, ProblemField.Providers, "Choose at least one provider with a nameserver");
         }
 
-        if (zone.Providers.SelectMany(p => p.NsNames).Any(ns => !Label.IsHostName(ns.Value)))
+        if (zone.Providers.SelectMany(p => p.NsNames).Any(ns => ns == DomainName.Root || !Label.IsHostName(ns.Value)))
         {
             yield return new(M.None, ProblemField.Providers, $"A nameserver's name {HostNameRule}");
         }
@@ -76,6 +76,13 @@ public static class ZoneRules
 
     private static IEnumerable<Problem> SoaErrors(Soa soa)
     {
+        // the first label is the part before the @ of an email address, so only the rest is a host
+        var host = soa.Rname.Value[(soa.Rname.Value.IndexOf('.') + 1)..];
+        if (host.Length == 0 || !Label.IsHostName(host))
+        {
+            yield return new(M.None, ProblemField.Soa, $"The domain of the contact {HostNameRule}");
+        }
+
         if (soa.Expire > MaxExpire || soa.Expire <= (ulong)soa.Refresh + soa.Retry)
         {
             yield return new(

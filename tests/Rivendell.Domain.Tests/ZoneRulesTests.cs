@@ -133,12 +133,31 @@ public class ZoneRulesTests
         AssertErrors(With(Rec(1, name, type, data)));
     }
 
-    [Fact]
-    public void Provider_Nameservers_Must_Have_Host_Names()
+    [Theory]
+    [InlineData("my_ns.example.net")]
+    [InlineData(".")] // BIND accepts this, so nothing else would catch it
+    public void Provider_Nameservers_Must_Have_Host_Names(string nameserver)
     {
         AssertErrors(
-            With() with { Providers = [Hetzner with { NsNames = [Name("my_ns.example.net")] }] },
+            With() with { Providers = [Hetzner with { NsNames = [Name(nameserver)] }] },
             (0, ProblemField.Providers));
+    }
+
+    // the first label is the part before the @ of an email address, so it can be anything
+    [Theory]
+    [InlineData("host_master.example.com", true)]
+    [InlineData("hostmaster.my_host.example.com", false)]
+    [InlineData("hostmaster.-a.example.com", false)]
+    [InlineData(".", false)]
+    public void Soa_Contact_Must_Be_At_A_Host(string rname, bool valid)
+    {
+        // Arrange
+        var zone = With();
+
+        // Act & Assert
+        AssertErrors(
+            zone with { Soa = zone.Soa with { Rname = Name(rname) } },
+            valid ? [] : [(0, ProblemField.Soa)]);
     }
 
     [Theory]
