@@ -24,6 +24,11 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-Location (Join-Path $PSScriptRoot '..')
 
+# On Windows without Docker Desktop, use the Docker engine in the default WSL distribution.
+if (-not (Get-Command docker -ErrorAction SilentlyContinue) -and (Get-Command wsl -ErrorAction SilentlyContinue)) {
+    function docker { wsl -- docker @args }
+}
+
 Write-Host '== Tests' -ForegroundColor Cyan
 dotnet test Rivendell.slnx -c Release
 if ($LASTEXITCODE -ne 0) { throw 'Tests failed.' }
