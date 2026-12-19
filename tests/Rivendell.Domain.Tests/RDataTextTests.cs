@@ -108,6 +108,7 @@ public class RDataTextTests
     [InlineData("CAA", "0 issue")]
     [InlineData("SOA", "a. b. 1 2 3 4 5")]
     [InlineData("TLSA", "")]
+    [InlineData("TLSA", "3 1 1 ab\\ ")] // the escaped space would be trimmed, leaving a bare backslash
     [InlineData("3600", "x")]
     [InlineData("$INCLUDE", "/etc/passwd")]
     [InlineData("", "x")]
@@ -117,9 +118,39 @@ public class RDataTextTests
         RDataText.Parse(type, text).AssertFailure().AssertKind(FailureKind.Invalid);
     }
 
+    // BIND reads these as the real types, so they would get round the rules for those types
+    [Theory]
+    [InlineData("TYPE1")]
+    [InlineData("TYPE2")]
+    [InlineData("type5")]
+    [InlineData("TYPE6")]
+    [InlineData("TYPE0015")]
+    [InlineData("TYPE48")]
+    [InlineData("TYPE257")]
+    public void Parse_Rejects_The_Number_Of_A_Type_With_Rules(string type)
+    {
+        // Act & Assert
+        RDataText.Parse(type, "\\# 3 016100").AssertFailure().AssertKind(FailureKind.Invalid);
+    }
+
+    // an imported key or signature from an old host would be served, and trusted, beside BIND's own
+    [Theory]
+    [InlineData("DNSKEY")]
+    [InlineData("RRSIG")]
+    [InlineData("NSEC")]
+    [InlineData("NSEC3")]
+    [InlineData("NSEC3PARAM")]
+    [InlineData("CDS")]
+    [InlineData("CDNSKEY")]
+    public void Parse_Rejects_Types_That_Bind_Generates_When_Signing(string type)
+    {
+        // Act & Assert
+        RDataText.Parse(type, "1 2 3 abcdef").AssertFailure().AssertKind(FailureKind.Invalid);
+    }
+
     [Theory]
     [InlineData("3 1 1 ab\n@ IN NS evil.example.")]
-    [InlineData("3 1 1 ab\r")]
+    [InlineData("3 1 1\rab")]
     [InlineData("3 1 1 ( ab")]
     [InlineData("3 1 1 ab ; comment")]
     [InlineData("3 1 1 \"ab")]

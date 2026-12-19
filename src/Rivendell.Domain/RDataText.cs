@@ -69,8 +69,12 @@ public static class RDataText
     /// The data, or a failure if it is not valid for its type. A type with no record of its own gives
     /// <see cref="Raw"/>, as does CAA with a tag that has no guided fields.
     /// </returns>
-    public static Result<RData> Parse(string type, string text) =>
-        RDataToken.Split(text).Bind(fields => Parse(type.Trim().ToUpperInvariant(), text.Trim(), fields));
+    public static Result<RData> Parse(string type, string text)
+    {
+        // trim before splitting, so that the text kept in a Raw is exactly the text that was checked
+        var trimmed = text.Trim();
+        return RDataToken.Split(trimmed).Bind(fields => Parse(type.Trim().ToUpperInvariant(), trimmed, fields));
+    }
 
     private static Result<RData> Parse(string type, string text, ImmutableArray<RDataToken> fields) =>
         (type, fields) switch
@@ -99,10 +103,14 @@ public static class RDataText
                 ParseCaa(text, flags, tag.Octets.ToLowerInvariant(), value),
             ("SOA", _) =>
                 Invalid("The SOA record is generated, so it can't be a record in the zone"),
+            ("DNSKEY" or "RRSIG" or "NSEC" or "NSEC3" or "NSEC3PARAM" or "CDS" or "CDNSKEY", _) =>
+                Invalid("{Type} records are generated when the zone is signed", type),
             ("A" or "AAAA" or "CNAME" or "NS" or "MX" or "SRV" or "TXT" or "CAA", _) =>
                 Invalid("'{Text}' has the wrong number of fields for a record of type {Type}", text, type),
             (_, []) =>
                 Invalid("A record of type {Type} needs some data", type),
+            _ when IsNumberOfTypeWithRules(type) =>
+                Invalid("Use the name of the type, not {Type}", type),
             _ when IsType(type) =>
                 new Raw(type, text),
             _ =>
@@ -147,6 +155,13 @@ public static class RDataText
         field.IsPlain && T.TryParse(field.Octets, NumberStyles.None, CultureInfo.InvariantCulture, out var number)
             ? number
             : Invalid("'{Number}' is not a whole number from 0 to {Max}", field.Octets, T.MaxValue);
+
+    // BIND reads TYPE2 as NS (RFC 3597), so as a Raw it would get round the rules for NS
+    private static bool IsNumberOfTypeWithRules(string type) =>
+        type.StartsWith("TYPE", StringComparison.Ordinal)
+        && ushort.TryParse(type.AsSpan(4), NumberStyles.None, CultureInfo.InvariantCulture, out var number)
+        && number is 1 or 2 or 5 or 6 or 15 or 16 or 28 or 33 or 257 // A NS CNAME SOA MX TXT AAAA SRV CAA
+            or 46 or 47 or 48 or 50 or 51 or 59 or 60; // RRSIG NSEC DNSKEY NSEC3 NSEC3PARAM CDS CDNSKEY
 
     private static bool IsType(string type) =>
         char.IsAsciiLetterUpper(type.FirstOrDefault())

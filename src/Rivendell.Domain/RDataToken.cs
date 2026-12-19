@@ -88,7 +88,7 @@ internal sealed record RDataToken(string Octets, bool IsPlain)
     /// Read octets as UTF-8 text.
     /// </summary>
     /// <param name="octets">One character per octet.</param>
-    /// <returns>The text, or a failure if the octets are not UTF-8, as they could not be written back unchanged.</returns>
+    /// <returns>The text, or a failure if the octets are not UTF-8, as they could not be written back.</returns>
     internal static Result<string> ToText(string octets)
     {
         try

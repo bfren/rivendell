@@ -28,7 +28,10 @@ public sealed record Zone(
 /// <summary>
 /// One record.
 /// </summary>
-/// <param name="Id">The database ID, or 0 for a record that has not been saved.</param>
+/// <param name="Id">
+/// The database ID. Give each record that has not been saved its own negative number, so that a
+/// <see cref="Problem"/> can be traced to it.
+/// </param>
 /// <param name="Name">The name it belongs to.</param>
 /// <param name="Ttl">The TTL in seconds, one of <see cref="RecordTtl.Allowed"/>.</param>
 /// <param name="Data">The type and data.</param>
