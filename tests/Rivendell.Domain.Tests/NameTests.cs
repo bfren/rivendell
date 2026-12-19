@@ -1,3 +1,6 @@
+// Rivendell: Unit Tests
+// Copyright (c) bfren - licensed under https://mit.bfren.dev/2026
+
 namespace Rivendell.Domain.Tests;
 
 public class NameTests

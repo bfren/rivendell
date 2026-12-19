@@ -1,3 +1,6 @@
+// Rivendell: DNS Zone Manager for BIND
+// Copyright (c) bfren - licensed under https://mit.bfren.dev/2026
+
 using System.Globalization;
 using Microsoft.Data.Sqlite;
 using Wrap;
