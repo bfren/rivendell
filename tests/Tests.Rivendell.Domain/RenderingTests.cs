@@ -93,7 +93,7 @@ public class RenderingTests
 		];
 
 		// Act
-		var result = ZonesConf.Render(zones, new("/var/lib/rivendell/bind/zones"));
+		var result = ZonesConf.Render(zones, new("/var/lib/rivendell/bind"));
 
 		// Assert
 		Assert.Equal(
@@ -129,7 +129,7 @@ public class RenderingTests
 	public void ZonesConf_Policy_Follows_The_Dnssec_State(DnssecState state, string policy)
 	{
 		// Act
-		var result = ZonesConf.Render([With() with { Dnssec = state }], new("/zones"));
+		var result = ZonesConf.Render([With() with { Dnssec = state }], new("/bind"));
 
 		// Assert
 		Assert.Contains($"dnssec-policy {policy};\n", result);
@@ -142,10 +142,27 @@ public class RenderingTests
 		var zone = With() with { Providers = [FreeDns with { TransferIps = [], NotifyIps = [] }] };
 
 		// Act
-		var result = ZonesConf.Render([zone], new("/zones"));
+		var result = ZonesConf.Render([zone], new("/bind"));
 
 		// Assert
 		Assert.Contains("allow-transfer { none; };\n", result);
 		Assert.Contains("also-notify {  };\n", result);
+	}
+
+	[Fact]
+	public void RenderCheck_Defines_Each_Key_Once_And_Includes_The_File()
+	{
+		// Act
+		var result = ZonesConf.RenderCheck([With(), With()], "/bind/zones.conf.tmp");
+
+		// Assert
+		Assert.Equal(
+			Lf("""
+                key "hetzner-xfr" { algorithm hmac-sha256; secret "AAAA"; };
+                dnssec-policy "rivendell" { keys { csk lifetime unlimited algorithm ecdsap256sha256; }; };
+                include "/bind/zones.conf.tmp";
+
+                """),
+			result);
 	}
 }

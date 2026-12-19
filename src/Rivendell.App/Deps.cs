@@ -3,6 +3,7 @@
 
 using Rivendell.Bind;
 using Rivendell.Data;
+using Rivendell.Domain;
 
 namespace Rivendell.App;
 
@@ -21,4 +22,41 @@ public static class Deps
 			SqliteVersion: ct => Db.VersionAsync(settings.ConnectionString, ct),
 			DigVersion: Tools.DigVersionAsync,
 			Now: () => DateTimeOffset.UtcNow);
+
+	/// <summary>
+	/// Return the dependencies of <see cref="Publish"/> and <see cref="Sync"/>: the real database, files and BIND.
+	/// </summary>
+	/// <param name="settings">App settings.</param>
+	/// <returns>Functions that run each effect when called.</returns>
+	public static PublishDeps ForPublish(Settings settings) =>
+		ForPublish(settings, Proc.RunAsync);
+
+	/// <summary>
+	/// Return the same, with another way to run BIND's tools.
+	/// </summary>
+	/// <param name="settings">App settings.</param>
+	/// <param name="run">Runs a tool.</param>
+	/// <returns>Functions that run each effect when called.</returns>
+	internal static PublishDeps ForPublish(Settings settings, RunTool run)
+	{
+		var db = settings.ConnectionString;
+		var paths = new BindPaths(settings.BindDirectory);
+
+		return new(
+			Save: (f, ct) => Db.WriteAsync(db, f, ct),
+			Zones: ct => Db.ReadAsync(db, tx => ZoneStore.AllAsync(tx, ct), ct),
+			Pending: ct => Db.ReadAsync(db, tx => PendingStore.AllAsync(tx, ct), ct),
+			MarkPending: (zone, ct) => Db.WriteAsync(db, tx => PendingStore.MarkAsync(tx, zone, ct), ct),
+			ClearPending: (zone, ct) => Db.WriteAsync(db, tx => PendingStore.ClearAsync(tx, zone, ct), ct),
+			ZoneIsCurrent: (zone, text, ct) => ZoneFiles.IsCurrentAsync(paths.ZonePath(zone), text, ct),
+			PutZone: (zone, text, ct) => ZoneFiles.PutZoneAsync(paths, run, zone, text, ct),
+			ConfIsCurrent: (zones, ct) =>
+				ZoneFiles.IsCurrentAsync(paths.ConfPath, ZonesConf.Render(zones, paths), ct),
+			PutConf: (zones, ct) => ZoneFiles.PutConfAsync(paths, run, zones, ct),
+			Undo: ZoneFiles.Undo,
+			RemoveFiles: zone => ZoneFiles.RemoveZone(paths, zone),
+			Reconfig: ct => Rndc.ReconfigAsync(run, ct),
+			Reload: (zone, ct) => Rndc.ReloadAsync(run, zone, ct),
+			Now: () => DateTimeOffset.UtcNow);
+	}
 }

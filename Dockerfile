@@ -19,14 +19,17 @@ RUN case "${TARGETARCH}" in \
     && dotnet publish src/Rivendell.Web/Rivendell.Web.csproj -c Release -r "${rid}" -o /out
 
 FROM mcr.microsoft.com/dotnet/runtime-deps:${DOTNET_VERSION}-alpine AS final
-# dig for status checks; BIND's named-checkzone / rndc are added with the publish pipeline.
-RUN apk add --no-cache bind-tools \
-    && mkdir -p /data \
-    && chown "${APP_UID}" /data
+# bind-tools has dig and named-checkzone; bind has named-checkconf and rndc.
+# Installing them makes an rndc key, which would be the same for everyone who uses the image: the real one is mounted.
+RUN apk add --no-cache bind bind-tools \
+    && rm -f /etc/bind/rndc.key \
+    && mkdir -p /data /var/lib/rivendell/bind \
+    && chown "${APP_UID}" /data /var/lib/rivendell/bind
 WORKDIR /app
 COPY --from=build /out/ ./
 ENV ASPNETCORE_HTTP_PORTS=8080 \
-    Rivendell__Database=/data/rivendell.db
-VOLUME /data
+    Rivendell__Database=/data/rivendell.db \
+    Rivendell__BindDirectory=/var/lib/rivendell/bind
+VOLUME /data /var/lib/rivendell/bind
 USER ${APP_UID}
 ENTRYPOINT ["./Rivendell.Web"]

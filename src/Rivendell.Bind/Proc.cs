@@ -21,6 +21,12 @@ public static class Proc
 	/// Runs <paramref name="fileName"/> with <paramref name="args"/>, capturing stdout and stderr.
 	/// Both streams are drained concurrently so a chatty process can't deadlock on a full pipe.
 	/// </summary>
+	/// <param name="fileName">The program.</param>
+	/// <param name="args">Its arguments, which need no quoting.</param>
+	/// <param name="ct">Cancellation token. It stops the wait, not the process.</param>
+	/// <returns>
+	/// The output, whatever the exit code, or a failure if the process could not be run or the wait was cancelled.
+	/// </returns>
 	public static async Task<Result<ProcessOutput>> RunAsync(
 		string fileName, IReadOnlyList<string> args, CancellationToken ct)
 	{
@@ -52,6 +58,10 @@ public static class Proc
 		catch (Exception e) when (e is Win32Exception or InvalidOperationException)
 		{
 			return R.Fail("Could not run " + fileName + ": " + e.Message);
+		}
+		catch (OperationCanceledException e)
+		{
+			return R.Fail(e);
 		}
 	}
 }

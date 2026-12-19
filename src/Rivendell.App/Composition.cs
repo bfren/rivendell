@@ -17,5 +17,8 @@ public partial class Composition
 		DI.Setup(nameof(Composition))
 			.Arg<Settings>("settings")
 			.Bind<StatusDeps>().As(Singleton).To((Settings settings) => Deps.ForStatus(settings))
-			.Root<StatusDeps>("StatusDeps");
+			.Root<StatusDeps>("StatusDeps")
+			.Bind<PublishDeps>().As(Singleton).To((Settings settings) => Deps.ForPublish(settings))
+			.Bind<Publisher>().As(Singleton).To<Publisher>()
+			.Root<Publisher>("Publisher");
 }
