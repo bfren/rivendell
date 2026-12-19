@@ -1,14 +1,14 @@
 # syntax=docker/dockerfile:1
 
 # Rivendell — Native AOT build on Alpine (musl), so the binary links against the libc it runs on.
-# Any AOT or trim warning fails the publish (TreatWarningsAsErrors in Directory.Build.props).
+# Any AOT or trim warning fails the publish (TreatWarningsAsErrors in src/Directory.Build.props).
 
 ARG DOTNET_VERSION=11.0
 
 FROM mcr.microsoft.com/dotnet/sdk:${DOTNET_VERSION}-alpine AS build
 RUN apk add --no-cache clang build-base zlib-dev
 WORKDIR /src
-COPY Directory.Build.props Directory.Packages.props ./
+COPY .editorconfig Directory.Packages.props Version ./
 COPY src/ src/
 ARG TARGETARCH
 RUN case "${TARGETARCH}" in \

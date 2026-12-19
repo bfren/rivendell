@@ -11,6 +11,11 @@ namespace Rivendell.App;
 /// </summary>
 public static class Deps
 {
+	/// <summary>
+	/// Return the dependencies of <see cref="GetStatus"/>: the real SQLite database, <c>dig</c> and the system clock.
+	/// </summary>
+	/// <param name="settings">App settings, for the database connection string.</param>
+	/// <returns>Functions that run each effect when called.</returns>
 	public static StatusDeps ForStatus(Settings settings) =>
 		new(
 			SqliteVersion: ct => Db.VersionAsync(settings.ConnectionString, ct),

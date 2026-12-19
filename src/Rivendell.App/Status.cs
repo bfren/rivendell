@@ -38,6 +38,12 @@ public static class GetStatus
 	/// </summary>
 	public const uint ExampleSerial = 2026121901;
 
+	/// <summary>
+	/// Return what the status page shows: the runtime, the SQLite and <c>dig</c> versions, and an example next serial.
+	/// </summary>
+	/// <param name="deps">Effects to call.</param>
+	/// <param name="ct">Cancellation token, passed to each effect.</param>
+	/// <returns>The view model. A dependency that failed is described in it, so the result is never a failure.</returns>
 	public static async Task<Result<StatusModel>> HandleAsync(StatusDeps deps, CancellationToken ct)
 	{
 		var sqlite = await deps.SqliteVersion(ct);

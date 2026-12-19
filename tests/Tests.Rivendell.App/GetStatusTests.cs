@@ -1,7 +1,6 @@
 // Rivendell: Unit Tests
 // Copyright (c) bfren - licensed under https://mit.bfren.dev/2026
 
-using Wrap;
 
 namespace Rivendell.App.Tests;
 
@@ -22,7 +21,9 @@ public class GetStatusTests
 	[Fact]
 	public async Task HandleAsync_Reports_Dependency_Values()
 	{
-		var result = await GetStatus.HandleAsync(FakeDeps("3.50.4", "DiG 9.20.31"), TestContext.Current.CancellationToken);
+		var deps = FakeDeps("3.50.4", "DiG 9.20.31");
+
+		var result = await GetStatus.HandleAsync(deps, TestContext.Current.CancellationToken);
 
 		var model = Unwrap(result);
 		Assert.Equal("3.50.4", model.Sqlite);
@@ -34,7 +35,9 @@ public class GetStatusTests
 	[Fact]
 	public async Task HandleAsync_Describes_A_Failed_Dependency()
 	{
-		var result = await GetStatus.HandleAsync(FakeDeps(R.Fail("no {File}", "e_sqlite3"), "DiG 9.20.31"), TestContext.Current.CancellationToken);
+		var deps = FakeDeps(R.Fail("no {File}", "e_sqlite3"), "DiG 9.20.31");
+
+		var result = await GetStatus.HandleAsync(deps, TestContext.Current.CancellationToken);
 
 		Assert.Equal("unavailable: no e_sqlite3", Unwrap(result).Sqlite);
 	}

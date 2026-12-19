@@ -30,7 +30,7 @@ if (-not (Get-Command docker -ErrorAction SilentlyContinue) -and (Get-Command ws
 }
 
 Write-Host '== Tests' -ForegroundColor Cyan
-dotnet test Rivendell.slnx -c Release
+dotnet test --solution Rivendell.slnx --configuration Debug # the solution leaves the tests out of Release builds
 if ($LASTEXITCODE -ne 0) { throw 'Tests failed.' }
 
 Write-Host "== AOT build ($Platform)" -ForegroundColor Cyan

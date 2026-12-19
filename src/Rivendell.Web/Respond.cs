@@ -24,7 +24,7 @@ internal static class Respond
 			Failure f => Results.Text(f.ToString(), statusCode: StatusCodes.Status400BadRequest),
 		};
 
-	private static IResult Error(int status, string message) =>
+	private static WithStatus Error(int status, string message) =>
 		new WithStatus(status, Slices.Error.Create(new ErrorModel(status, message)));
 }
 
