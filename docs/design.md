@@ -329,6 +329,7 @@ Notes:
 | DNS status checks | `dig` as a process (alongside `named-checkzone`, `named-compilezone` and `rndc`) |
 | Auth | Caddy forward-auth to Authentik; app trusts identity headers only from the proxy. Antiforgery tokens from ASP.NET Core, which work under Native AOT |
 | Container | Alpine; multi-stage build that compiles the AOT binary **on Alpine** (linux-musl-x64 / linux-musl-arm64) |
+| Local development | A normal build from the host, run in `bfren/aspnet` with BIND's tools (`Dockerfile.dev`, `scripts/run.ps1`), because the AOT build is too slow to repeat after every change ([#21](https://github.com/bfren/rivendell/issues/21)) |
 | Tests | xUnit v3 on Microsoft.Testing.Platform (opted into in `global.json`; the .NET 11 SDK no longer runs these tests through VSTest) + NSubstitute + the Wrap test-support package; the domain layer needs no mocks |
 | Front-end build | None beyond vendored files (dart-sass arrives with Sassy in v2) |
 
