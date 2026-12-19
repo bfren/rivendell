@@ -1,0 +1,20 @@
+# build
+bin/
+obj/
+publish/
+TestResults/
+*.user
+.vs/
+.idea/
+
+# local data
+*.db
+*.db-shm
+*.db-wal
+/data/
+
+# secrets: TSIG, rndc, WireGuard and DNSSEC keys never go in git
+*.key
+*.private
+deploy/**/keys/
+deploy/**/wg/

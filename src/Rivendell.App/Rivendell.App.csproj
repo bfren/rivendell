@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- No ASP.NET references here: this project moves to Merlin unchanged (design §4.11). -->
+
+  <ItemGroup>
+    <ProjectReference Include="..\Rivendell.Domain\Rivendell.Domain.csproj" />
+    <ProjectReference Include="..\Rivendell.Bind\Rivendell.Bind.csproj" />
+    <ProjectReference Include="..\Rivendell.Data\Rivendell.Data.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Pure.DI">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,13 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Rivendell.Domain/Rivendell.Domain.csproj" />
+    <Project Path="src/Rivendell.Bind/Rivendell.Bind.csproj" />
+    <Project Path="src/Rivendell.Data/Rivendell.Data.csproj" />
+    <Project Path="src/Rivendell.App/Rivendell.App.csproj" />
+    <Project Path="src/Rivendell.Web/Rivendell.Web.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Rivendell.Domain.Tests/Rivendell.Domain.Tests.csproj" />
+    <Project Path="tests/Rivendell.App.Tests/Rivendell.App.Tests.csproj" />
+  </Folder>
+</Solution>

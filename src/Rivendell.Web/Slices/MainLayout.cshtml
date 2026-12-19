@@ -1,0 +1,27 @@
+@inherits RazorLayoutSlice
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Rivendell</title>
+    <link rel="stylesheet" href="/lib/tabler/tabler.min.css">
+</head>
+<body>
+    <div class="page">
+        <header class="navbar navbar-expand-md d-print-none">
+            <div class="container-xl">
+                <span class="navbar-brand">Rivendell</span>
+            </div>
+        </header>
+        <div class="page-wrapper">
+            <div class="page-body">
+                <div class="container-xl">
+                    @await RenderBodyAsync()
+                </div>
+            </div>
+        </div>
+    </div>
+    <script src="/lib/htmx/htmx.min.js"></script>
+</body>
+</html>

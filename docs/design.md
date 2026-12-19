@@ -554,7 +554,7 @@ The UI shows per-zone pills: `Home ✓ · Hetzner 3/3 · 1984 5/5 · DNSSEC ✓`
 v1 runs on ASP.NET, but these rules hold from the first commit:
 
 1. **Handlers are plain functions** in `Rivendell.App`. They take a typed request and their dependencies and return `Task<Result<TViewModel>>` (or `Result<Redirect>`). No `HttpContext`, `IResult` or ASP.NET attributes appear outside `Rivendell.Web`.
-2. **One route table as data:** method, template, name and handler, declared in one place. This mirrors Merlin's `Map(template, name?).Get/.Post` shape, so the v2 port is mechanical.
+2. **One route table as data:** method, template, name and handler, declared in one place. This mirrors Merlin's `Map(template, name?).Get/.Post` shape, so the v2 port is mechanical. Each entry's handler is a plain `RequestDelegate`, so ASP.NET's parameter binding (and its Request Delegate Generator) is never involved, which is AOT-safe by construction.
 3. **No model binding.** The adapter parses form and route values explicitly into typed requests via `IParsable<T>` and small parse functions returning `Result`. This matches Merlin's strongly typed route parameters, and it's AOT-safe anyway.
 4. **Logic-free templates.** Views receive fully prepared view models (labels, CSS state, URLs already computed). Porting a view to Merlin's templating means rewriting markup, never logic.
 5. **One error-mapping function** turns domain errors into HTTP responses (status + view). Merlin gets its own version of this one function.
