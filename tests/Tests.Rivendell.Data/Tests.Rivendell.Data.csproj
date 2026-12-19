@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>Rivendell.Data.Tests</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- the example zone and providers -->
+    <Compile Include="..\Tests.Rivendell.Domain\Zones.cs" Link="Zones.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Rivendell.Data\Rivendell.Data.csproj" />
+  </ItemGroup>
+</Project>
