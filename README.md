@@ -25,6 +25,24 @@ dotnet test --solution Rivendell.slnx
 `Tests.Rivendell.Bind` runs real BIND in a container. Without Docker those tests are skipped, except in CI, where they
 fail. On Windows without Docker Desktop, they use the Docker engine in the default WSL distribution.
 
+## Run it
+
+The app refuses every request that doesn't come through the proxy with a user's name in a header. To run it without the
+proxy, set `Rivendell__DevUser` to any name. This works only when `ASPNETCORE_ENVIRONMENT` is `Development`.
+
+```pwsh
+$env:ASPNETCORE_ENVIRONMENT = 'Development'; $env:Rivendell__DevUser = 'me'
+dotnet run --project src/Rivendell.Web
+```
+
+| Setting | Default | What it is |
+|---|---|---|
+| `Rivendell__Database` | `rivendell.db` | The database. The keys for antiforgery tokens go in `keys`, beside it |
+| `Rivendell__BindDirectory` | `bind` | The folder shared with BIND |
+| `Rivendell__UserHeader` | `X-authentik-username` | The header the proxy puts the user's name in |
+
+Saving a zone needs `named-checkzone` and `named-checkconf` on the path. The container image has them.
+
 ## AOT check
 
 Requires the .NET 11 SDK, Docker and PowerShell 7. On Windows without Docker Desktop, the script uses the Docker
