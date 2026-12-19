@@ -1,6 +1,7 @@
 // Rivendell: DNS Zone Manager for BIND
 // Copyright (c) bfren - licensed under https://mit.bfren.dev/2026
 
+using System.Collections.Immutable;
 using System.Globalization;
 using System.Text;
 
@@ -26,7 +27,7 @@ public static class ZoneFile
 	/// <exception cref="InvalidOperationException">No provider has a nameserver, which validation rejects.</exception>
 	public static string Render(Zone zone)
 	{
-		var nameservers = zone.Providers.SelectMany(p => p.NsNames).Distinct().ToList();
+		var nameservers = Nameservers(zone);
 
 		// the MNAME is a public nameserver, never the hidden primary
 		var header = string.Create(
@@ -56,6 +57,14 @@ public static class ZoneFile
 			.AppendJoin("", lines)
 			.ToString();
 	}
+
+	/// <summary>
+	/// Return the nameservers to publish for a zone, which the registrar must list too.
+	/// </summary>
+	/// <param name="zone">The zone.</param>
+	/// <returns>Its providers' nameservers, in order and without duplicates.</returns>
+	public static ImmutableArray<DomainName> Nameservers(Zone zone) =>
+		[.. zone.Providers.SelectMany(p => p.NsNames).Distinct()];
 
 	private static string Line(OwnerName name, uint ttl, string type, string data) =>
 		string.Create(CultureInfo.InvariantCulture, $"{name} {ttl} IN {type} {data}\n");

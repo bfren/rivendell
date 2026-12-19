@@ -15,14 +15,20 @@ public sealed class Composition
 	public Composition(Settings settings)
 	{
 		StatusDeps = Deps.ForStatus(settings);
-		Publisher = new(Deps.ForPublish(settings));
-		EditorDeps = Deps.ForEditor(settings, Publisher);
+		Checker = new(Deps.ForCheck(settings));
+		Publisher = new(Deps.ForPublish(settings, Checker));
+		EditorDeps = Deps.ForEditor(settings, Publisher, Checker);
 	}
 
 	/// <summary>
 	/// Gets the dependencies of the status page.
 	/// </summary>
 	public StatusDeps StatusDeps { get; }
+
+	/// <summary>
+	/// Gets the one checker, which holds what it last found about each zone.
+	/// </summary>
+	public Checker Checker { get; }
 
 	/// <summary>
 	/// Gets the one publisher. Every change has to go through the same one, because it makes them in turn.

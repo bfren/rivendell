@@ -16,6 +16,7 @@ namespace Rivendell.App;
 /// <param name="DefaultTtl">The default TTL.</param>
 /// <param name="Providers">The names of its providers.</param>
 /// <param name="Pending">Whether BIND has yet to be told about a change.</param>
+/// <param name="Status">What the last status check found.</param>
 /// <param name="Problems">Problems with the whole zone.</param>
 /// <param name="Links">The other pages about the zone.</param>
 /// <param name="AddUrl">The form that adds a record.</param>
@@ -27,6 +28,7 @@ public sealed record ZonePage(
 	string DefaultTtl,
 	string Providers,
 	bool Pending,
+	StatusCard Status,
 	ImmutableArray<string> Problems,
 	ImmutableArray<PageLink> Links,
 	string AddUrl,
@@ -118,7 +120,7 @@ public static class ZonePages
 	public static Task<Result<ZonePage>> ViewAsync(long zoneId, EditorDeps deps, CancellationToken ct) =>
 		from zone in deps.Zone(zoneId, ct)
 		from pending in deps.Pending(ct)
-		select Page(zone, pending.Contains(zone.Name), M.None, RecordForm.NewId, []);
+		select Page(zone, pending.Contains(zone.Name), deps.Seen(zoneId), M.None, RecordForm.NewId, []);
 
 	/// <summary>
 	/// Return a zone's file.
@@ -161,6 +163,7 @@ public static class ZonePages
 	/// </summary>
 	/// <param name="zone">The zone.</param>
 	/// <param name="pending">Whether BIND has yet to be told about a change.</param>
+	/// <param name="seen">What the last status check found.</param>
 	/// <param name="form">The form that is open.</param>
 	/// <param name="recordId">The record it edits, or <see cref="RecordForm.NewId"/>.</param>
 	/// <param name="refused">What stopped a change from being saved.</param>
@@ -168,6 +171,7 @@ public static class ZonePages
 	internal static ZonePage Page(
 		Zone zone,
 		bool pending,
+		Maybe<Observation> seen,
 		Maybe<FormModel> form,
 		long recordId,
 		ImmutableArray<Problem> refused)
@@ -179,6 +183,7 @@ public static class ZonePages
 			Form.Duration(zone.DefaultTtl),
 			string.Join(", ", zone.Providers.Select(x => x.Name)),
 			pending,
+			StatusView.Card(zone, seen),
 			Problems: [.. found.Errors.Where(x => x.RecordId is None).Select(x => x.Message)],
 			Links:
 			[

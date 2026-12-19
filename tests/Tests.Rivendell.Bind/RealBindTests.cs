@@ -1,6 +1,7 @@
 // Rivendell: Unit Tests
 // Copyright (c) bfren - licensed under https://mit.bfren.dev/2026
 
+using System.Net;
 using Rivendell.Domain;
 using static Rivendell.Domain.Tests.Zones;
 
@@ -207,19 +208,68 @@ public class RealBindTests(BindContainer bind) : IClassFixture<BindContainer>
 		Assert.Contains("line 22: near '999.1.1.1'", compiled.Messages[0]);
 	}
 
+	// the same answers that a provider and the parent's servers give
+	[Fact]
+	public async Task Dig_Finds_What_A_Server_Serves_And_What_A_Parent_Lists()
+	{
+		// Arrange: 'own' is served beside its parent, so the server gives its own NS records and not the parent's
+		var parent = With(
+			Rec(1, "sub", "NS", "ns1.example.org."),
+			Rec(2, "sub", "NS", "ns2.example.org."),
+			Rec(3, "own", "NS", "ns1.example.org."),
+			Rec(4, "www", "A", "192.0.2.1"))
+			with
+		{ Name = Name("parent.example") };
+		var own = With() with { Name = Name("own.parent.example") };
+		(await PutZoneAsync(parent)).AssertOk();
+		(await PutZoneAsync(own)).AssertOk();
+		(await ZoneFiles.PutConfAsync(bind.Paths, bind.RunAsync, [parent, own], Ct)).AssertOk();
+		(await Rndc.ReconfigAsync(bind.RunAsync, Ct)).AssertOk();
+		await WaitForAsync("www.parent.example", "192.0.2.1");
+		var server = new IPEndPoint(IPAddress.Loopback, 5353);
+
+		// Act
+		var served = await Dig.SerialAsync(bind.RunAsync, server, parent.Name, Ct);
+		var notServed = await Dig.SerialAsync(bind.RunAsync, server, Name("-x.example"), Ct); // not read as an option
+		var noAnswer = await Dig.SerialAsync(bind.RunAsync, new(IPAddress.Loopback, 5354), parent.Name, Ct);
+		var listed = await Dig.DelegationAsync(AskBindAsync, Name("sub.parent.example"), Ct);
+		var notListed = await Dig.DelegationAsync(AskBindAsync, Name("nothing.parent.example"), Ct);
+		var hidden = await Dig.DelegationAsync(AskBindAsync, own.Name, Ct);
+
+		// Assert
+		Assert.Equal(parent.Serial, served.AssertOk().AssertSome());
+		notServed.AssertOk().AssertNone();
+		noAnswer.AssertFailure();
+		Assert.Equal(
+			["ns1.example.org.", "ns2.example.org."],
+			listed.AssertOk().Select(x => x.Value).Order(StringComparer.Ordinal));
+		Assert.Empty(notListed.AssertOk());
+		hidden.AssertFailure();
+	}
+
+	// every question goes to the BIND in the container, as if it were the resolver and the parent's servers
+	private Task<Result<ProcessOutput>> AskBindAsync(string tool, IReadOnlyList<string> args, CancellationToken ct) =>
+		bind.RunAsync(
+			tool,
+			[args[0], "@127.0.0.1", "-p", "5353", .. args.Skip(1).Where(x => !x.StartsWith('@'))],
+			ct);
+
 	private Task<Result<CompiledZone>> CompileAsync(DomainName zone, string text) =>
 		ZoneFiles.CompileZoneAsync(bind.Paths, bind.RunAsync, zone, text, Ct);
 
 	private Task<Result<Swap>> PutZoneAsync(Zone zone) =>
 		ZoneFiles.PutZoneAsync(bind.Paths, bind.RunAsync, zone.Name, ZoneFile.Render(zone), Ct);
 
+	private Task AssertServesAsync(string address) =>
+		WaitForAsync("www.served.example", address);
+
 	// rndc only queues the work, so BIND may need a moment
-	private async Task AssertServesAsync(string address)
+	private async Task WaitForAsync(string name, string address)
 	{
 		var served = "";
 		foreach (var _ in Enumerable.Range(0, 20))
 		{
-			served = await bind.DigAsync("www.served.example", "A");
+			served = await bind.DigAsync(name, "A");
 			if (served == address)
 			{
 				return;

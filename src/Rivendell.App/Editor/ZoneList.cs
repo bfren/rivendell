@@ -20,9 +20,14 @@ public sealed record ZoneListModel(ImmutableArray<ZoneListRow> Zones, ImmutableA
 /// <param name="Name">The name, without its trailing dot.</param>
 /// <param name="Url">The zone's page.</param>
 /// <param name="Serial">The serial.</param>
-/// <param name="Providers">The names of its providers.</param>
+/// <param name="Status">What the last status check found about home, each provider and the registrar.</param>
 /// <param name="Pending">Whether BIND has yet to be told about a change.</param>
-public sealed record ZoneListRow(string Name, string Url, string Serial, string Providers, bool Pending);
+public sealed record ZoneListRow(
+	string Name,
+	string Url,
+	string Serial,
+	ImmutableArray<StatusPill> Status,
+	bool Pending);
 
 /// <summary>
 /// The list of zones.
@@ -44,7 +49,7 @@ public static class ZoneList
 					ZonePages.Display(x.Name),
 					Links.Zone(x.Id),
 					Form.Text(x.Serial),
-					string.Join(", ", x.Providers.Select(p => p.Name)),
+					StatusView.Pills(x, deps.Seen(x.Id)),
 					pending.Contains(x.Name))),
 			],
 			[.. pending.Except(zones.Select(x => x.Name)).Select(ZonePages.Display)]);

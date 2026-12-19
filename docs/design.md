@@ -565,17 +565,30 @@ www 3600 IN A 192.0.2.1
 
 ### 4.8 Status checks
 
-A background service runs every 60 s, plus on demand and straight after a publish:
+A background service checks every zone every 60 s, and 10 s after a publish. BIND waits 5 s before it notifies the providers, which then need time to copy the zone, so a check made at once would always find them out of date ([#27](https://github.com/bfren/rivendell/issues/27)). What it finds is kept in memory, not in the database.
 
 | Check | How | Healthy when |
 |---|---|---|
 | Loaded | `rndc zonestatus <zone>` | loaded (unsigned) serial = DB serial |
 | Served | SOA query to `10.99.0.2:5353` | served serial known (the reference for providers) |
 | Each provider NS | SOA query to each NS address (v4 + v6) | serial = served serial |
-| Delegation | NS at the parent (via resolver) | matches the zone's generated NS set |
+| Registrar | NS at the parent, asking the parent's own servers | matches the zone's generated NS set |
 | DNSSEC (if on) | DNSKEY at home; DS via resolver; RRSIG expiry | DS matches the key; signatures valid > 7 days |
 
-The UI shows per-zone pills: `Home ✓ · Hetzner 3/3 · 1984 5/5 · DNSSEC ✓`. An **ntfy** alert fires if any provider is stale for more than an hour, a reload is pending, or signatures have less than 7 days left. (Alerts about home itself being down come from galadriel, §3.3.)
+The UI shows per-zone pills: `Home ✓ · Hetzner 3/3 ✓ · 1984 5/5 ✓ · Registrar ✓ · DNSSEC ✓`. The zone's page has the details. Each mark is one of:
+
+- **✓** it matches.
+- **✗** it differs. For the registrar this is normal partway through a migration (§9), so the page says which nameservers to add and remove, and doesn't call it a fault.
+- **?** it couldn't be checked, or hasn't been since the last change.
+
+How the checks work:
+
+- **Home** is ✓ when the served serial is the one in the database, or later. This stands in for the "Loaded" check, which isn't built yet. Without it, a change that BIND refused would look fine, because every provider would match the old serial.
+- **A provider that answers without the zone** is ✗, and one that doesn't answer is ?. A provider with no nameserver addresses is ?.
+- **The registrar's nameservers** are the ones the parent zone lists. A resolver is used only to find the parent's servers. It can't be asked for the list itself, because it can return the zone's own NS records, which would match even when the registrar is out of date. For the same reason, a parent server that also serves the zone, and so answers from it, gives ?.
+- **Home BIND's address** is the setting `Rivendell__HomeServer`.
+
+An **ntfy** alert fires if any provider is stale for more than an hour, a reload is pending, or signatures have less than 7 days left. (Alerts about home itself being down come from galadriel, §3.3.)
 
 ### 4.9 Screens
 
@@ -584,7 +597,8 @@ The UI shows per-zone pills: `Home ✓ · Hetzner 3/3 · 1984 5/5 · DNSSEC ✓`
   - Options bar: *View zone file*, *Check* (named-checkzone output), *History* (snapshot list → view, diff, restore), *Providers* (tick which secondaries serve this zone), *DNSSEC*.
   - New record form with fields that change by type (MX/SRV priority; SRV weight, port and target; CAA flags, tag and value; and so on).
   - Records grouped by type with inline edit/delete via htmx, and a DDNS toggle on A/AAAA.
-  - NS rows read-only, each with its own health indicator.
+  - Status card: what the last check found about home, each provider address and the registrar (§4.8). The NS rows have no marks of their own, because a provider's names and addresses are separate lists.
+  - NS rows read-only.
   - DNSSEC card: state, DS values with copy buttons, and parent check.
 - **Providers:** NS names and addresses, transfer/notify IPs, TSIG key name, and **config snippets** (ACL, WireGuard `AllowedIPs`, nftables set) to paste where needed.
 - **Import:** paste a zone file or AXFR output (e.g. copied from FreeDNS's *axfr* view). It is canonicalised with `named-compilezone`, parsed, previewed and saved ([#17](https://github.com/bfren/rivendell/issues/17)).
@@ -601,7 +615,7 @@ How the pages work ([#16](https://github.com/bfren/rivendell/issues/16)):
 - **One view renders every form**, from a list of fields that the handler builds.
 - **The providers page** lists, adds and edits providers. It can't delete them yet, and the config snippets come in v1.2.
 - **Restoring a version** ([#18](https://github.com/bfren/rivendell/issues/18)) asks first, then publishes the zone with that version's records and a new serial. Only the records come back, because a snapshot doesn't hold the SOA settings, default TTL or providers as data. If today's rules refuse a record, nothing changes and the page says which one and why.
-- **Removing a zone** asks for a tick to say that the delegation has gone. Nothing checks the registrar until the status checks are built (§4.8).
+- **Removing a zone** asks for a tick to say that the delegation has gone. The form doesn't use the registrar check (§4.8) yet.
 
 ### 4.10 Auth and request safety
 
@@ -734,7 +748,7 @@ Inventory first: for each domain, record its registrar, current DNS host, DNSSEC
   - Publish pipeline, NS generation, `zones.conf` rendering.
   - Import (needed for migration). Delegation NS and other record types are kept and published, but can't be edited yet (§4.4).
   - Snapshot on every publish, plus restore (the list and *Restore* button only; no diff view).
-  - Status pills (home serial vs each provider).
+  - Status pills: home serial vs each provider, and the registrar's nameservers, which show when a migration is finished.
   - Zone file and checker views.
 - **DDNS:** home IP detection and update. This is needed before migrating any domain whose records are currently updated by the old host.
 - **Ship when:** a real domain is migrated (§9, steps 1–7) and has run for a week.

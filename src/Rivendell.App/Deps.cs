@@ -28,9 +28,23 @@ public static class Deps
 	/// Return the dependencies of <see cref="Publish"/> and <see cref="Sync"/>: the real database, files and BIND.
 	/// </summary>
 	/// <param name="settings">App settings.</param>
+	/// <param name="checker">Checks every zone after a change.</param>
 	/// <returns>Functions that run each effect when called.</returns>
-	public static PublishDeps ForPublish(Settings settings) =>
-		ForPublish(settings, Proc.RunAsync);
+	public static PublishDeps ForPublish(Settings settings, Checker checker) =>
+		ForPublish(settings, Proc.RunAsync, checker.Request);
+
+	/// <summary>
+	/// Return the dependencies of <see cref="Checker"/>: the real database and <c>dig</c>.
+	/// </summary>
+	/// <param name="settings">App settings.</param>
+	/// <returns>Functions that run each effect when called.</returns>
+	public static CheckDeps ForCheck(Settings settings) =>
+		new(
+			Zones: ct => Db.ReadAsync(settings.ConnectionString, tx => ZoneStore.AllAsync(tx, ct), ct),
+			HomeSerial: (zone, ct) => Dig.SerialAsync(Proc.RunAsync, settings.HomeServer, zone, ct),
+			Serial: (server, zone, ct) => Dig.SerialAsync(Proc.RunAsync, new(server, Dig.Port), zone, ct),
+			Delegation: (zone, ct) => Dig.DelegationAsync(Proc.RunAsync, zone, ct),
+			Now: () => DateTimeOffset.UtcNow);
 
 	/// <summary>
 	/// Return the dependencies of the zone, record and provider pages: the real database, BIND's tools and
@@ -38,9 +52,10 @@ public static class Deps
 	/// </summary>
 	/// <param name="settings">App settings.</param>
 	/// <param name="publisher">Makes every change.</param>
+	/// <param name="checker">Holds what the last status check found.</param>
 	/// <returns>Functions that run each effect when called.</returns>
-	public static EditorDeps ForEditor(Settings settings, Publisher publisher) =>
-		ForEditor(settings, Proc.RunAsync, publisher.PublishAsync);
+	public static EditorDeps ForEditor(Settings settings, Publisher publisher, Checker checker) =>
+		ForEditor(settings, Proc.RunAsync, publisher.PublishAsync, checker.Find);
 
 	/// <summary>
 	/// Return the same, with another way to run BIND's tools and to make changes.
@@ -48,11 +63,13 @@ public static class Deps
 	/// <param name="settings">App settings.</param>
 	/// <param name="run">Runs a tool.</param>
 	/// <param name="publish">Makes a change.</param>
+	/// <param name="seen">Returns what the last status check found about the zone with an ID.</param>
 	/// <returns>Functions that run each effect when called.</returns>
 	internal static EditorDeps ForEditor(
 		Settings settings,
 		RunTool run,
-		Func<PublishRequest, Task<Result<Published>>> publish)
+		Func<PublishRequest, Task<Result<Published>>> publish,
+		Func<long, Maybe<Observation>> seen)
 	{
 		var db = settings.ConnectionString;
 		var paths = new BindPaths(settings.BindDirectory);
@@ -66,16 +83,19 @@ public static class Deps
 			Pending: ct => Db.ReadAsync(db, tx => PendingStore.AllAsync(tx, ct), ct),
 			Check: (zone, text, ct) => ZoneFiles.CheckZoneAsync(paths, run, zone, text, ct),
 			Compile: (zone, text, ct) => ZoneFiles.CompileZoneAsync(paths, run, zone, text, ct),
-			Publish: publish);
+			Publish: publish,
+			Seen: seen);
 	}
 
 	/// <summary>
-	/// Return what <see cref="ForPublish(Settings)"/> does, with another way to run BIND's tools.
+	/// Return what <see cref="ForPublish(Settings, Checker)"/> does, with another way to run BIND's tools and to ask
+	/// for a status check.
 	/// </summary>
 	/// <param name="settings">App settings.</param>
 	/// <param name="run">Runs a tool.</param>
+	/// <param name="requestCheck">Asks for a status check.</param>
 	/// <returns>Functions that run each effect when called.</returns>
-	internal static PublishDeps ForPublish(Settings settings, RunTool run)
+	internal static PublishDeps ForPublish(Settings settings, RunTool run, Action requestCheck)
 	{
 		var db = settings.ConnectionString;
 		var paths = new BindPaths(settings.BindDirectory);
@@ -95,6 +115,7 @@ public static class Deps
 			RemoveFiles: zone => ZoneFiles.RemoveZone(paths, zone),
 			Reconfig: ct => Rndc.ReconfigAsync(run, ct),
 			Reload: (zone, ct) => Rndc.ReloadAsync(run, zone, ct),
+			RequestCheck: requestCheck,
 			Now: () => DateTimeOffset.UtcNow);
 	}
 }
