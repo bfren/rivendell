@@ -10,7 +10,7 @@ published to external secondary providers. See [docs/design.md](docs/design.md).
 | `Rivendell.Domain` | Pure: types, parsing, validation, rendering, serials |
 | `Rivendell.Bind` | Effects: zone files, `named-checkzone`, `named-compilezone`, `named-checkconf`, `rndc`, `dig` |
 | `Rivendell.Data` | Effects: SQLite |
-| `Rivendell.App` | Host-agnostic handlers, view models, the background publisher, composition |
+| `Rivendell.App` | Host-agnostic handlers, view models, the background publisher and status checks, composition |
 | `Rivendell.Web` | ASP.NET adapter: route table, parsing, `Result` → response, RazorSlices views |
 
 ## Build and test
@@ -38,8 +38,8 @@ This publishes the app and runs it at <http://127.0.0.1:8099>, in a container th
 and after a change run the script again in another terminal: it publishes the app and restarts it, in a few seconds.
 The data is kept between runs, in the Docker volumes `rivendell-dev-data` and `rivendell-dev-bind`.
 
-No BIND server runs beside the app, so every change stays "BIND has not been told yet". It is a normal build, not Native
-AOT, so run the [AOT check](#aot-check) before merging.
+No BIND server runs beside the app, so every change stays "BIND has not been told yet" and the status of Home is "?".
+It is a normal build, not Native AOT, so run the [AOT check](#aot-check) before merging.
 
 `dotnet run` is enough to look at the pages, but saving or importing a zone needs BIND's tools, which Windows doesn't
 have. Don't run it in WSL from a checkout that Windows also builds: they share `obj/`, and the build
@@ -53,6 +53,7 @@ proxy, set `Rivendell__DevUser` to any name, as the script does. This works only
 |---|---|---|
 | `Rivendell__Database` | `rivendell.db` | The database. The keys for antiforgery tokens go in `keys`, beside it |
 | `Rivendell__BindDirectory` | `bind` | The folder shared with BIND |
+| `Rivendell__HomeServer` | `10.99.0.2:5353` | Where home BIND answers DNS queries, as an address and port, for the status checks |
 | `Rivendell__UserHeader` | `X-authentik-username` | The header the proxy puts the user's name in |
 
 ## AOT check
