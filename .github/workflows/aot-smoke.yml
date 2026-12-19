@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - 'src/**'
+      - 'overlay/**'
       - 'scripts/aot-check.ps1'
       - '.dockerignore'
       - '.editorconfig' # the image build checks code style too

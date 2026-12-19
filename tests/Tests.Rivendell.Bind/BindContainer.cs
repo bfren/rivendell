@@ -13,7 +13,7 @@ public sealed class BindContainer : IAsyncLifetime
 {
 	// the runtime image of the Dockerfile, so that Alpine and BIND are the same versions
 	private const string Image =
-		"mcr.microsoft.com/dotnet/runtime-deps:11.0-alpine";
+		"quay.io/bfren/alpine-s6:alpine3.25-7.1";
 
 	private const string NamedConf =
 		"""
@@ -78,7 +78,8 @@ public sealed class BindContainer : IAsyncLifetime
 		await File.WriteAllTextAsync(Path.Combine(folder.FullName, "setup.sh"), setup.ReplaceLineEndings("\n"));
 
 		var mount = await MountPathAsync() + ":/bind";
-		id = await DockerAsync("run", "--detach", "--rm", "--workdir", "/", "--volume", mount, Image, "sleep", "600");
+		id = await DockerAsync(
+			"run", "--detach", "--rm", "--workdir", "/", "--volume", mount, "--entrypoint", "sleep", Image, "600");
 		await DockerAsync("exec", id, "sh", "/bind/setup.sh");
 	}
 
