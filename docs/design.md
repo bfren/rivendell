@@ -345,6 +345,7 @@ rivendell/
 │  └─ Rivendell.Web/        ASP.NET adapter only: route table, form parsing, Result → IResult, RazorSlices, hosting
 ├─ tests/
 │  ├─ Tests.Rivendell.Domain/   round-trip, validation and golden-file tests (no IO)
+│  ├─ Tests.Rivendell.Data/     migrations, zones, providers and snapshots, on real SQLite files
 │  ├─ Tests.Rivendell.App/      handlers with substituted effects
 │  ├─ Tests.Rivendell.Web/      turning a Result into a response
 │  └─ Tests.Rivendell.Bind/     planned integration tests: real named-checkzone in a container
@@ -362,29 +363,29 @@ Shared files (EditorConfig, build settings, workspace, GitHub workflows) follow 
 
 ```sql
 CREATE TABLE zone (
-    id            INTEGER PRIMARY KEY,
+    id            INTEGER PRIMARY KEY AUTOINCREMENT, -- never reused
     name          TEXT    NOT NULL UNIQUE,          -- 'example.com' (lower-case, no trailing dot)
     serial        INTEGER NOT NULL,                 -- YYYYMMDDnn (unsigned serial)
-    default_ttl   INTEGER NOT NULL DEFAULT 3600,
+    default_ttl   INTEGER NOT NULL,                 -- 3600 for a new zone
     soa_rname     TEXT    NOT NULL,                 -- 'hostmaster.example.com.'
-    soa_refresh   INTEGER NOT NULL DEFAULT 3600,
-    soa_retry     INTEGER NOT NULL DEFAULT 600,
-    soa_expire    INTEGER NOT NULL DEFAULT 2419200, -- 4 weeks (§6.1)
-    soa_minimum   INTEGER NOT NULL DEFAULT 300,     -- negative-caching TTL
-    dnssec        TEXT    NOT NULL DEFAULT 'off',   -- off | signing | awaiting-ds | secure | unsigning
+    soa_refresh   INTEGER NOT NULL,                 -- 3600 for a new zone
+    soa_retry     INTEGER NOT NULL,                 -- 600
+    soa_expire    INTEGER NOT NULL,                 -- 2419200, 4 weeks (§6.1)
+    soa_minimum   INTEGER NOT NULL,                 -- 300, the negative-caching TTL
+    dnssec        TEXT    NOT NULL,                 -- off | signing | awaiting-ds | secure | unsigning
     created_at    TEXT    NOT NULL,
     updated_at    TEXT    NOT NULL
 );
 
 CREATE TABLE record (
-    id        INTEGER PRIMARY KEY,
+    id        INTEGER PRIMARY KEY AUTOINCREMENT,  -- never reused
     zone_id   INTEGER NOT NULL REFERENCES zone(id) ON DELETE CASCADE,
     name      TEXT    NOT NULL,   -- relative owner: '@', 'www', '_sip._tcp', '*.dev'
     type      TEXT    NOT NULL,   -- 'A', 'MX', ...
     ttl       INTEGER NOT NULL,
     rdata     TEXT    NOT NULL,   -- canonical presentation format; names absolute with trailing dot
     ddns      TEXT    NULL,       -- NULL | 'home'   (A/AAAA only)
-    comment   TEXT    NULL,
+    comment   TEXT    NULL,       -- a note for people, never published
     UNIQUE (zone_id, name, type, rdata)
 );
 
@@ -401,7 +402,9 @@ CREATE TABLE provider (               -- an external secondary service
 CREATE TABLE zone_provider (
     zone_id     INTEGER NOT NULL REFERENCES zone(id) ON DELETE CASCADE,
     provider_id INTEGER NOT NULL REFERENCES provider(id),
-    PRIMARY KEY (zone_id, provider_id)
+    position    INTEGER NOT NULL,   -- the first provider's first nameserver is the MNAME
+    PRIMARY KEY (zone_id, provider_id),
+    UNIQUE (zone_id, position)
 );
 
 CREATE TABLE snapshot (               -- history; one row per successful publish
@@ -414,7 +417,7 @@ CREATE TABLE snapshot (               -- history; one row per successful publish
     zone_text    TEXT    NOT NULL     -- for viewing / diffing
 );
 
-CREATE TABLE setting (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE setting (key TEXT NOT NULL PRIMARY KEY, value TEXT NOT NULL);
 -- e.g. 'home.ipv4', 'home.ipv6', 'home.ip.checked_at'
 
 -- Later (dyndns2 endpoint)
@@ -426,6 +429,11 @@ CREATE TABLE ddns_token (
     last_used_at TEXT    NULL
 );
 ```
+
+- **Every table is `STRICT`**, so SQLite refuses a value of the wrong type.
+- **Migrations** run at start-up, before the app takes requests. Each is a file in `src/Rivendell.Data/Migrations/`, listed in `Migrations.All`, and runs once in its own transaction. SQLite's `PRAGMA user_version` holds the number of the last one. SimpleMigrations was tried and dropped: it finds migrations by reflection, so it crashes under Native AOT ([#10](https://github.com/bfren/rivendell/issues/10)). There are no down migrations: to go back, restore a backup of the database.
+- **Saving a zone deletes its records and inserts them again**, keeping their IDs. Updating them one at a time would break the unique constraint when two records swap values. `ddns_token` must not cascade from `record` while that is so, or every save would delete the tokens.
+- **IDs of deleted zones and records are never used again**, so an old browser tab can't edit the wrong one.
 
 Secrets (TSIG, rndc, WireGuard and DNSSEC keys) are **never** stored in SQLite or git. They live in key files (mode 0600) mounted into the containers. The database refers to keys by name only.
 
@@ -449,7 +457,7 @@ public sealed record Ns(DomainName Host) : RData;          // delegations below 
 public sealed record Raw(string Type, string Text) : RData; // TLSA, SSHFP, HTTPS… validated by named-checkzone only
 
 // An unsaved record has its own negative Id, so a Problem can be traced to it.
-public sealed record Record(long Id, OwnerName Name, uint Ttl, RData Data, Maybe<string> Ddns);
+public sealed record Record(long Id, OwnerName Name, uint Ttl, RData Data, Maybe<string> Ddns, Maybe<string> Comment);
 public sealed record Zone(long Id, DomainName Name, uint Serial, uint DefaultTtl, Soa Soa, DnssecState Dnssec,
                           ImmutableArray<Provider> Providers, ImmutableArray<Record> Records);
 
