@@ -8,7 +8,8 @@
       - all tests pass;
       - the AOT publish produces no warnings (any warning fails the build);
       - the running app reports Native AOT, loads the SQLite native library, and can run dig;
-      - the status page (RazorSlices + layout) and typed query parsing respond.
+      - the status page (RazorSlices + layout) and typed query parsing respond;
+      - a request without the proxy's header is refused, and a form can be sent with an antiforgery token.
 
 .EXAMPLE
     ./scripts/aot-check.ps1
@@ -43,13 +44,14 @@ $name = 'rivendell-aot-check'
 docker run -d --rm --platform $Platform --name $name -p "127.0.0.1:${Port}:8080" $tag | Out-Null
 try {
     $base = "http://127.0.0.1:$Port"
+    $user = @{ 'X-authentik-username' = 'aot-check' } # what the proxy adds
     $ready = $false
     foreach ($i in 1..20) {
         try { Invoke-WebRequest "$base/healthz" | Out-Null; $ready = $true; break } catch { Start-Sleep -Milliseconds 500 }
     }
     if (-not $ready) { docker logs $name; throw 'App did not start.' }
 
-    $aot = (Invoke-WebRequest "$base/aot").Content
+    $aot = (Invoke-WebRequest "$base/aot" -Headers $user).Content
     Write-Host $aot
     if ($aot -notmatch 'aot=yes') { throw 'App is not running as Native AOT.' }
     if ($aot -match 'sqlite=unavailable') { throw 'SQLite native library did not load.' }
@@ -66,14 +68,33 @@ try {
     $log = (docker logs $name 2>&1) -join [Environment]::NewLine
     if ($log -notmatch 'rndc failed: rndc:') { Write-Host $log; throw 'The publisher did not run rndc.' }
 
-    $next = (Invoke-WebRequest "$base/serial/next?current=2026121901").Content
+    $next = (Invoke-WebRequest "$base/serial/next?current=2026121901" -Headers $user).Content
     Write-Host "next serial after 2026121901: $next"
 
-    $page = Invoke-WebRequest "$base/"
+    $page = Invoke-WebRequest "$base/status" -Headers $user -SessionVariable session
     if ($page.Content -notmatch '<title>Rivendell</title>') { throw 'Status page did not render with its layout.' }
 
-    $bad = Invoke-WebRequest "$base/serial/next?current=nope" -SkipHttpErrorCheck
+    $bad = Invoke-WebRequest "$base/serial/next?current=nope" -Headers $user -SkipHttpErrorCheck
     if ($bad.StatusCode -ne 400) { throw "Expected 400 for invalid input, got $($bad.StatusCode)." }
+
+    $stranger = Invoke-WebRequest "$base/" -SkipHttpErrorCheck
+    if ($stranger.StatusCode -ne 401) { throw "Expected 401 without the proxy's header, got $($stranger.StatusCode)." }
+
+    # the token is in a header that htmx adds to every request
+    if ([Net.WebUtility]::HtmlDecode($page.Content) -notmatch '"RequestVerificationToken":"([^"]+)"') { throw 'The page has no antiforgery token.' }
+    $headers = $user + @{ 'RequestVerificationToken' = $Matches[1] }
+    $form = @{ name = 'Smoke test'; nameservers = 'ns1.example.net' }
+    $forged = Invoke-WebRequest "$base/providers/new" -Method Post -Body $form -Headers $user -WebSession $session -SkipHttpErrorCheck
+    if ($forged.StatusCode -ne 403) { throw "Expected 403 without a token, got $($forged.StatusCode)." }
+    $saved = Invoke-WebRequest "$base/providers/new" -Method Post -Body $form -Headers $headers -WebSession $session
+    if ($saved.Content -notmatch 'Smoke test') { throw 'The provider was not saved.' }
+
+    # the checker refuses nothing here, so this fails only if it can't be run or BIND's folder can't be written to
+    $form = @{ name = 'example.com'; providers = '1' }
+    $zone = Invoke-WebRequest "$base/zones/new" -Method Post -Body $form -Headers $headers -WebSession $session
+    if ($zone.Content -notmatch 'BIND has not been told yet') { throw 'The zone was not saved, or is not shown as pending.' }
+    $check = Invoke-WebRequest "$base/zones/1/check" -Headers $user
+    if ($check.Content -notmatch 'BIND accepts this zone') { throw 'The zone could not be checked.' }
 
     Write-Host "AOT check passed for $Platform." -ForegroundColor Green
 }
