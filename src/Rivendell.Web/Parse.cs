@@ -37,12 +37,14 @@ internal static class Parse
 		Values(ctx.Request.Query);
 
 	/// <summary>
-	/// Returns the form that was sent, or an empty one if there was none.
+	/// Returns the form that was sent, or an empty one if there was none. A form that can't be read is the sender's
+	/// mistake, not ours.
 	/// </summary>
 	public static Task<Result<FormValues>> FormAsync(HttpContext ctx) =>
 		R.TryAsync(async () => ctx.Request.HasFormContentType
 			? Values(await ctx.Request.ReadFormAsync(ctx.RequestAborted))
-			: FormValues.Empty);
+			: FormValues.Empty)
+		.MapFailureAsync(f => f.WithMessage("The form could not be read").WithKind(FailureKind.Invalid));
 
 	private static FormValues Values(IEnumerable<KeyValuePair<string, StringValues>> values) =>
 		new(values.ToImmutableDictionary(x => x.Key, x => x.Value.ToString()));

@@ -115,6 +115,22 @@ public sealed class SiteTests : IAsyncLifetime
 	}
 
 	[Fact]
+	public async Task A_Form_That_Can_Not_Be_Read_Is_A_Bad_Request()
+	{
+		// Arrange
+		using var client = await StartAsync();
+		await AddTokenAsync(client);
+		using var broken = new StringContent("--x\r\nno end");
+		broken.Headers.ContentType = new("multipart/form-data") { Parameters = { new("boundary", "x") } };
+
+		// Act
+		using var response = await client.PostAsync("/providers/new", broken, Ct);
+
+		// Assert
+		Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+	}
+
+	[Fact]
 	public async Task A_Token_Still_Works_After_A_Restart()
 	{
 		// Arrange
