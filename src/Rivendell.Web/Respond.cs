@@ -11,14 +11,14 @@ internal static class Respond
         result switch
         {
             Ok<T>(var value) => view(value),
-            Failure f => Error(StatusCodes.Status400BadRequest, f.Message),
+            Failure f => Error(StatusCodes.Status400BadRequest, f.ToString()),
         };
 
     public static IResult Text<T>(Result<T> result, Func<T, string> text) =>
         result switch
         {
             Ok<T>(var value) => Results.Text(text(value)),
-            Failure f => Results.Text(f.Message, statusCode: StatusCodes.Status400BadRequest),
+            Failure f => Results.Text(f.ToString(), statusCode: StatusCodes.Status400BadRequest),
         };
 
     private static IResult Error(int status, string message) =>

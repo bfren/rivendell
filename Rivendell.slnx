@@ -9,5 +9,6 @@
   <Folder Name="/tests/">
     <Project Path="tests/Rivendell.Domain.Tests/Rivendell.Domain.Tests.csproj" />
     <Project Path="tests/Rivendell.App.Tests/Rivendell.App.Tests.csproj" />
+    <Project Path="tests/Rivendell.Web.Tests/Rivendell.Web.Tests.csproj" />
   </Folder>
 </Solution>
