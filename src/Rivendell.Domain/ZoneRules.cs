@@ -8,6 +8,14 @@ namespace Rivendell.Domain;
 /// </summary>
 public static class ZoneRules
 {
+    // when BIND renews signatures (signatures-refresh in design §3.4): expire must not be longer, or a secondary
+    // that has lost contact could still be serving when they run out (§6.1)
+    private const uint MaxExpire =
+        30 * 24 * 60 * 60;
+
+    private const string HostNameRule =
+        "must use only letters, digits and hyphens, with no hyphen at either end of a part";
+
     /// <summary>
     /// Check a zone against every rule. <c>named-checkzone</c> still has the final say on the rendered file.
     /// </summary>
@@ -22,6 +30,7 @@ public static class ZoneRules
             [
                 .. ProviderErrors(zone),
                 .. DefaultTtlErrors(zone),
+                .. SoaErrors(zone.Soa),
                 .. zone.Records.SelectMany(r => RecordErrors(r, zone.Name)),
                 .. CnameErrors(zone.Records),
                 .. NullMxErrors(zone.Records),
@@ -39,6 +48,11 @@ public static class ZoneRules
         if (!zone.Providers.Any(p => p.NsNames.Length > 0))
         {
             yield return new(M.None, ProblemField.Providers, "Choose at least one provider with a nameserver");
+        }
+
+        if (zone.Providers.SelectMany(p => p.NsNames).Any(ns => !Label.IsHostName(ns.Value)))
+        {
+            yield return new(M.None, ProblemField.Providers, $"A nameserver's name {HostNameRule}");
         }
 
         // the key name is written into zones.conf, so it must not be able to close the quotes around it
@@ -60,11 +74,31 @@ public static class ZoneRules
         }
     }
 
+    private static IEnumerable<Problem> SoaErrors(Soa soa)
+    {
+        if (soa.Expire > MaxExpire || soa.Expire <= (ulong)soa.Refresh + soa.Retry)
+        {
+            yield return new(
+                M.None, ProblemField.Soa, "Expire must be longer than refresh and retry together, and at most 30 days");
+        }
+    }
+
     private static IEnumerable<Problem> RecordErrors(Record record, DomainName zone)
     {
         if (record.Name.In(zone).Length - 1 > DomainName.MaxLength)
         {
             yield return About(record, ProblemField.Name, "The name is too long once the zone name is added");
+        }
+
+        if (record.Data is A or Aaaa or Mx && !Label.IsHostName(record.Name.In(zone)))
+        {
+            yield return About(
+                record, ProblemField.Name, $"The name of an A, AAAA or MX record {HostNameRule}");
+        }
+
+        if (!Label.IsHostName(TargetHost(record.Data)))
+        {
+            yield return About(record, ProblemField.Data, $"The target {HostNameRule}");
         }
 
         if (!RecordTtl.Allowed.Contains(record.Ttl))
@@ -137,13 +171,7 @@ public static class ZoneRules
     private static IEnumerable<Problem> RecordWarnings(
         Record record, string owner, ILookup<string, RData> names)
     {
-        var target = record.Data switch
-        {
-            Mx(_, var exchange) => exchange.Value,
-            Srv(_, _, _, var host) => host.Value,
-            Ns(var host) => host.Value,
-            A or Aaaa or Cname or Txt or Caa or Raw => string.Empty,
-        };
+        var target = TargetHost(record.Data);
 
         if (names[target].Any(d => d is Cname))
         {
@@ -160,6 +188,16 @@ public static class ZoneRules
                 record, ProblemField.Data, $"{target} is inside the delegated zone, so it needs an address here");
         }
     }
+
+    // the host a record points to, or the root for a type that doesn't point to a host
+    private static string TargetHost(RData data) =>
+        data switch
+        {
+            Mx(_, var exchange) => exchange.Value,
+            Srv(_, _, _, var host) => host.Value,
+            Ns(var host) => host.Value,
+            A or Aaaa or Cname or Txt or Caa or Raw => DomainName.Root.Value,
+        };
 
     private static Problem About(Record record, string field, string message) =>
         new(record.Id, field, message);

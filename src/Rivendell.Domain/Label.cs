@@ -13,4 +13,14 @@ internal static class Label
     internal static bool IsValid(string label) =>
         label.Length is >= 1 and <= 63
         && label.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');
+
+    /// <summary>
+    /// Check whether BIND accepts a name for a host: no underscores, and no hyphen at either end of a label. It
+    /// refuses to load a whole zone that breaks this (<c>check-names</c>), though <c>named-checkzone</c> only warns.
+    /// </summary>
+    /// <param name="name">A valid absolute name, which may start with <c>*</c>.</param>
+    /// <returns><see langword="true"/> for a host name, or for the root.</returns>
+    internal static bool IsHostName(string name) =>
+        name == DomainName.Root.Value
+        || name.TrimEnd('.').Split('.').All(x => !x.Contains('_') && !x.StartsWith('-') && !x.EndsWith('-'));
 }

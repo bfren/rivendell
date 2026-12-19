@@ -106,6 +106,57 @@ public class ZoneRulesTests
         AssertErrors(With(record), (1, ProblemField.Data));
     }
 
+    // named refuses to load the whole zone for any of these, though named-checkzone only warns by default
+    [Theory]
+    [InlineData("my_host", "A", "192.0.2.1", ProblemField.Name)]
+    [InlineData("my_host", "AAAA", "2001:db8::1", ProblemField.Name)]
+    [InlineData("-a", "A", "192.0.2.1", ProblemField.Name)]
+    [InlineData("a-", "A", "192.0.2.1", ProblemField.Name)]
+    [InlineData("*._x", "A", "192.0.2.1", ProblemField.Name)]
+    [InlineData("_x", "MX", "10 mail.example.net.", ProblemField.Name)]
+    [InlineData("@", "MX", "10 my_mail.example.net.", ProblemField.Data)]
+    [InlineData("sub", "NS", "my_ns.example.net.", ProblemField.Data)]
+    [InlineData("_s._tcp", "SRV", "1 1 1 my_host.example.net.", ProblemField.Data)]
+    public void Hosts_Must_Have_Host_Names(string name, string type, string data, string field)
+    {
+        AssertErrors(With(Rec(1, name, type, data)), (1, field));
+    }
+
+    [Theory]
+    [InlineData("*.dev", "A", "192.0.2.1")]
+    [InlineData("_x", "TXT", "x")]
+    [InlineData("_x", "CNAME", "_a.example.net.")]
+    [InlineData("_x", "NS", "ns1.example.net.")]
+    [InlineData("_s._tcp", "SRV", "0 0 0 .")]
+    public void Other_Names_Can_Have_Underscores(string name, string type, string data)
+    {
+        AssertErrors(With(Rec(1, name, type, data)));
+    }
+
+    [Fact]
+    public void Provider_Nameservers_Must_Have_Host_Names()
+    {
+        AssertErrors(
+            With() with { Providers = [Hetzner with { NsNames = [Name("my_ns.example.net")] }] },
+            (0, ProblemField.Providers));
+    }
+
+    [Theory]
+    [InlineData(4200u, false)] // refresh + retry: one failed check would be enough to stop serving
+    [InlineData(4201u, true)]
+    [InlineData(2592000u, true)] // 30 days, when BIND renews signatures
+    [InlineData(2592001u, false)]
+    public void Soa_Expire_Must_Outlast_A_Retry_But_Not_The_Signatures(uint expire, bool valid)
+    {
+        // Arrange
+        var zone = With();
+
+        // Act & Assert
+        AssertErrors(
+            zone with { Soa = zone.Soa with { Expire = expire } },
+            valid ? [] : [(0, ProblemField.Soa)]);
+    }
+
     [Fact]
     public void Only_Addresses_Can_Use_Ddns()
     {

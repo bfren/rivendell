@@ -39,6 +39,9 @@ public static class ProblemField
     /// <summary>The zone's default TTL.</summary>
     public const string DefaultTtl = "default-ttl";
 
+    /// <summary>The zone's SOA timers.</summary>
+    public const string Soa = "soa";
+
     /// <summary>The zone's providers.</summary>
     public const string Providers = "providers";
 }
