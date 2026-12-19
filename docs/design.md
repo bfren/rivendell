@@ -447,15 +447,21 @@ public sealed record Record(long Id, OwnerName Name, uint Ttl, RData Data, Maybe
 public sealed record Zone(long Id, DomainName Name, uint Serial, Soa Soa, DnssecState Dnssec,
                           ImmutableArray<Provider> Providers, ImmutableArray<Record> Records);
 
+// Not a Result, which carries a single Failure: the editor needs every problem at once, plus the warnings.
+public sealed record Validation(ImmutableArray<Problem> Errors, ImmutableArray<Problem> Warnings);
+public sealed record Problem(Maybe<long> RecordId, string Field, string Message);   // no RecordId: about the whole zone
+
 // Pure functions (all in Rivendell.Domain):
 Result<RData>  ParseRData(string type, string text);   // plus per-field form parsing
 string         RenderRData(RData data);                 // Parse ∘ Render = id (tested)
-Result<Zone>   Validate(Zone zone);                     // rules in §4.6, all errors collected
+Validation     Validate(Zone zone);                     // rules in §4.6, every problem collected
 uint           NextSerial(uint current, DateOnly today);
 string         RenderZoneFile(Zone zone);               // §4.7
 string         RenderZonesConf(IEnumerable<Zone> zones, BindPaths paths);
 ConfigSnippets RenderProviderSnippets(IEnumerable<Provider> providers); // ACL, AllowedIPs, nft set
 ```
+
+`Ns` and `Raw` are in the domain from v1, although the v1 editor can't add or edit them (§10). Without them, importing a zone that holds a delegation, TLSA or SSHFP record would fail or lose that record ([#4](https://github.com/bfren/rivendell/issues/4)).
 
 ### 4.5 Publish pipeline
 
@@ -465,7 +471,7 @@ All writes, whether from UI edits, DDNS, restores or imports, go through **one**
 Publish(zoneId, change):
   1. BEGIN transaction
   2. Load zone + records; apply change in memory                 → Result<Zone>
-  3. Validate                                                     (pure; field-level errors back to UI)
+  3. Validate                                                     (pure; any errors → one Failure, problems back to UI)
   4. serial = NextSerial(zone.Serial, today)
   5. text   = RenderZoneFile(zone with serial)                    (pure)
   6. Write text to zones/<zone>.db.tmp; named-checkzone it        (fail → rollback; show checker output)
@@ -481,7 +487,7 @@ Using Wrap, steps 2–9 form one railway: each step returns a `Result`, and the 
 
 ### 4.6 Validation rules
 
-Errors block publishing. Warnings are shown but allowed.
+Errors block publishing. Warnings are shown but allowed. `Validate` returns both lists, each problem naming its record and field (§4.4), and the publish pipeline turns any errors into a single `Failure` ([#5](https://github.com/bfren/rivendell/issues/5)).
 
 - **Owner names:** labels of 1–63 octets; the whole name at most 253; letters, digits and hyphen, plus `_` for service labels; `*` only as the whole leftmost label.
 - **Targets:** stored absolute. The UI accepts `host`, `host.example.com` or `host.example.com.` and normalises, which prevents the classic missing-dot bug.
@@ -666,7 +672,7 @@ Inventory first: for each domain, record its registrar, current DNS host, DNSSEC
 - **App:**
   - Zones and records CRUD for A, AAAA, CNAME, MX, TXT, SRV and CAA, with validation.
   - Publish pipeline, NS generation, `zones.conf` rendering.
-  - Import (needed for migration).
+  - Import (needed for migration). Delegation NS and other record types are kept and published, but can't be edited yet (§4.4).
   - Snapshot on every publish, plus restore (the list and *Restore* button only; no diff view).
   - Status pills (home serial vs each provider).
   - Zone file and checker views.
@@ -689,7 +695,7 @@ ntfy alerts from the app (provider stale, pending reload, signature expiry); sna
 
 ### Later (each optional)
 
-Hetzner Cloud API provisioning; TLSA, SSHFP, HTTPS and delegation NS/DS; templates (Microsoft 365, …); dyndns2 endpoint for other clients.
+Hetzner Cloud API provisioning; editing TLSA, SSHFP, HTTPS and delegation NS/DS; templates (Microsoft 365, …); dyndns2 endpoint for other clients.
 
 ---
 
