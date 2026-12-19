@@ -14,14 +14,21 @@ namespace Rivendell.Data;
 /// </summary>
 internal static class Sql
 {
+	// SQLITE_CONSTRAINT_UNIQUE
+	private const int UniqueConstraintFailed =
+		2067;
+
 	/// <summary>
 	/// Run a function that returns a result, and turn anything it throws into a failure.
 	/// </summary>
 	/// <typeparam name="T">The value type.</typeparam>
 	/// <param name="f">The function.</param>
-	/// <returns>Its result, or a failure holding the exception.</returns>
+	/// <returns>
+	/// Its result, or a failure holding the exception: a <see cref="FailureKind.Conflict"/> for a value that must be
+	/// unique and is already in use, such as a zone name.
+	/// </returns>
 	internal static Task<Result<T>> TryAsync<T>(Func<Task<Result<T>>> f) =>
-		R.TryAsync(f).BindAsync(x => x);
+		R.TryAsync(f, ToFailure).BindAsync(x => x);
 
 	/// <summary>
 	/// Run statements that return no rows.
@@ -146,6 +153,11 @@ internal static class Sql
 	/// <exception cref="FormatException">The text was not written by <see cref="FormatTime"/>.</exception>
 	internal static DateTimeOffset ParseTime(string text) =>
 		DateTimeOffset.ParseExact(text, "O", CultureInfo.InvariantCulture);
+
+	private static Failure ToFailure(Exception e) =>
+		e is SqliteException { SqliteExtendedErrorCode: UniqueConstraintFailed }
+			? R.Fail(e).WithKind(FailureKind.Conflict)
+			: R.Fail(e);
 
 	private static SqliteCommand Command(SqliteTransaction tx, string sql, (string Name, object? Value)[] parameters)
 	{

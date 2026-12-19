@@ -190,7 +190,9 @@ public class ZoneStoreTests
 			Records = [Rec(-1, "b", "A", "192.0.2.2"), Rec(-2, "b", "A", "192.0.2.2")],
 		};
 
-		(await db.WriteAsync(tx => ZoneStore.SaveAsync(tx, duplicates, Now, TestDb.Ct))).AssertFailure();
+		var result = await db.WriteAsync(tx => ZoneStore.SaveAsync(tx, duplicates, Now, TestDb.Ct));
+
+		result.AssertFailure().AssertKind(FailureKind.Conflict);
 
 		var loaded = await db.LoadAsync(saved.Id);
 		Assert.Equal(saved.Serial, loaded.Serial);
@@ -207,8 +209,11 @@ public class ZoneStoreTests
 		var takesRecord = two with { Records = one.Records };
 		var takesName = two with { Name = one.Name };
 
-		(await db.WriteAsync(tx => ZoneStore.SaveAsync(tx, takesRecord, Now, TestDb.Ct))).AssertFailure();
-		(await db.WriteAsync(tx => ZoneStore.SaveAsync(tx, takesName, Now, TestDb.Ct))).AssertFailure();
+		var record = await db.WriteAsync(tx => ZoneStore.SaveAsync(tx, takesRecord, Now, TestDb.Ct));
+		var name = await db.WriteAsync(tx => ZoneStore.SaveAsync(tx, takesName, Now, TestDb.Ct));
+
+		record.AssertFailure().AssertKind(FailureKind.Conflict);
+		name.AssertFailure().AssertKind(FailureKind.Conflict);
 		Assert.Equal(one.Records, (await db.LoadAsync(one.Id)).Records);
 	}
 

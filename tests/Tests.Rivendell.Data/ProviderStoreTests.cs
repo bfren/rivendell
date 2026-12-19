@@ -42,7 +42,9 @@ public class ProviderStoreTests
 		await SaveAsync(db, Hetzner with { Id = 0 });
 
 		var copy = Hetzner with { Id = 0 };
-		(await db.WriteAsync(tx => ProviderStore.SaveAsync(tx, copy, TestDb.Ct))).AssertFailure();
+		var result = await db.WriteAsync(tx => ProviderStore.SaveAsync(tx, copy, TestDb.Ct));
+
+		result.AssertFailure().AssertKind(FailureKind.Conflict);
 	}
 
 	[Fact]
