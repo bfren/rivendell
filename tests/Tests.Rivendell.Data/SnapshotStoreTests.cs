@@ -40,6 +40,7 @@ public class SnapshotStoreTests
 
 		var content = (await LoadAsync(db, zone.Id, snapshot.Id)).AssertOk();
 
+		Assert.Equal(snapshot, content.Snapshot);
 		Assert.Equal("$ORIGIN example.com.\n", content.ZoneText);
 		Assert.Equal([-1, -2, -3], content.Records.Select(x => x.Id));
 		Assert.Equal(zone.Records, content.Records.Select((x, i) => x with { Id = zone.Records[i].Id }));

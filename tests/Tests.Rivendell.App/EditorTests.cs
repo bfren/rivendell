@@ -2,6 +2,7 @@
 // Copyright (c) bfren - licensed under https://mit.bfren.dev/2026
 
 using System.Collections.Immutable;
+using Rivendell.Data;
 using Rivendell.Domain;
 using Wrap.Extensions;
 using static Rivendell.App.Tests.PublishFixture;
@@ -393,6 +394,165 @@ public class EditorTests
 			page.AssertFailure().AssertKind(FailureKind.NotFound);
 			form.AssertFailure().AssertKind(FailureKind.NotFound);
 		}
+	}
+
+	public class History
+	{
+		[Fact]
+		public async Task Every_Version_Is_Listed_Newest_First_And_All_But_The_Current_One_Can_Be_Restored()
+		{
+			// Arrange
+			using var fixture = await PublishFixture.CreateAsync();
+			var zone = await fixture.AddAsync();
+			await fixture.AddAsync("example.org");
+			await AddAsync(fixture, zone, "type=A|name=new|ttl=3600|data=192.0.2.9");
+			var ids = (await fixture.HistoryAsync(zone.Id)).Select(x => x.Id).ToList();
+
+			// Act
+			var page = (await HistoryPages.ViewAsync(zone.Id, fixture.Editor, Ct)).AssertOk();
+
+			// Assert
+			const string Time = "2026-12-19 12:00:00Z";
+			Assert.Equal("example.com", page.Name);
+			Assert.Equal(
+				[
+					new("2026121901", Time, "edit", $"/zones/{zone.Id}/history/{ids[0]}", M.None),
+					new(
+						"2026121900",
+						Time,
+						"import",
+						$"/zones/{zone.Id}/history/{ids[1]}",
+						$"/zones/{zone.Id}/history/{ids[1]}/restore"),
+				],
+				page.Versions);
+		}
+
+		[Fact]
+		public async Task The_File_Is_What_Was_Published_Then()
+		{
+			// Arrange
+			using var fixture = await PublishFixture.CreateAsync();
+			var zone = await fixture.AddAsync();
+			var published = fixture.ZoneText();
+			await AddAsync(fixture, zone, "type=A|name=new|ttl=3600|data=192.0.2.9");
+
+			// Act
+			var file = (await HistoryPages.FileAsync(
+				zone.Id, await FirstAsync(fixture, zone), fixture.Editor, Ct)).AssertOk();
+
+			// Assert
+			Assert.Equal(published, file.Text);
+			Assert.NotEqual(fixture.ZoneText(), file.Text);
+			Assert.Equal($"/zones/{zone.Id}/history", file.BackUrl);
+		}
+
+		[Fact]
+		public async Task Restoring_Brings_Back_Only_The_Records_With_A_Higher_Serial()
+		{
+			// Arrange
+			using var fixture = await PublishFixture.CreateAsync();
+			var zone = await fixture.AddAsync();
+			await RecordForm.DeleteAsync(zone.Id, zone.Records[0].Id, fixture.Editor);
+			await AddAsync(fixture, zone, "type=A|name=new|ttl=3600|data=192.0.2.9");
+			var settings = (await ZoneForms.SettingsAsync(zone.Id, fixture.Editor, Ct)).AssertOk();
+			Url(await ZoneForms.SaveSettingsAsync(
+				zone.Id, Filled(settings, "default-ttl=300|refresh=7200"), fixture.Editor, Ct));
+			var before = await fixture.LoadAsync(zone.Id);
+			var first = await FirstAsync(fixture, zone);
+
+			// Act
+			var form = (await HistoryPages.RestorationAsync(zone.Id, first, fixture.Editor, Ct)).AssertOk();
+			var unchanged = await fixture.LoadAsync(zone.Id);
+			var result = await HistoryPages.RestoreAsync(zone.Id, first, fixture.Editor, Ct);
+
+			// Assert
+			Assert.Contains("Only the records come back", form.Warning);
+			Assert.Equal($"/zones/{zone.Id}/history/{first}/restore", form.Url);
+			Assert.Equal(before.Serial, unchanged.Serial); // asking changes nothing
+			Assert.Equal($"/zones/{zone.Id}", Url(result));
+			var after = await fixture.LoadAsync(zone.Id);
+			Assert.Equal(zone.Records[0] with { Id = after.Records[0].Id }, Assert.Single(after.Records));
+			Assert.Equal(before.Serial + 1, after.Serial);
+			Assert.Equal((300u, 7200u), (after.DefaultTtl, after.Soa.Refresh));
+			Assert.Contains("www 3600 IN A 192.0.2.1\n", fixture.ZoneText());
+			Assert.Equal((after.Serial, "restore"), (await fixture.HistoryAsync(zone.Id))
+				.Select(x => (x.Serial, x.Reason)).First());
+		}
+
+		// the rules may have changed since it was published, so the records are put straight into the database
+		[Fact]
+		public async Task A_Version_That_Breaks_Todays_Rules_Is_Refused_And_Says_Which_Record_Is_Wrong()
+		{
+			// Arrange
+			using var fixture = await PublishFixture.CreateAsync();
+			var zone = await fixture.AddAsync();
+			var old = (await fixture.WriteAsync(tx => SnapshotStore.AddAsync(
+				tx,
+				zone with
+				{
+					Serial = 1,
+					Records =
+					[
+						Rec(-1, "ok", "A", "192.0.2.1"),
+						Rec(-2, "www", "A", "192.0.2.2") with { Ttl = 7 },
+					],
+				},
+				"text",
+				PublishReason.Edit,
+				Now,
+				Ct))).AssertOk();
+			var before = await fixture.StateAsync();
+
+			// Act
+			var result = await HistoryPages.RestoreAsync(zone.Id, old.Id, fixture.Editor, Ct);
+
+			// Assert
+			Assert.Equal("www A 192.0.2.2: Choose one of the listed TTLs", Assert.Single(Refused(result).Problems));
+			Assert.Equal(before, await fixture.StateAsync());
+		}
+
+		[Fact]
+		public async Task What_The_Checker_Said_Is_Shown_When_It_Refuses_The_Version()
+		{
+			// Arrange
+			using var fixture = await PublishFixture.CreateAsync();
+			var zone = await fixture.AddAsync();
+			await AddAsync(fixture, zone, "type=A|name=new|ttl=3600|data=192.0.2.9");
+			var before = await fixture.StateAsync();
+			fixture.Broken.Add("named-checkzone");
+
+			// Act
+			var result = await HistoryPages.RestoreAsync(
+				zone.Id, await FirstAsync(fixture, zone), fixture.Editor, Ct);
+
+			// Assert
+			Assert.Contains("it is broken", Assert.Single(Refused(result).Problems));
+			Assert.Equal(before, await fixture.StateAsync());
+		}
+
+		[Fact]
+		public async Task Another_Zones_Version_Is_Not_Found()
+		{
+			// Arrange
+			using var fixture = await PublishFixture.CreateAsync();
+			var zone = await fixture.AddAsync();
+			var other = await fixture.AddAsync("example.org");
+			var id = await FirstAsync(fixture, other);
+
+			// Act
+			var file = await HistoryPages.FileAsync(zone.Id, id, fixture.Editor, Ct);
+			var form = await HistoryPages.RestorationAsync(zone.Id, id, fixture.Editor, Ct);
+			var restored = await HistoryPages.RestoreAsync(zone.Id, id, fixture.Editor, Ct);
+
+			// Assert
+			file.AssertFailure().AssertKind(FailureKind.NotFound);
+			form.AssertFailure().AssertKind(FailureKind.NotFound);
+			restored.AssertFailure().AssertKind(FailureKind.NotFound);
+			Assert.Equal(zone.Serial, (await fixture.LoadAsync(zone.Id)).Serial);
+		}
+
+		private static async Task<long> FirstAsync(PublishFixture fixture, Zone zone) =>
+			(await fixture.HistoryAsync(zone.Id)).Last().Id;
 	}
 
 	public class ProvidersTests
