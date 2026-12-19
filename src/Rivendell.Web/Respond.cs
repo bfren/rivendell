@@ -1,6 +1,8 @@
 // Rivendell: DNS Zone Manager for BIND
 // Copyright (c) bfren - licensed under https://mit.bfren.dev/2026
 
+using RazorSlices;
+using Rivendell.App;
 using Wrap;
 
 namespace Rivendell.Web;
@@ -10,37 +12,58 @@ namespace Rivendell.Web;
 /// </summary>
 internal static class Respond
 {
-	public static IResult Page<T>(Result<T> result, Func<T, IResult> view) =>
+	public static IResult Page<T>(Result<T> result, Func<T, RazorSlice> view) =>
 		result switch
 		{
 			Ok<T>(var value) => view(value),
-			Failure f => Error(StatusCodes.Status400BadRequest, f.ToString()),
+			Failure f => Fail(f),
+		};
+
+	/// <summary>
+	/// Goes to the next page if a form was saved, or shows it again if it was refused. The status is then 422, which
+	/// htmx 4 puts in the page like any other.
+	/// </summary>
+	public static IResult Submitted<T>(Result<Submitted<T>> result, Func<T, RazorSlice> view) =>
+		result switch
+		{
+			Ok<Submitted<T>>(Done<T>(var url)) => Results.Redirect(url),
+			Ok<Submitted<T>>(Again<T>(var page)) =>
+				WithStatus(StatusCodes.Status422UnprocessableEntity, view(page)),
+			Failure f => Fail(f),
 		};
 
 	public static IResult Text<T>(Result<T> result, Func<T, string> text) =>
 		result switch
 		{
 			Ok<T>(var value) => Results.Text(text(value)),
-			Failure f => Results.Text(f.ToString(), statusCode: StatusCodes.Status400BadRequest),
+			Failure f => Results.Text(f.ToString(), statusCode: StatusOf(f)),
 		};
 
-	private static WithStatus Error(int status, string message) =>
-		new WithStatus(status, Slices.Error.Create(new ErrorModel(status, message)));
+	public static IResult Fail(Failure failure) =>
+		WithStatus(StatusOf(failure), Slices.Error.Create(new(StatusOf(failure), failure.ToString())));
+
+	// on the slice, because a slice sets the status of the response to its own
+	private static RazorSlice WithStatus(int status, RazorSlice slice)
+	{
+		slice.StatusCode = status;
+		return slice;
+	}
+
+	private static int StatusOf(Failure failure) =>
+		failure.Kind switch
+		{
+			var x when x == FailureKind.Unauthenticated => StatusCodes.Status401Unauthorized,
+			var x when x == FailureKind.Forbidden => StatusCodes.Status403Forbidden,
+			var x when x == FailureKind.NotFound => StatusCodes.Status404NotFound,
+			var x when x == FailureKind.Conflict => StatusCodes.Status409Conflict,
+			var x when x == FailureKind.Unexpected => StatusCodes.Status500InternalServerError,
+			var x when x == FailureKind.Unavailable || x == FailureKind.Timeout =>
+				StatusCodes.Status503ServiceUnavailable,
+			_ => StatusCodes.Status400BadRequest,
+		};
 }
 
 /// <summary>
 /// View model for the error page.
 /// </summary>
 public sealed record ErrorModel(int Status, string Message);
-
-/// <summary>
-/// Sets the status code, then runs the wrapped result.
-/// </summary>
-internal sealed record WithStatus(int Status, IResult Inner) : IResult
-{
-	public Task ExecuteAsync(HttpContext httpContext)
-	{
-		httpContext.Response.StatusCode = Status;
-		return Inner.ExecuteAsync(httpContext);
-	}
-}

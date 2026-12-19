@@ -153,15 +153,16 @@ public class ZoneRulesTests
 	}
 
 	[Theory]
-	[InlineData(300u, 300u, 60u, true)]
-	[InlineData(3600u, 600u, 86400u, true)]
-	[InlineData(299u, 600u, 300u, false)]
-	[InlineData(0u, 600u, 300u, false)]
-	[InlineData(3600u, 299u, 300u, false)]
-	[InlineData(3600u, 0u, 300u, false)]
-	[InlineData(3600u, 600u, 59u, false)]
-	[InlineData(3600u, 600u, 86401u, false)]
-	public void Soa_Timers_Must_Be_Within_Limits(uint refresh, uint retry, uint minimum, bool valid)
+	[InlineData(300u, 300u, 60u)]
+	[InlineData(3600u, 600u, 86400u)]
+	[InlineData(299u, 600u, 300u, ProblemField.Refresh)]
+	[InlineData(0u, 600u, 300u, ProblemField.Refresh)]
+	[InlineData(3600u, 299u, 300u, ProblemField.Retry)]
+	[InlineData(3600u, 0u, 300u, ProblemField.Retry)]
+	[InlineData(3600u, 600u, 59u, ProblemField.NegativeTtl)]
+	[InlineData(3600u, 600u, 86401u, ProblemField.NegativeTtl)]
+	[InlineData(0u, 0u, 0u, ProblemField.Refresh, ProblemField.Retry, ProblemField.NegativeTtl)]
+	public void Soa_Timers_Must_Be_Within_Limits(uint refresh, uint retry, uint minimum, params string[] wrong)
 	{
 		// Arrange
 		var zone = With();
@@ -169,7 +170,7 @@ public class ZoneRulesTests
 		// Act & Assert
 		AssertErrors(
 			zone with { Soa = zone.Soa with { Refresh = refresh, Retry = retry, Minimum = minimum } },
-			valid ? [] : [(0, ProblemField.Soa)]);
+			[.. wrong.Select(x => (0, x))]);
 	}
 
 	// the first label is the part before the @ of an email address, so it can be anything
@@ -186,7 +187,7 @@ public class ZoneRulesTests
 		// Act & Assert
 		AssertErrors(
 			zone with { Soa = zone.Soa with { Rname = Name(rname) } },
-			valid ? [] : [(0, ProblemField.Soa)]);
+			valid ? [] : [(0, ProblemField.Contact)]);
 	}
 
 	[Theory]
@@ -202,7 +203,22 @@ public class ZoneRulesTests
 		// Act & Assert
 		AssertErrors(
 			zone with { Soa = zone.Soa with { Expire = expire } },
-			valid ? [] : [(0, ProblemField.Soa)]);
+			valid ? [] : [(0, ProblemField.Expire)]);
+	}
+
+	[Fact]
+	public void A_Provider_Can_Be_Checked_Before_Any_Zone_Uses_It()
+	{
+		// Arrange
+		var provider = Hetzner with { NsNames = [Name("my_host.example.net")], TsigKey = "a\"b" };
+
+		// Act
+		var valid = ZoneRules.ValidateProvider(Hetzner);
+		var wrong = ZoneRules.ValidateProvider(provider);
+
+		// Assert
+		Assert.Empty(valid);
+		Assert.Equal([ProblemField.Nameservers, ProblemField.TsigKey], wrong.Select(x => x.Field));
 	}
 
 	[Fact]

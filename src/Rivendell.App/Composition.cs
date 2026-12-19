@@ -20,5 +20,8 @@ public partial class Composition
 			.Root<StatusDeps>("StatusDeps")
 			.Bind<PublishDeps>().As(Singleton).To((Settings settings) => Deps.ForPublish(settings))
 			.Bind<Publisher>().As(Singleton).To<Publisher>()
-			.Root<Publisher>("Publisher");
+			.Root<Publisher>("Publisher")
+			.Bind<EditorDeps>().As(Singleton)
+				.To((Settings settings, Publisher publisher) => Deps.ForEditor(settings, publisher))
+			.Root<EditorDeps>("EditorDeps");
 }

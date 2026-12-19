@@ -327,7 +327,7 @@ Notes:
 | Storage | SQLite (WAL) via **Microsoft.Data.Sqlite with hand-written mapping functions** (no Dapper: its AOT generator's status on current .NET is unclear, and six tables don't need it) |
 | DI | Pure.DI (compile-time) |
 | DNS status checks | `dig` as a process (alongside `named-checkzone`, `named-compilezone` and `rndc`) |
-| Auth | Caddy forward-auth to Authentik; app trusts identity headers only from the proxy |
+| Auth | Caddy forward-auth to Authentik; app trusts identity headers only from the proxy. Antiforgery tokens from ASP.NET Core, which work under Native AOT |
 | Container | Alpine; multi-stage build that compiles the AOT binary **on Alpine** (linux-musl-x64 / linux-musl-arm64) |
 | Tests | xUnit v3 on Microsoft.Testing.Platform (opted into in `global.json`; the .NET 11 SDK no longer runs these tests through VSTest) + NSubstitute + the Wrap test-support package; the domain layer needs no mocks |
 | Front-end build | None beyond vendored files (dart-sass arrives with Sassy in v2) |
@@ -473,6 +473,7 @@ public sealed record Problem(Maybe<long> RecordId, string Field, string Message)
 Result<RData>  RDataText.Parse(string type, string text);
 string         RDataText.Render(RData data);                // Parse ∘ Render = id (tested)
 Validation     ZoneRules.Validate(Zone zone);               // rules in §4.6, every problem collected
+ImmutableArray<Problem> ZoneRules.ValidateProvider(Provider provider); // the same rules, before a zone uses it
 uint           Serial.Next(uint current, DateOnly today);
 string         ZoneFile.Render(Zone zone);                  // §4.7
 string         ZonesConf.Render(IEnumerable<Zone> zones, BindPaths paths);
@@ -512,19 +513,23 @@ Using Wrap, steps 2–9 form one railway: each step returns a `Result`, and the 
 
 **Zone-level changes** (add or remove a zone, change which providers serve it, toggle DNSSEC policy) go through the same steps, and change `zones.conf`. A removed zone's files are deleted once BIND has dropped it. Removing a zone is only allowed after the delegation has been removed at the registrar (the UI warns and checks).
 
+**The editor shows each problem beside its field.** The single `Failure` from step 3 holds the list of problems in its arguments, so it still says which record and field each one is about ([#16](https://github.com/bfren/rivendell/issues/16)).
+
+**Adding a provider** also goes through the publisher, but publishes nothing, because no zone uses it yet. A zone's providers are read again when its change is made, so an old copy is never published.
+
 **Changing a provider's own details** (its nameservers, addresses or TSIG key) publishes every zone that uses it, because those details are in the zone files and `zones.conf`. It is one change: one transaction saves the provider and takes every zone through steps 3–7, saving them all before the first file is touched, and `zones.conf` is written once. If any zone fails, nothing is saved and every file is put back. In step 9, a zone that can't be reloaded stays pending and the others are still reloaded ([#13](https://github.com/bfren/rivendell/issues/13)).
 
 ### 4.6 Validation rules
 
 Errors block publishing. Warnings are shown but allowed. `Validate` returns both lists, each problem naming its record and field (§4.4), and the publish pipeline turns any errors into a single `Failure` ([#5](https://github.com/bfren/rivendell/issues/5)).
 
-- **Owner names:** labels of 1–63 octets; the whole name at most 253; letters, digits and hyphen, plus `_` for service labels; `*` only as the whole leftmost label.
+- **Owner names:** the UI accepts `www`, `www.example.com` or `www.example.com.`, and an empty name for the zone itself. Labels of 1–63 octets; the whole name at most 253; letters, digits and hyphen, plus `_` for service labels; `*` only as the whole leftmost label.
 - **Host names:** the owners of A, AAAA and MX records, the targets of MX, SRV and NS, the providers' nameservers and the domain of the SOA contact can't have underscores, or a hyphen at either end of a label. BIND refuses to load the whole zone otherwise.
 - **Targets:** stored absolute. The UI accepts `host`, `host.example.com` or `host.example.com.` and normalises, which prevents the classic missing-dot bug. A name with no dot is relative to the zone; a name with a dot is already complete, so `a.b` in `example.com` is `a.b.`, not `a.b.example.com.`.
 - **CNAME:** not at the apex; nothing else may exist at the same name; at most one CNAME per name.
 - **Apex NS:** generated from providers and never user-editable. User NS records are allowed only *below* the apex (delegations). Warn when a delegation needs glue and has none.
 - **MX/SRV/NS targets:** must be names, not IP literals. Warn if the target is a CNAME inside this zone (RFC 2181 §10.3). Null MX `0 .` is allowed (RFC 7505).
-- **RRset TTL consistency:** every record in an RRset (same name and type) shares one TTL (RFC 2181 §5.2). Editing one record's TTL updates the whole set, with a prompt.
+- **RRset TTL consistency:** every record in an RRset (same name and type) shares one TTL (RFC 2181 §5.2). A record whose TTL differs is refused, and the form then offers to change the whole set.
 - **Duplicates:** an identical name/type/rdata is rejected.
 - **TXT:** any length. It is split into ≤255-octet strings on render, with `"` and `\` escaped. Several strings are joined into one when parsed, as SPF and DKIM need. That changes a record that uses them as separate values, such as DNS-SD's `"a=1" "b=2"`, so the import preview warns about any record with several strings that total 255 octets or less ([#7](https://github.com/bfren/rivendell/pull/7)).
 - **CAA:** flags 0 or 128; tags `issue`, `issuewild` and `iodef` get guided fields; others go through `Raw`.
@@ -584,12 +589,22 @@ The UI shows per-zone pills: `Home ✓ · Hetzner 3/3 · 1984 5/5 · DNSSEC ✓`
 - **Import:** paste a zone file or AXFR output (e.g. copied from FreeDNS's *axfr* view). It is canonicalised with `named-compilezone`, parsed, previewed and saved.
 - **Activity:** publishes, DDNS changes, status transitions.
 
+How the pages work ([#16](https://github.com/bfren/rivendell/issues/16)):
+
+- **Every response is a whole page.** Links and forms are plain HTML, and the layout tells htmx to fetch them and swap in only the `#main` element. So there are no fragments to keep in step with the pages.
+- **A form is sent to the address that shows it.** If it is saved, the answer is a redirect to the next page. If it is refused, the answer is the same page with status 422, what was typed and what is wrong with it. Reloading then shows the form again.
+- **One view renders every form**, from a list of fields that the handler builds.
+- **The providers page** lists, adds and edits providers. It can't delete them yet, and the config snippets come in v1.2.
+- **Removing a zone** asks for a tick to say that the delegation has gone. Nothing checks the registrar until the status checks are built (§4.8).
+
 ### 4.10 Auth and request safety
 
 - Caddy (LAN-only hostname, e.g. `rivendell.bfn.sh`) uses forward-auth to Authentik. The app listens only on loopback or a private Docker network, so the identity headers can't be forged from elsewhere.
 - The app serves HTTP only, because Caddy handles HTTPS. `CreateSlimBuilder` leaves Kestrel's HTTPS support out, and adding it with `UseKestrelHttpsConfiguration()` makes the binary about a third bigger (10.8 MB to 14.6 MB). So a local `launchSettings.json`, which git ignores, must have only an `http://` address, or the app won't start ([#12](https://github.com/bfren/rivendell/pull/12)).
-- Every state-changing request needs an antiforgery token (htmx sends it as a header).
-- Single user means no roles. The app simply refuses requests without the proxy identity header.
+- Every state-changing request needs an antiforgery token (htmx sends it as a header). The keys that protect the tokens are kept in `keys`, beside the database, so a restart doesn't make open pages out of date. They are not encrypted, and ASP.NET logs a warning about that when it makes one: anyone who can read them can read the database too.
+- Single user means no roles. The app simply refuses requests without the proxy identity header, `X-authentik-username` unless `Rivendell__UserHeader` names another. Caddy must remove that header from what browsers send. Only `/healthz` answers without it.
+- Both checks run before routing to any page (`Guard`), so a new route can't be left out.
+- In the Development environment only, `Rivendell__DevUser` stands in for the header, to run the app without the proxy.
 
 ### 4.11 Keeping the Merlin move cheap (v2)
 
@@ -597,7 +612,7 @@ v1 runs on ASP.NET, but these rules hold from the first commit:
 
 1. **Handlers are plain functions** in `Rivendell.App`. They take a typed request and their dependencies and return `Task<Result<TViewModel>>` (or `Result<Redirect>`). No `HttpContext`, `IResult` or ASP.NET attributes appear outside `Rivendell.Web`.
 2. **One route table as data:** method, template, name and handler, declared in one place. This mirrors Merlin's `Map(template, name?).Get/.Post` shape, so the v2 port is mechanical. Each entry's handler is a plain `RequestDelegate`, so ASP.NET's parameter binding (and its Request Delegate Generator) is never involved, which is AOT-safe by construction.
-3. **No model binding.** The adapter parses form and route values explicitly into typed requests via `IParsable<T>` and small parse functions returning `Result`. This matches Merlin's strongly typed route parameters, and it's AOT-safe anyway.
+3. **No model binding.** The adapter parses form and route values explicitly into typed requests via `IParsable<T>` and small parse functions returning `Result`. This matches Merlin's strongly typed route parameters, and it's AOT-safe anyway. The fields of an editor form are the exception: the adapter passes their text on, and the handler in `Rivendell.App` parses it, because each problem has to go back beside its field with what was typed.
 4. **Logic-free templates.** Views receive fully prepared view models (labels, CSS state, URLs already computed). Porting a view to Merlin's templating means rewriting markup, never logic.
 5. **One error-mapping function** turns domain errors into HTTP responses (status + view). Merlin gets its own version of this one function.
 6. **Background work** (publisher, status checks, DDNS) is plain `async` loops taking a `CancellationToken`, wrapped by a thin `IHostedService` in the adapter.
@@ -778,7 +793,7 @@ Phase 0 must confirm each of these.
 - [ ] Relay container: provider source IPs survive Docker's port publishing (iptables DNAT, not the userland proxy), so the `@secondaries` filter works inside the container.
 - [x] AOT spike, linux-musl-x64: a `CreateSlimBuilder` app with one RazorSlice, Microsoft.Data.Sqlite and Pure.DI publishes with zero AOT warnings, and the SQLite native library loads on Alpine. *Confirmed 19 December 2026 with `scripts/aot-check.ps1` (.NET 11.0.1, SQLite 3.53.4, dig 9.20.30). Needed Wrap 3.0 (§4.1).*
 - [ ] AOT spike, linux-musl-arm64: the same check, run on an arm64 machine.
-- [ ] htmx 4: how it sends the antiforgery token header and handles non-2xx responses (validation errors rendered into the form).
+- [x] htmx 4: how it sends the antiforgery token header and handles non-2xx responses (validation errors rendered into the form). *`hx-headers:inherited` on the body adds it to every request: without `:inherited`, htmx 4 doesn't pass attributes down. It swaps in every response except 204 and 304, whatever the status, so a 422 needs no setting. Confirmed 19 December 2026 with htmx 4.0.2 in Edge, against the AOT build.*
 - [ ] 1984 serves a 60 s TTL unchanged on a slave zone (its own editor's lowest choice is 120).
 - [ ] Namecheap: DNSSEC available for each TLD in use.
 - [ ] ISC container image name and tags, including arm64.

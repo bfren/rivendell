@@ -42,9 +42,27 @@ public static class ProblemField
 	/// <summary>The zone's default TTL.</summary>
 	public const string DefaultTtl = "default-ttl";
 
-	/// <summary>The zone's SOA timers and contact.</summary>
-	public const string Soa = "soa";
+	/// <summary>The contact in the zone's SOA.</summary>
+	public const string Contact = "contact";
+
+	/// <summary>How often the secondaries check for changes.</summary>
+	public const string Refresh = "refresh";
+
+	/// <summary>How long the secondaries wait after a check that failed.</summary>
+	public const string Retry = "retry";
+
+	/// <summary>How long the secondaries serve the zone without a successful check.</summary>
+	public const string Expire = "expire";
+
+	/// <summary>The zone's negative-cache TTL.</summary>
+	public const string NegativeTtl = "negative-ttl";
 
 	/// <summary>The zone's providers.</summary>
 	public const string Providers = "providers";
+
+	/// <summary>The names of a provider's nameservers.</summary>
+	public const string Nameservers = "nameservers";
+
+	/// <summary>The name of a provider's TSIG key.</summary>
+	public const string TsigKey = "tsig-key";
 }

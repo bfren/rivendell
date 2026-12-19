@@ -1,0 +1,518 @@
+// Rivendell: Unit Tests
+// Copyright (c) bfren - licensed under https://mit.bfren.dev/2026
+
+using System.Collections.Immutable;
+using Rivendell.Domain;
+using Wrap.Extensions;
+using static Rivendell.App.Tests.PublishFixture;
+using static Rivendell.Domain.Tests.Zones;
+
+namespace Rivendell.App.Tests;
+
+/// <summary>
+/// The zone, record and provider pages, down to the database and the files.
+/// </summary>
+public class EditorTests
+{
+	public class Records
+	{
+		[Theory]
+		[InlineData("A", "data=192.0.2.9", "new 3600 IN A 192.0.2.9")]
+		[InlineData("AAAA", "data=2001:db8::1", "new 3600 IN AAAA 2001:db8::1")]
+		[InlineData("CNAME", "data=www", "new 3600 IN CNAME www.example.com.")]
+		[InlineData("MX", "data=mail.example.net|priority=5", "new 3600 IN MX 5 mail.example.net.")]
+		[InlineData("TXT", "data= v=spf1 \"-all\" ", "new 3600 IN TXT \" v=spf1 \\\"-all\\\" \"")]
+		[InlineData("SRV", "data=sip|priority=1|weight=2|port=5060", "new 3600 IN SRV 1 2 5060 sip.example.com.")]
+		[InlineData("CAA", "data=ca.example|flags=128|tag=issue", "new 3600 IN CAA 128 issue \"ca.example\"")]
+		public async Task Each_Type_Can_Be_Added_Then_Edited_Unchanged(string type, string fields, string line)
+		{
+			// Arrange
+			using var fixture = await PublishFixture.CreateAsync();
+			var zone = await fixture.AddAsync();
+			var values = Values($"type={type}|name=new|ttl=3600|{fields}");
+
+			// Act
+			var added = await RecordForm.SaveAsync(zone.Id, RecordForm.NewId, values, fixture.Editor, Ct);
+			var text = fixture.ZoneText();
+			var record = (await fixture.LoadAsync(zone.Id)).Records[^1];
+			var form = Open(await RecordForm.ViewAsync(zone.Id, record.Id, FormValues.Empty, fixture.Editor, Ct));
+			var edited = await RecordForm.SaveAsync(zone.Id, record.Id, Filled(form), fixture.Editor, Ct);
+
+			// Assert
+			Assert.Equal($"/zones/{zone.Id}", Url(added));
+			Assert.Contains(line + "\n", text);
+			Assert.Equal($"/zones/{zone.Id}", Url(edited));
+			Assert.Equal(record, (await fixture.LoadAsync(zone.Id)).Records[^1]);
+		}
+
+		[Fact]
+		public async Task An_Edit_Keeps_What_Others_Have_Changed_Since_The_Form_Was_Opened()
+		{
+			// Arrange
+			using var fixture = await PublishFixture.CreateAsync();
+			var zone = await fixture.AddAsync();
+			var form = Open(await RecordForm.ViewAsync(
+				zone.Id, zone.Records[0].Id, FormValues.Empty, fixture.Editor, Ct));
+			(await AddAsync(fixture, zone, "type=A|name=other|ttl=300|data=192.0.2.2")).AssertOk();
+
+			// Act
+			var result = await RecordForm.SaveAsync(
+				zone.Id,
+				zone.Records[0].Id,
+				Filled(form, "data=192.0.2.3|ddns=yes|comment= the web server "),
+				fixture.Editor,
+				Ct);
+
+			// Assert
+			Url(result);
+			var saved = await fixture.LoadAsync(zone.Id);
+			Assert.Equal(["192.0.2.3", "192.0.2.2"], saved.Records.Select(x => RDataText.Render(x.Data)));
+			Assert.Equal("home", saved.Records[0].Ddns.AssertSome());
+			Assert.Equal("the web server", saved.Records[0].Comment.AssertSome());
+		}
+
+		[Fact]
+		public async Task Every_Field_That_Can_Not_Be_Read_Is_Reported_At_Once_With_What_Was_Typed()
+		{
+			// Arrange
+			using var fixture = await PublishFixture.CreateAsync();
+			var zone = await fixture.AddAsync();
+
+			// Act
+			var result = await AddAsync(
+				fixture, zone, "type=SRV|name=a b|ttl=x|priority=-1|weight=1|port=70000|data= ");
+
+			// Assert
+			var form = Refused(result);
+			Assert.Equal(
+				["name", "priority", "port", "data", "ttl"],
+				form.Fields.Where(x => !x.Problems.IsEmpty).Select(x => x.Key));
+			Assert.Empty(form.Problems);
+			Assert.Equal("70000", form.Fields.Single(x => x.Key == "port").Value);
+			Assert.Empty(fixture.Calls);
+		}
+
+		[Theory]
+		[InlineData("0", "contactemail")]
+		[InlineData("0", "issue 0 x\nevil 300 IN A 192.0.2.66 ;")] // would add a record: the tag isn't quoted
+		[InlineData("7", "issue")]
+		public async Task A_Choice_That_The_Form_Does_Not_Offer_Is_Refused(string flags, string tag)
+		{
+			// Arrange
+			using var fixture = await PublishFixture.CreateAsync();
+			var zone = await fixture.AddAsync();
+
+			// Act
+			var result = await AddAsync(
+				fixture, zone, $"type=CAA|name=|ttl=3600|flags={flags}|tag={tag}|data=ca.example");
+
+			// Assert
+			Assert.Equal(["data"], Refused(result).Fields.Where(x => !x.Problems.IsEmpty).Select(x => x.Key));
+			Assert.Single((await fixture.LoadAsync(zone.Id)).Records);
+		}
+
+		[Fact]
+		public async Task A_Clash_Is_Shown_On_The_Form_And_Beside_The_Other_Record()
+		{
+			// Arrange
+			using var fixture = await PublishFixture.CreateAsync();
+			var zone = await fixture.AddAsync();
+
+			// Act
+			var result = await AddAsync(fixture, zone, "type=CNAME|name=www|ttl=3600|data=other");
+
+			// Assert
+			var page = Assert.IsType<Again<ZonePage>>(result.AssertOk()).Page;
+			var message = Assert.Single(page.Add.AssertSome().Fields.Single(x => x.Key == "name").Problems);
+			Assert.Contains("only record at its name", message);
+			Assert.Equal([message], Row(page, "A").Errors);
+			Assert.Single((await fixture.LoadAsync(zone.Id)).Records);
+		}
+
+		[Fact]
+		public async Task A_Ttl_That_Differs_From_The_Rest_Of_The_Set_Changes_Them_Only_When_Asked_To()
+		{
+			// Arrange
+			using var fixture = await PublishFixture.CreateAsync();
+			var zone = await fixture.AddAsync();
+			const string Fields = "type=A|name=www|ttl=300|data=192.0.2.2";
+
+			// Act
+			var first = Refused(await AddAsync(fixture, zone, Fields));
+			var second = await AddAsync(fixture, zone, Fields + "|whole-set=yes");
+
+			// Assert
+			Assert.NotEmpty(first.Fields.Single(x => x.Key == "ttl").Problems);
+			Assert.Contains("(1)", first.Fields.Single(x => x.Key == "whole-set").Choices[0].Label);
+			Url(second);
+			Assert.Equal([300u, 300u], (await fixture.LoadAsync(zone.Id)).Records.Select(x => x.Ttl));
+		}
+
+		[Fact]
+		public async Task Changing_The_Type_Keeps_What_Both_Types_Have()
+		{
+			// Arrange
+			using var fixture = await PublishFixture.CreateAsync();
+			var zone = await fixture.AddAsync();
+
+			// Act
+			var result = await RecordForm.ViewAsync(
+				zone.Id, RecordForm.NewId, Values("type=MX|name=sub|ttl=60"), fixture.Editor, Ct);
+
+			// Assert
+			var form = Open(result);
+			Assert.Equal(["type", "name", "priority", "data", "ttl", "comment"], form.Fields.Select(x => x.Key));
+			Assert.Equal("sub", form.Fields[1].Value);
+			Assert.Equal("1 minute", form.Fields[4].Choices.Single(x => x.Selected).Label);
+			Assert.Equal($"/zones/{zone.Id}/records/new", form.Fields[0].ReloadUrl.AssertSome());
+		}
+
+		[Fact]
+		public async Task Delegations_And_Other_Types_Are_Shown_But_Can_Not_Be_Changed()
+		{
+			// Arrange
+			using var fixture = await PublishFixture.CreateAsync();
+			var zone = await fixture.AddAsync();
+			(await fixture.PublishAsync(new EditZone(
+				zone.Id,
+				x => x with
+				{
+					Records =
+					[
+						Rec(-1, "sub", "NS", "ns.example.net."),
+						Rec(-2, "@", "CAA", "0 contactemail \"a@b.c\""),
+					],
+				},
+				PublishReason.Import))).AssertOk();
+			var saved = await fixture.LoadAsync(zone.Id);
+
+			// Act
+			var page = (await ZonePages.ViewAsync(zone.Id, fixture.Editor, Ct)).AssertOk();
+			Result<Submitted<ZonePage>>[] changes =
+			[
+				await RecordForm.DeleteAsync(zone.Id, saved.Records[0].Id, fixture.Editor),
+				await RecordForm.SaveAsync(
+					zone.Id, saved.Records[1].Id, Values("name=@|ttl=3600|data=x"), fixture.Editor, Ct),
+				await AddAsync(fixture, zone, "type=NS|name=sub2|ttl=3600|data=ns.example.net"),
+			];
+
+			// Assert
+			Assert.Equal(["NS", "CAA"], page.Groups.Select(x => x.Type));
+			Assert.Equal(["@", "@", "sub"], page.Groups[0].Rows.Select(x => x.Name)); // the first two are generated
+			Assert.All(page.Groups.SelectMany(x => x.Rows), x => x.Actions.AssertNone());
+			Assert.All(changes, x => x.AssertFailure().AssertKind(FailureKind.Invalid));
+			Assert.Equal(saved.Serial, (await fixture.LoadAsync(zone.Id)).Serial);
+		}
+
+		[Fact]
+		public async Task A_Record_Can_Be_Deleted_Once()
+		{
+			// Arrange
+			using var fixture = await PublishFixture.CreateAsync();
+			var zone = await fixture.AddAsync();
+			var id = zone.Records[0].Id;
+
+			// Act
+			var first = await RecordForm.DeleteAsync(zone.Id, id, fixture.Editor);
+			var second = await RecordForm.DeleteAsync(zone.Id, id, fixture.Editor);
+			var edited = await RecordForm.SaveAsync(
+				zone.Id, id, Values("name=www|ttl=3600|data=192.0.2.1"), fixture.Editor, Ct);
+
+			// Assert
+			Url(first);
+			second.AssertFailure().AssertKind(FailureKind.NotFound);
+			edited.AssertFailure().AssertKind(FailureKind.NotFound);
+			Assert.Empty((await fixture.LoadAsync(zone.Id)).Records);
+		}
+
+		[Fact]
+		public async Task What_The_Checker_Said_Is_Shown_At_The_Top_Of_The_Form()
+		{
+			// Arrange
+			using var fixture = await PublishFixture.CreateAsync();
+			var zone = await fixture.AddAsync();
+			fixture.Broken.Add("named-checkzone");
+
+			// Act
+			var result = await AddAsync(fixture, zone, "type=A|name=a|ttl=3600|data=192.0.2.2");
+
+			// Assert
+			Assert.Contains("it is broken", Assert.Single(Refused(result).Problems));
+		}
+	}
+
+	public class ZonesTests
+	{
+		[Fact]
+		public async Task A_Zone_Can_Be_Added_Changed_And_Removed()
+		{
+			// Arrange
+			using var fixture = await PublishFixture.CreateAsync();
+			await ProviderPages.AddAsync(ProviderValues("Hetzner", "ns1.first-ns.de"), fixture.Editor);
+			await ProviderPages.AddAsync(ProviderValues("1984", "ns0.1984.is"), fixture.Editor);
+			var providers = (await fixture.Editor.Providers(Ct)).AssertOk().ToDictionary(x => x.Name, x => x.Id);
+
+			// Act: 1984 comes first in the list, but is added last, so Hetzner stays the MNAME
+			var added = await ZoneForms.AddAsync(
+				Values($"name=Example.com|providers={providers["Hetzner"]}"), fixture.Editor, Ct);
+			var id = (await fixture.Editor.Zones(Ct)).AssertOk().Single().Id;
+			var form = (await ZoneForms.SettingsAsync(id, fixture.Editor, Ct)).AssertOk();
+			var changed = await ZoneForms.SaveSettingsAsync(
+				id,
+				Filled(
+					form,
+					$"providers={providers["1984"]},{providers["Hetzner"]}|contact=dns@example.net|default-ttl=300"),
+				fixture.Editor,
+				Ct);
+			var zone = await fixture.LoadAsync(id);
+			var unticked = await ZoneForms.RemoveAsync(id, FormValues.Empty, fixture.Editor, Ct);
+			var removed = await ZoneForms.RemoveAsync(id, Values("gone=yes"), fixture.Editor, Ct);
+
+			// Assert
+			Assert.Equal($"/zones/{id}", Url(added));
+			Assert.Equal("hostmaster@example.com", form.Fields.Single(x => x.Key == "contact").Value);
+			Assert.Equal($"/zones/{id}", Url(changed));
+			Assert.Equal(["Hetzner", "1984"], zone.Providers.Select(x => x.Name));
+			Assert.Equal(("dns.example.net.", 300u, 3600u), (zone.Soa.Rname.Value, zone.DefaultTtl, zone.Soa.Refresh));
+			Assert.NotEmpty(Refused(unticked).Fields[0].Problems);
+			Assert.Equal("/", Url(removed));
+			Assert.Empty((await fixture.Editor.Zones(Ct)).AssertOk());
+		}
+
+		[Fact]
+		public async Task Settings_That_Are_Refused_Are_Reported_Beside_Their_Fields()
+		{
+			// Arrange
+			using var fixture = await PublishFixture.CreateAsync();
+			var zone = await fixture.AddAsync();
+			var form = (await ZoneForms.SettingsAsync(zone.Id, fixture.Editor, Ct)).AssertOk();
+
+			// Act
+			var unreadable = await ZoneForms.SaveSettingsAsync(
+				zone.Id, Filled(form, "contact=a.b@example.com|retry=soon"), fixture.Editor, Ct);
+			var invalid = await ZoneForms.SaveSettingsAsync(
+				zone.Id, Filled(form, "providers=|refresh=1|expire=1"), fixture.Editor, Ct);
+
+			// Assert
+			Assert.Equal(["contact", "retry"], Wrong(unreadable));
+			Assert.Equal(["providers", "refresh", "expire"], Wrong(invalid));
+			Assert.Equal(zone.Serial, (await fixture.LoadAsync(zone.Id)).Serial);
+		}
+
+		[Theory]
+		[InlineData("")]
+		[InlineData("a b")]
+		[InlineData("example.com")] // in use
+		public async Task A_Name_That_Can_Not_Be_Added_Is_Reported_Beside_Its_Field(string name)
+		{
+			// Arrange
+			using var fixture = await PublishFixture.CreateAsync();
+			var zone = await fixture.AddAsync();
+
+			// Act
+			var result = await ZoneForms.AddAsync(
+				Values($"name={name}|providers={zone.Providers[0].Id}"), fixture.Editor, Ct);
+
+			// Assert
+			Assert.Equal(["name"], Wrong(result));
+			Assert.DoesNotContain("SQLite", Refused(result).Fields[0].Problems[0]);
+		}
+
+		[Fact]
+		public async Task A_Change_That_Bind_Has_Not_Been_Told_About_Is_Shown_As_Pending()
+		{
+			// Arrange
+			using var fixture = await PublishFixture.CreateAsync();
+			var kept = await fixture.AddAsync("example.com");
+			var gone = await fixture.AddAsync("example.org");
+			var before = (await ZonePages.ViewAsync(kept.Id, fixture.Editor, Ct)).AssertOk();
+			fixture.Broken.Add("rndc reload");
+			fixture.Broken.Add("rndc reconfig");
+
+			// Act
+			Url(await AddAsync(fixture, kept, "type=A|name=a|ttl=3600|data=192.0.2.2"));
+			Url(await ZoneForms.RemoveAsync(gone.Id, Values("gone=yes"), fixture.Editor, Ct));
+
+			// Assert
+			Assert.False(before.Pending);
+			Assert.True((await ZonePages.ViewAsync(kept.Id, fixture.Editor, Ct)).AssertOk().Pending);
+			var list = (await ZoneList.ViewAsync(fixture.Editor, Ct)).AssertOk();
+			Assert.True(Assert.Single(list.Zones).Pending);
+			Assert.Equal(["example.org"], list.Removed);
+		}
+
+		[Fact]
+		public async Task The_Page_Shows_Warnings_Beside_Their_Records()
+		{
+			// Arrange
+			using var fixture = await PublishFixture.CreateAsync();
+			var zone = await fixture.AddAsync();
+			await AddAsync(fixture, zone, "type=CNAME|name=mail|ttl=3600|data=www");
+			await AddAsync(fixture, zone, "type=MX|name=|ttl=3600|priority=10|data=mail");
+
+			// Act
+			var page = (await ZonePages.ViewAsync(zone.Id, fixture.Editor, Ct)).AssertOk();
+
+			// Assert
+			Assert.Equal(["NS", "A", "CNAME", "MX"], page.Groups.Select(x => x.Type));
+			Assert.Contains("is a CNAME", Assert.Single(Row(page, "MX").Warnings));
+			Assert.Empty(Row(page, "MX").Errors);
+			Assert.Empty(Row(page, "A").Warnings);
+		}
+
+		[Fact]
+		public async Task The_File_And_The_Check_Are_Of_What_Is_Published()
+		{
+			// Arrange
+			using var fixture = await PublishFixture.CreateAsync();
+			var zone = await fixture.AddAsync();
+			fixture.Broken.Add("named-checkzone");
+
+			// Act
+			var file = (await ZonePages.FileAsync(zone.Id, fixture.Editor, Ct)).AssertOk();
+			var check = (await ZonePages.CheckAsync(zone.Id, fixture.Editor, Ct)).AssertOk();
+
+			// Assert
+			Assert.Equal(fixture.ZoneText(), file.Text);
+			file.Passed.AssertNone();
+			Assert.Equal("it is broken", check.Text);
+			Assert.False(check.Passed.AssertSome());
+		}
+
+		[Fact]
+		public async Task Pages_About_A_Zone_That_Does_Not_Exist_Are_Not_Found()
+		{
+			// Arrange
+			using var fixture = await PublishFixture.CreateAsync();
+
+			// Act
+			var page = await ZonePages.ViewAsync(1, fixture.Editor, Ct);
+			var form = await RecordForm.SaveAsync(1, RecordForm.NewId, FormValues.Empty, fixture.Editor, Ct);
+
+			// Assert
+			page.AssertFailure().AssertKind(FailureKind.NotFound);
+			form.AssertFailure().AssertKind(FailureKind.NotFound);
+		}
+	}
+
+	public class ProvidersTests
+	{
+		[Fact]
+		public async Task Editing_A_Provider_Publishes_Its_Zones()
+		{
+			// Arrange
+			using var fixture = await PublishFixture.CreateAsync();
+			var zone = await fixture.AddAsync();
+			var id = zone.Providers[0].Id;
+			var form = (await ProviderPages.EditAsync(id, fixture.Editor, Ct)).AssertOk();
+
+			// Act
+			var same = await ProviderPages.SaveAsync(id, Filled(form), fixture.Editor, Ct);
+			var after = await fixture.LoadAsync(zone.Id);
+			var changed = await ProviderPages.SaveAsync(
+				id,
+				Filled(form, "nameservers=ns9.example.net|notify-ips=192.0.2.1, 2001:db8::1|tsig-key="),
+				fixture.Editor,
+				Ct);
+
+			// Assert
+			Assert.Equal("/providers", Url(same));
+			Assert.Equal(zone.Providers[0], after.Providers[0], SameDetails);
+			Assert.Equal("/providers", Url(changed));
+			Assert.Contains("IN NS ns9.example.net.\n", fixture.ZoneText());
+			Assert.Contains("also-notify { 192.0.2.1; 2001:db8::1; };", fixture.ConfText());
+			var row = Assert.Single((await ProviderPages.ViewAsync(fixture.Editor, Ct)).AssertOk().Providers);
+			Assert.Equal(("Hetzner", "ns9.example.net", "", "example.com"),
+				(row.Name, row.Nameservers, row.TsigKey, row.Zones));
+		}
+
+		[Fact]
+		public async Task A_Provider_That_Is_Refused_Is_Reported_Beside_Its_Fields()
+		{
+			// Arrange
+			using var fixture = await PublishFixture.CreateAsync();
+			await fixture.AddAsync();
+
+			// Act
+			var unreadable = await ProviderPages.AddAsync(
+				Values("name=|nameservers=a!|transfer-ips=1|notify-ips=fe80::1%eth0"), fixture.Editor);
+			var invalid = await ProviderPages.AddAsync(
+				Values("name=x|nameservers=my_host.example.net|tsig-key=a\"b"), fixture.Editor);
+			var inUse = await ProviderPages.AddAsync(ProviderValues("Hetzner", "ns.example.net"), fixture.Editor);
+
+			// Assert
+			Assert.Equal(["name", "nameservers", "transfer-ips", "notify-ips"], Wrong(unreadable));
+			Assert.Equal(["nameservers", "tsig-key"], Wrong(invalid));
+			Assert.Equal(["name"], Wrong(inUse));
+			Assert.Single((await fixture.Editor.Providers(Ct)).AssertOk());
+		}
+
+		[Fact]
+		public async Task A_Zone_That_Stops_A_Provider_From_Being_Saved_Is_Named()
+		{
+			// Arrange
+			using var fixture = await PublishFixture.CreateAsync();
+			var zone = await fixture.AddAsync();
+			var id = zone.Providers[0].Id;
+			var form = (await ProviderPages.EditAsync(id, fixture.Editor, Ct)).AssertOk();
+
+			// Act
+			var result = await ProviderPages.SaveAsync(id, Filled(form, "nameservers="), fixture.Editor, Ct);
+
+			// Assert
+			Assert.Contains("example.com.", Assert.Single(Refused(result).Problems));
+		}
+
+		private static bool SameDetails(Provider x, Provider y) =>
+			Text(x) == Text(y);
+
+		private static string Text(Provider x) =>
+			string.Join(
+				' ',
+				[x.Id, x.Name, x.TsigKey, .. x.NsNames, .. x.NsAddresses, .. x.TransferIps, .. x.NotifyIps]);
+	}
+
+	private static Task<Result<Submitted<ZonePage>>> AddAsync(PublishFixture fixture, Zone zone, string fields) =>
+		RecordForm.SaveAsync(zone.Id, RecordForm.NewId, Values(fields), fixture.Editor, Ct);
+
+	// "a=1|b=2"
+	private static FormValues Values(string fields) =>
+		new(fields.Split('|').Select(x => x.Split('=', 2)).ToImmutableDictionary(x => x[0], x => x[1]));
+
+	private static FormValues ProviderValues(string name, string nameserver) =>
+		Values($"name={name}|nameservers={nameserver}|transfer-ips=192.0.2.53");
+
+	// what a browser would send, with some fields changed
+	private static FormValues Filled(FormModel form, string changes = "")
+	{
+		var sent = form.Fields.ToImmutableDictionary(
+			x => x.Key,
+			x => x.Kind == FieldKind.Ticks
+				? string.Join(',', x.Choices.Where(c => c.Selected).Select(c => c.Value))
+				: x.Value);
+		return new(changes.Length == 0 ? sent : sent.SetItems(Values(changes).Values));
+	}
+
+	private static FormModel Open(Result<ZonePage> result)
+	{
+		var page = result.AssertOk();
+		return page.Add is Some<FormModel>(var add)
+			? add
+			: Assert.Single(page.Groups.SelectMany(x => x.Rows).Select(x => x.Form).Values());
+	}
+
+	private static string Url<T>(Result<Submitted<T>> result) =>
+		Assert.IsType<Done<T>>(result.AssertOk()).Url;
+
+	private static FormModel Refused(Result<Submitted<FormModel>> result) =>
+		Assert.IsType<Again<FormModel>>(result.AssertOk()).Page;
+
+	private static FormModel Refused(Result<Submitted<ZonePage>> result) =>
+		Assert.IsType<Again<ZonePage>>(result.AssertOk()).Page.Add.AssertSome();
+
+	private static IEnumerable<string> Wrong(Result<Submitted<FormModel>> result) =>
+		Refused(result).Fields.Where(x => !x.Problems.IsEmpty).Select(x => x.Key);
+
+	private static RecordRow Row(ZonePage page, string type) =>
+		Assert.Single(page.Groups.Single(x => x.Type == type).Rows);
+}

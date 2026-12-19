@@ -1,0 +1,283 @@
+// Rivendell: DNS Zone Manager for BIND
+// Copyright (c) bfren - licensed under https://mit.bfren.dev/2026
+
+using System.Collections.Immutable;
+using Rivendell.Domain;
+using Wrap;
+using Wrap.Extensions;
+using Wrap.Linq;
+
+namespace Rivendell.App;
+
+/// <summary>
+/// The forms that add a zone, change its settings and remove it.
+/// </summary>
+public static class ZoneForms
+{
+	private const uint NewDefaultTtl =
+		3600;
+
+	private const string Gone =
+		"gone";
+
+	/// <summary>
+	/// Return the form that adds a zone.
+	/// </summary>
+	/// <param name="deps">Effects to call.</param>
+	/// <param name="ct">Cancellation token.</param>
+	/// <returns>The form, or a failure if the database can't be read.</returns>
+	public static Task<Result<FormModel>> NewAsync(EditorDeps deps, CancellationToken ct) =>
+		from providers in deps.Providers(ct)
+		select NewForm(providers, FormValues.Empty);
+
+	/// <summary>
+	/// Add a zone, with no records.
+	/// </summary>
+	/// <param name="values">What was typed.</param>
+	/// <param name="deps">Effects to call.</param>
+	/// <param name="ct">Cancellation token.</param>
+	/// <returns>
+	/// The new zone's page to go to, or the form again if it was refused, or a failure if the database can't be read.
+	/// </returns>
+	public static Task<Result<Submitted<FormModel>>> AddAsync(
+		FormValues values,
+		EditorDeps deps,
+		CancellationToken ct) =>
+		from providers in deps.Providers(ct)
+		from submitted in SubmitAsync(
+			from zone in ReadNew(providers, values).AsTask()
+			from added in deps.Publish(new AddZone(zone, PublishReason.Edit))
+				.MapFailureAsync(x => NameInUse(x, "zone"))
+			select Links.Zone(added.Zones[0].Id),
+			NewForm(providers, values))
+		select submitted;
+
+	/// <summary>
+	/// Return the form that changes a zone's SOA, default TTL and providers.
+	/// </summary>
+	/// <param name="zoneId">The zone's ID.</param>
+	/// <param name="deps">Effects to call.</param>
+	/// <param name="ct">Cancellation token.</param>
+	/// <returns>The form, or a failure if there is no such zone or it can't be read.</returns>
+	public static Task<Result<FormModel>> SettingsAsync(long zoneId, EditorDeps deps, CancellationToken ct) =>
+		from zone in deps.Zone(zoneId, ct)
+		from providers in deps.Providers(ct)
+		select SettingsForm(zone, providers, Settings(zone));
+
+	/// <summary>
+	/// Change a zone's SOA, default TTL and providers.
+	/// </summary>
+	/// <param name="zoneId">The zone's ID.</param>
+	/// <param name="values">What was typed.</param>
+	/// <param name="deps">Effects to call.</param>
+	/// <param name="ct">Cancellation token.</param>
+	/// <returns>
+	/// The zone's page to go to, or the form again if it was refused, or a failure if there is no such zone or it can't
+	/// be read.
+	/// </returns>
+	public static Task<Result<Submitted<FormModel>>> SaveSettingsAsync(
+		long zoneId,
+		FormValues values,
+		EditorDeps deps,
+		CancellationToken ct) =>
+		from zone in deps.Zone(zoneId, ct)
+		from providers in deps.Providers(ct)
+		from submitted in SubmitAsync(
+			deps.Publish(new EditZone(zoneId, x => ReadSettings(x, providers, values), PublishReason.Edit))
+				.MapAsync(_ => Links.Zone(zoneId)),
+			SettingsForm(zone, providers, values))
+		select submitted;
+
+	/// <summary>
+	/// Return the form that removes a zone.
+	/// </summary>
+	/// <param name="zoneId">The zone's ID.</param>
+	/// <param name="deps">Effects to call.</param>
+	/// <param name="ct">Cancellation token.</param>
+	/// <returns>The form, or a failure if there is no such zone or it can't be read.</returns>
+	public static Task<Result<FormModel>> RemovalAsync(long zoneId, EditorDeps deps, CancellationToken ct) =>
+		from zone in deps.Zone(zoneId, ct)
+		select RemovalForm(zone);
+
+	/// <summary>
+	/// Remove a zone, if the form says that its delegation has gone.
+	/// </summary>
+	/// <param name="zoneId">The zone's ID.</param>
+	/// <param name="values">What was ticked.</param>
+	/// <param name="deps">Effects to call.</param>
+	/// <param name="ct">Cancellation token.</param>
+	/// <returns>
+	/// The list of zones to go to, or the form again if it was refused, or a failure if there is no such zone or it
+	/// can't be read.
+	/// </returns>
+	public static Task<Result<Submitted<FormModel>>> RemoveAsync(
+		long zoneId,
+		FormValues values,
+		EditorDeps deps,
+		CancellationToken ct) =>
+		from zone in deps.Zone(zoneId, ct)
+		from submitted in SubmitAsync(
+			from gone in Form.All(
+				values[Gone] == Form.Ticked ? [] : [new(M.None, Gone, "Tick this once it is true")],
+				() => R.True).AsTask()
+			from removed in deps.Publish(new RemoveZone(zoneId))
+			select Links.Zones,
+			RemovalForm(zone))
+		select submitted;
+
+	/// <summary>
+	/// Return where to go after a change, or the form with what stopped it.
+	/// </summary>
+	/// <param name="saving">Makes the change, and returns the page to go to.</param>
+	/// <param name="form">The form, holding what was typed.</param>
+	/// <returns>One or the other, and never a failure.</returns>
+	internal static async Task<Result<Submitted<FormModel>>> SubmitAsync(Task<Result<string>> saving, FormModel form) =>
+		await saving switch
+		{
+			Ok<string>(var url) => new Done<FormModel>(url),
+			Failure failure => new Again<FormModel>(form.With(Problems.In(failure))),
+		};
+
+	/// <summary>
+	/// Replace the database's message about a name that is in use.
+	/// </summary>
+	/// <param name="failure">The failure.</param>
+	/// <param name="what">What has the name, such as <c>zone</c>.</param>
+	/// <returns>A failure about the form's name field, or the same one if it is about something else.</returns>
+	internal static Failure NameInUse(Failure failure, string what) =>
+		failure.Kind == FailureKind.Conflict
+			? failure.WithMessage(
+				"{Problems}",
+				new Problems([new(M.None, ProblemField.Name, $"There is already a {what} with this name")]))
+			: failure;
+
+	private static FormModel NewForm(ImmutableArray<Provider> providers, FormValues values) =>
+		new(
+			"Add a zone",
+			Links.NewZone,
+			"Add",
+			Links.Zones,
+			[
+				new(ProblemField.Name, "Name", FieldKind.Text, values[ProblemField.Name])
+				{
+					Hint = "Such as example.com.",
+				},
+				Form.Providers(providers, values),
+			])
+		{
+			Warning = providers.IsEmpty ? "There are no providers yet. Add one first: every zone needs one." : "",
+		};
+
+	private static Result<Zone> ReadNew(ImmutableArray<Provider> providers, FormValues values)
+	{
+		var name = values.Required(ProblemField.Name).Bind(DomainName.Parse);
+		var contact = name.Bind(x => DomainName.Parse("hostmaster." + x.Value));
+		return Form.All(
+			Form.Check(ProblemField.Name, contact), // fails if the name does, or if it leaves no room for the contact
+			() =>
+				from n in name
+				from c in contact
+				select new Zone(
+					Id: 0,
+					n,
+					Serial: 0,
+					NewDefaultTtl,
+					new(c, Refresh: 3600, Retry: 600, Expire: 2419200, Minimum: 300), // design §4.3
+					DnssecState.Off,
+					Form.Chosen([], providers, values),
+					Records: []));
+	}
+
+	private static FormValues Settings(Zone zone) =>
+		new(ImmutableDictionary<string, string>.Empty
+			.Add(ProblemField.Contact, ToEmail(zone.Soa.Rname))
+			.Add(ProblemField.DefaultTtl, Form.Text(zone.DefaultTtl))
+			.Add(ProblemField.Refresh, Form.Text(zone.Soa.Refresh))
+			.Add(ProblemField.Retry, Form.Text(zone.Soa.Retry))
+			.Add(ProblemField.Expire, Form.Text(zone.Soa.Expire))
+			.Add(ProblemField.NegativeTtl, Form.Text(zone.Soa.Minimum))
+			.Add(ProblemField.Providers, string.Join(',', zone.Providers.Select(x => Form.Text(x.Id)))));
+
+	private static FormModel SettingsForm(Zone zone, ImmutableArray<Provider> providers, FormValues values)
+	{
+		return new(
+			$"Settings of {ZonePages.Display(zone.Name)}",
+			Links.Zone(zone.Id, "/settings"),
+			"Save",
+			Links.Zone(zone.Id),
+			[
+				Form.Providers(providers, values),
+				Form.Ttl(ProblemField.DefaultTtl, "Default TTL", values[ProblemField.DefaultTtl]) with
+				{
+					Hint = "What a new record starts with. It does not change the records there are.",
+				},
+				new(ProblemField.Contact, "Contact", FieldKind.Text, values[ProblemField.Contact])
+				{
+					Hint = "An email address, which is public.",
+				},
+				Seconds(ProblemField.Refresh, "Refresh", "How often the providers check for changes."),
+				Seconds(ProblemField.Retry, "Retry", "How long they wait after a check that failed."),
+				Seconds(ProblemField.Expire, "Expire", "How long they serve the zone without a successful check."),
+				Seconds(ProblemField.NegativeTtl, "Negative-cache TTL", "How long a missing name is remembered."),
+			]);
+
+		FormField Seconds(string key, string label, string hint) =>
+			new(key, label + " (seconds)", FieldKind.Number, values[key]) { Hint = hint };
+	}
+
+	private static Result<Zone> ReadSettings(Zone zone, ImmutableArray<Provider> providers, FormValues values)
+	{
+		var defaultTtl = values.Number<uint>(ProblemField.DefaultTtl);
+		var contact = values.Required(ProblemField.Contact).Bind(FromEmail);
+		var refresh = values.Number<uint>(ProblemField.Refresh);
+		var retry = values.Number<uint>(ProblemField.Retry);
+		var expire = values.Number<uint>(ProblemField.Expire);
+		var negativeTtl = values.Number<uint>(ProblemField.NegativeTtl);
+
+		return Form.All(
+			[
+				.. Form.Check(ProblemField.DefaultTtl, defaultTtl),
+				.. Form.Check(ProblemField.Contact, contact),
+				.. Form.Check(ProblemField.Refresh, refresh),
+				.. Form.Check(ProblemField.Retry, retry),
+				.. Form.Check(ProblemField.Expire, expire),
+				.. Form.Check(ProblemField.NegativeTtl, negativeTtl),
+			],
+			() =>
+				from ttl in defaultTtl
+				from rname in contact
+				from r in refresh
+				from t in retry
+				from e in expire
+				from n in negativeTtl
+				select zone with
+				{
+					DefaultTtl = ttl,
+					Soa = new(rname, r, t, e, n),
+					Providers = Form.Chosen(zone.Providers, providers, values),
+				});
+	}
+
+	private static FormModel RemovalForm(Zone zone) =>
+		new(
+			$"Remove {ZonePages.Display(zone.Name)}",
+			Links.Zone(zone.Id, "/remove"),
+			"Remove",
+			Links.Zone(zone.Id),
+			[Form.Tick(Gone, "The delegation has gone from the registrar", FormValues.Empty)])
+		{
+			Warning =
+				"First remove the zone's nameservers at the registrar, and wait for the old ones to age out. Until " +
+				"then, someone else could add the zone at a provider and answer for it. This also deletes the zone's " +
+				"records and history, and Rivendell does not check the registrar for you.",
+		};
+
+	// the first label of an RNAME is the part before the @
+	private static string ToEmail(DomainName rname) =>
+		rname.Value.TrimEnd('.').Split('.', 2) is [var local, var host] ? $"{local}@{host}" : rname.Value;
+
+	private static Result<DomainName> FromEmail(string text) =>
+		text.Split('@') is [var local, var host] && !local.Contains('.')
+			? DomainName.Parse($"{local}.{host}")
+			: R.Fail("Type an email address with no dot before the @").WithKind(FailureKind.Invalid);
+}

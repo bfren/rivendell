@@ -1,6 +1,8 @@
 // Rivendell: Unit Tests
 // Copyright (c) bfren - licensed under https://mit.bfren.dev/2026
 
+using static Rivendell.Domain.Tests.Zones;
+
 namespace Rivendell.Domain.Tests;
 
 public class NameTests
@@ -116,5 +118,40 @@ public class NameTests
 	{
 		// Act & Assert
 		OwnerName.Parse(text).AssertFailure().AssertKind(FailureKind.Invalid);
+	}
+
+	[Theory]
+	[InlineData("www", "www")]
+	[InlineData(" WWW ", "www")]
+	[InlineData("www.example.com", "www")]
+	[InlineData("www.example.com.", "www")]
+	[InlineData("a.b", "a.b")]
+	[InlineData("*.example.com", "*")]
+	[InlineData("notexample.com", "notexample.com")]
+	[InlineData("", "@")]
+	[InlineData("@", "@")]
+	[InlineData("example.com", "@")]
+	[InlineData("example.com.", "@")]
+	public void ParseIn_Reads_A_Name_With_Or_Without_Its_Zone(string text, string expected)
+	{
+		// Act
+		var result = OwnerName.ParseIn(text, ExampleCom);
+
+		// Assert
+		Assert.Equal(expected, result.AssertOk().Value);
+	}
+
+	[Theory]
+	[InlineData("www.example.org.")]
+	[InlineData("a b")]
+	[InlineData(".")]
+	[InlineData("..example.com")]
+	public void ParseIn_Refuses_A_Name_That_Is_Not_In_The_Zone(string text)
+	{
+		// Act
+		var result = OwnerName.ParseIn(text, ExampleCom);
+
+		// Assert
+		result.AssertFailure().AssertKind(FailureKind.Invalid);
 	}
 }

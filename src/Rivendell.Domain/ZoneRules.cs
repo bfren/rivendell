@@ -43,7 +43,8 @@ public static class ZoneRules
 			Errors:
 			[
 				.. ZoneNameErrors(zone.Name),
-				.. ProviderErrors(zone),
+				.. NameserverErrors(zone),
+				.. zone.Providers.SelectMany(ProviderErrors).Select(x => x with { Field = ProblemField.Providers }),
 				.. DefaultTtlErrors(zone),
 				.. SoaErrors(zone.Soa),
 				.. zone.Records.SelectMany(r => RecordErrors(r, zone.Name)),
@@ -58,6 +59,14 @@ public static class ZoneRules
 			]);
 	}
 
+	/// <summary>
+	/// Check a provider's own details. <see cref="Validate"/> checks them too, but only for a zone that uses it.
+	/// </summary>
+	/// <param name="provider">The provider.</param>
+	/// <returns>Every error found.</returns>
+	public static ImmutableArray<Problem> ValidateProvider(Provider provider) =>
+		[.. ProviderErrors(provider)];
+
 	private static IEnumerable<Problem> ZoneNameErrors(DomainName name)
 	{
 		// the root is a valid name only because MX and SRV use it as a target
@@ -67,26 +76,26 @@ public static class ZoneRules
 		}
 	}
 
-	private static IEnumerable<Problem> ProviderErrors(Zone zone)
+	private static IEnumerable<Problem> NameserverErrors(Zone zone)
 	{
 		if (!zone.Providers.Any(p => p.NsNames.Length > 0))
 		{
 			yield return new(M.None, ProblemField.Providers, "Choose at least one provider with a nameserver");
 		}
+	}
 
-		if (zone.Providers.SelectMany(p => p.NsNames).Any(ns => ns == DomainName.Root || !Label.IsHostName(ns.Value)))
+	private static IEnumerable<Problem> ProviderErrors(Provider provider)
+	{
+		if (provider.NsNames.Any(ns => ns == DomainName.Root || !Label.IsHostName(ns.Value)))
 		{
-			yield return new(M.None, ProblemField.Providers, $"A nameserver's name {HostNameRule}");
+			yield return new(
+				M.None, ProblemField.Nameservers, $"The name of each nameserver of {provider.Name} {HostNameRule}");
 		}
 
 		// the key name is written into zones.conf, so it must not be able to close the quotes around it
-		foreach (var provider in zone.Providers)
+		if (provider.TsigKey is Some<string>(var key) && !key.Split('.').All(Label.IsValid))
 		{
-			if (provider.TsigKey is Some<string>(var key) && !key.Split('.').All(Label.IsValid))
-			{
-				yield return new(
-					M.None, ProblemField.Providers, $"The TSIG key name for {provider.Name} is not valid");
-			}
+			yield return new(M.None, ProblemField.TsigKey, $"The TSIG key name for {provider.Name} is not valid");
 		}
 	}
 
@@ -104,23 +113,31 @@ public static class ZoneRules
 		var host = soa.Rname.Value[(soa.Rname.Value.IndexOf('.') + 1)..];
 		if (host.Length == 0 || !Label.IsHostName(host))
 		{
-			yield return new(M.None, ProblemField.Soa, $"The domain of the contact {HostNameRule}");
+			yield return new(M.None, ProblemField.Contact, $"The domain of the contact {HostNameRule}");
 		}
 
-		if (soa.Refresh < MinRefreshAndRetry || soa.Retry < MinRefreshAndRetry)
+		if (soa.Refresh < MinRefreshAndRetry)
 		{
-			yield return new(M.None, ProblemField.Soa, "Refresh and retry must each be at least 5 minutes");
+			yield return new(M.None, ProblemField.Refresh, "Refresh must be at least 5 minutes");
+		}
+
+		if (soa.Retry < MinRefreshAndRetry)
+		{
+			yield return new(M.None, ProblemField.Retry, "Retry must be at least 5 minutes");
 		}
 
 		if (soa.Minimum is < MinNegativeTtl or > MaxNegativeTtl)
 		{
-			yield return new(M.None, ProblemField.Soa, "The negative-cache TTL must be from 1 minute to 1 day");
+			yield return new(
+				M.None, ProblemField.NegativeTtl, "The negative-cache TTL must be from 1 minute to 1 day");
 		}
 
 		if (soa.Expire > MaxExpire || soa.Expire <= (ulong)soa.Refresh + soa.Retry)
 		{
 			yield return new(
-				M.None, ProblemField.Soa, "Expire must be longer than refresh and retry together, and at most 30 days");
+				M.None,
+				ProblemField.Expire,
+				"Expire must be longer than refresh and retry together, and at most 30 days");
 		}
 	}
 
