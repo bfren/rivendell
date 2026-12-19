@@ -42,6 +42,17 @@ public sealed record EditZone(long ZoneId, Func<Zone, Result<Zone>> Apply, strin
 public sealed record RemoveZone(long ZoneId) : PublishRequest;
 
 /// <summary>
+/// Change a provider, and publish every zone that uses it. If one of them can't be published, nothing changes.
+/// </summary>
+/// <param name="ProviderId">The provider's ID.</param>
+/// <param name="Apply">
+/// Returns the provider with the change made, or a failure to change nothing. It is given the provider as it is when
+/// its turn comes, so it must change that and not a copy loaded earlier. The ID it returns is ignored. The change is
+/// validated only as part of the zones that use the provider.
+/// </param>
+public sealed record EditProvider(long ProviderId, Func<Provider, Result<Provider>> Apply) : PublishRequest;
+
+/// <summary>
 /// Why a zone was published, as kept in its history.
 /// </summary>
 public static class PublishReason
@@ -57,26 +68,40 @@ public static class PublishReason
 
 	/// <summary>It was imported.</summary>
 	public const string Import = "import";
+
+	/// <summary>A provider that serves it changed.</summary>
+	public const string Provider = "provider";
 }
 
 /// <summary>
 /// A change that has been saved.
 /// </summary>
-/// <param name="Zone">The zone as saved, or as it was before it was removed.</param>
-/// <param name="Warnings">Problems with it that don't block publishing.</param>
-/// <param name="NotReloaded">
-/// Why BIND has not been told yet, if it hasn't. The change is kept, and telling BIND is tried again later.
+/// <param name="Zones">
+/// The zones as saved, or the one removed, as it was before. There is one for each change to a zone, and any number,
+/// including none, for a change to a provider.
 /// </param>
-public sealed record Published(Zone Zone, ImmutableArray<Problem> Warnings, Maybe<Failure> NotReloaded);
+/// <param name="Warnings">Problems with them that don't block publishing.</param>
+/// <param name="NotReloaded">
+/// Why BIND has not been told about every zone yet, if it hasn't: the first failure, if there were several. The change
+/// is kept, and telling BIND is tried again later.
+/// </param>
+public sealed record Published(
+	ImmutableArray<Zone> Zones,
+	ImmutableArray<Problem> Warnings,
+	Maybe<Failure> NotReloaded);
 
 /// <summary>
 /// A change that is saved, before BIND is told.
 /// </summary>
-/// <param name="Zone">The zone as saved, or as it was before it was removed.</param>
-/// <param name="Warnings">Problems with it that don't block publishing.</param>
-/// <param name="Removed">Whether it was removed.</param>
+/// <param name="Zones">The zones as saved, or the one removed, as it was before.</param>
+/// <param name="Warnings">Problems with them that don't block publishing.</param>
+/// <param name="Removed">Whether it was a removal.</param>
 /// <param name="NewConf">Whether <c>zones.conf</c> changed too.</param>
-public sealed record Saved(Zone Zone, ImmutableArray<Problem> Warnings, bool Removed, bool NewConf);
+public sealed record Saved(
+	ImmutableArray<Zone> Zones,
+	ImmutableArray<Problem> Warnings,
+	bool Removed,
+	bool NewConf);
 
 /// <summary>
 /// Effects that <see cref="Publish"/> and <see cref="Sync"/> need.
@@ -137,7 +162,7 @@ public static class Publish
 
 		return await deps.Save(tx => SaveAsync(tx, request, deps, swaps, ct), ct) switch
 		{
-			Ok<Saved>(var saved) => new Published(saved.Zone, saved.Warnings, await TellBindAsync(saved, deps, ct)),
+			Ok<Saved>(var saved) => new Published(saved.Zones, saved.Warnings, await TellBindAsync(saved, deps, ct)),
 			Failure failure => UndoAll(swaps, deps, failure),
 		};
 	}
@@ -162,12 +187,22 @@ public static class Publish
 
 	private static async Task<Maybe<Failure>> TellBindAsync(Saved saved, PublishDeps deps, CancellationToken ct)
 	{
-		var told =
-			from configured in saved.NewConf ? deps.Reconfig(ct) : R.True.AsTask()
-			from finished in FinishAsync(saved.Zone.Name, saved.Removed, deps, ct)
-			select finished;
+		if (saved.NewConf && await deps.Reconfig(ct) is Failure notConfigured)
+		{
+			return notConfigured;
+		}
 
-		return await told is Failure failure ? failure : M.None;
+		// one zone that can't be reloaded must not hold up the others
+		Maybe<Failure> first = M.None;
+		foreach (var zone in saved.Zones)
+		{
+			if (await FinishAsync(zone.Name, saved.Removed, deps, ct) is Failure failure && first is None)
+			{
+				first = failure;
+			}
+		}
+
+		return first;
 	}
 
 	private static Failure UndoAll(Stack<Swap> swaps, PublishDeps deps, Failure failure)
@@ -194,18 +229,25 @@ public static class Publish
 		CancellationToken ct) =>
 		request switch
 		{
-			AddZone add => PutAsync(tx, add.Zone with { Id = 0 }, add.Reason, deps, swaps, ct),
+			AddZone add => PutAsync(tx, [add.Zone with { Id = 0 }], add.Reason, deps, swaps, ct),
 			EditZone edit =>
 				from old in ZoneStore.LoadAsync(tx, edit.ZoneId, ct)
 				from zone in Edit(old, edit).AsTask()
-				from saved in PutAsync(tx, zone, edit.Reason, deps, swaps, ct)
+				from saved in PutAsync(tx, [zone], edit.Reason, deps, swaps, ct)
 				select saved,
 			RemoveZone remove =>
 				from zone in ZoneStore.LoadAsync(tx, remove.ZoneId, ct)
 				from deleted in ZoneStore.DeleteAsync(tx, zone.Id, ct)
 				from marked in PendingStore.MarkAsync(tx, zone.Name, ct)
 				from newConf in PutConfAsync(tx, deps, swaps, ct)
-				select new Saved(zone, [], Removed: true, newConf),
+				select new Saved([zone], [], Removed: true, newConf),
+			EditProvider edit =>
+				from old in ProviderStore.LoadAsync(tx, edit.ProviderId, ct)
+				from provider in edit.Apply(old).AsTask()
+				from stored in ProviderStore.SaveAsync(tx, provider with { Id = old.Id }, ct)
+				from all in ZoneStore.AllAsync(tx, ct) // loaded after the save, so they have the new details
+				from saved in PutAsync(tx, Using(all, old.Id), PublishReason.Provider, deps, swaps, ct)
+				select saved,
 		};
 
 	// the stored serial, because a change may start from an old version of the zone
@@ -216,19 +258,39 @@ public static class Publish
 			: R.Fail("A zone can't be renamed. Add a new one instead.").WithKind(FailureKind.Invalid)
 		select zone with { Serial = old.Serial };
 
-	// everything is saved before any file is touched, so only the commit can fail once the files are in place
+	private static ImmutableArray<Zone> Using(ImmutableArray<Zone> zones, long providerId) =>
+		[.. zones.Where(zone => zone.Providers.Any(x => x.Id == providerId))];
+
+	// every zone is saved before any file is touched, so only the commit can fail once the files are in place
 	private static Task<Result<Saved>> PutAsync(
+		SqliteTransaction tx,
+		ImmutableArray<Zone> zones,
+		string reason,
+		PublishDeps deps,
+		Stack<Swap> swaps,
+		CancellationToken ct) =>
+		from saved in zones.Select(x => SaveZoneAsync(tx, x, reason, deps, ct)).CollectAsync()
+		from put in saved.Select(x => deps.PutZone(x.Zone.Name, x.Text, ct).InspectAsync(swaps.Push)).CollectAsync()
+		from newConf in zones.IsEmpty // a provider that no zone uses is not in zones.conf
+			? R.False.AsTask()
+			: PutConfAsync(tx, deps, swaps, ct)
+		select new Saved(
+			[.. saved.Select(x => x.Zone)],
+			[.. saved.SelectMany(x => x.Warnings)],
+			Removed: false,
+			newConf);
+
+	private static Task<Result<(Zone Zone, string Text, ImmutableArray<Problem> Warnings)>> SaveZoneAsync(
 		SqliteTransaction tx,
 		Zone zone,
 		string reason,
 		PublishDeps deps,
-		Stack<Swap> swaps,
 		CancellationToken ct)
 	{
 		var validation = ZoneRules.Validate(zone);
 		if (!validation.Errors.IsEmpty)
 		{
-			return Invalid(validation.Errors).AsTask<Saved>();
+			return Invalid(zone, validation.Errors).AsTask<(Zone, string, ImmutableArray<Problem>)>();
 		}
 
 		var now = deps.Now();
@@ -239,9 +301,7 @@ public static class Publish
 			from saved in ZoneStore.SaveAsync(tx, next, now, ct)
 			from snapshot in SnapshotStore.AddAsync(tx, saved, text, reason, now, ct)
 			from marked in PendingStore.MarkAsync(tx, saved.Name, ct)
-			from swap in deps.PutZone(saved.Name, text, ct).InspectAsync(swaps.Push)
-			from newConf in PutConfAsync(tx, deps, swaps, ct)
-			select new Saved(saved, validation.Warnings, Removed: false, newConf);
+			select (saved, text, validation.Warnings);
 	}
 
 	private static Task<Result<bool>> PutConfAsync(
@@ -256,7 +316,10 @@ public static class Publish
 			: deps.PutConf(zones, ct).InspectAsync(swaps.Push).MapAsync(_ => true)
 		select put;
 
-	private static Failure Invalid(ImmutableArray<Problem> errors) =>
-		R.Fail("The zone is not valid: {Problems}", string.Join(" ", errors.Select(x => x.Message)))
+	private static Failure Invalid(Zone zone, ImmutableArray<Problem> errors) =>
+		R.Fail(
+			"The zone {Zone} is not valid: {Problems}",
+			zone.Name.Value,
+			string.Join(" ", errors.Select(x => x.Message)))
 			.WithKind(FailureKind.Invalid);
 }

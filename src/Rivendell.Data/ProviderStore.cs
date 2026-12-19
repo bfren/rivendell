@@ -30,8 +30,24 @@ public static class ProviderStore
 		Sql.TryAsync(() => tx.QueryAsync($"SELECT {Columns} FROM provider p ORDER BY p.name", Map, ct));
 
 	/// <summary>
+	/// Load one provider.
+	/// </summary>
+	/// <param name="tx">The transaction.</param>
+	/// <param name="id">The provider's ID.</param>
+	/// <param name="ct">Cancellation token.</param>
+	/// <returns>The provider, or a failure if there is no provider with that ID or it can't be read.</returns>
+	public static Task<Result<Provider>> LoadAsync(SqliteTransaction tx, long id, CancellationToken ct) =>
+		Sql.TryAsync(() => tx
+			.QueryAsync($"SELECT {Columns} FROM provider p WHERE p.id = $id", Map, ct, ("$id", id))
+			.BindAsync(found => found is [var provider] ? R.Wrap(provider) : NotFound(id)));
+
+	/// <summary>
 	/// Add a provider, or change one.
 	/// </summary>
+	/// <remarks>
+	/// This changes only the database. To change a provider that zones use, publish the change, so that their files
+	/// change with it (design §4.5).
+	/// </remarks>
 	/// <param name="tx">The transaction.</param>
 	/// <param name="provider">The provider. With an ID of 0 or less, it is added.</param>
 	/// <param name="ct">Cancellation token.</param>
@@ -74,9 +90,7 @@ public static class ProviderStore
 				""",
 				ct,
 				values);
-			return changed == 1
-				? provider
-				: R.Fail("There is no provider with ID {Id}", provider.Id).WithKind(FailureKind.NotFound);
+			return changed == 1 ? provider : NotFound(provider.Id);
 		});
 
 	/// <summary>
@@ -127,4 +141,7 @@ public static class ProviderStore
 		Json.Parse(json, Json.Default.StringArray)
 			.Bind(items => items.Select(parse).Collect())
 			.Map(items => items.ToImmutableArray());
+
+	private static Failure NotFound(long id) =>
+		R.Fail("There is no provider with ID {Id}", id).WithKind(FailureKind.NotFound);
 }

@@ -48,9 +48,9 @@ public class PublisherTests
 		await RunUntilAsync(publisher, Task.WhenAll(first, second, edit));
 
 		// Assert
-		Assert.Equal(zone.Serial + 1, (await first).AssertOk().Zone.Serial);
-		Assert.Equal(zone.Serial + 1, (await second).AssertOk().Zone.Serial);
-		Assert.Equal(zone.Serial + 2, (await edit).AssertOk().Zone.Serial);
+		Assert.Equal(zone.Serial + 1, (await first).AssertOk().Zones[0].Serial);
+		Assert.Equal(zone.Serial + 1, (await second).AssertOk().Zones[0].Serial);
+		Assert.Equal(zone.Serial + 2, (await edit).AssertOk().Zones[0].Serial);
 		Assert.Contains("www 300 IN A 192.0.2.2\n", fixture.ZoneText());
 		Assert.Equal(["edit", "ddns", "import"], (await fixture.HistoryAsync(zone.Id)).Select(x => x.Reason));
 	}
