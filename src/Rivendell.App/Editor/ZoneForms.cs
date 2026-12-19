@@ -148,8 +148,32 @@ public static class ZoneForms
 		failure.Kind == FailureKind.Conflict
 			? failure.WithMessage(
 				"{Problems}",
-				new Problems([new(M.None, ProblemField.Name, $"There is already a {what} with this name")]))
+				new Problems([Taken(what)]))
 			: failure;
+
+	/// <summary>
+	/// Return the problem with a name that is in use.
+	/// </summary>
+	/// <param name="what">What has the name, such as <c>zone</c>.</param>
+	/// <returns>A problem with the form's name field.</returns>
+	internal static Problem Taken(string what) =>
+		new(M.None, ProblemField.Name, $"There is already a {what} with this name");
+
+	/// <summary>
+	/// Return the field for a new zone's name.
+	/// </summary>
+	/// <param name="values">What the form holds.</param>
+	/// <returns>The field.</returns>
+	internal static FormField NameField(FormValues values) =>
+		new(ProblemField.Name, "Name", FieldKind.Text, values[ProblemField.Name]) { Hint = "Such as example.com." };
+
+	/// <summary>
+	/// Return what to know before adding a zone.
+	/// </summary>
+	/// <param name="providers">Every provider.</param>
+	/// <returns>A warning if there are no providers, or an empty string.</returns>
+	internal static string ProvidersWarning(ImmutableArray<Provider> providers) =>
+		providers.IsEmpty ? "There are no providers yet. Add one first: every zone needs one." : string.Empty;
 
 	private static FormModel NewForm(ImmutableArray<Provider> providers, FormValues values) =>
 		new(
@@ -158,17 +182,20 @@ public static class ZoneForms
 			"Add",
 			Links.Zones,
 			[
-				new(ProblemField.Name, "Name", FieldKind.Text, values[ProblemField.Name])
-				{
-					Hint = "Such as example.com.",
-				},
+				NameField(values),
 				Form.Providers(providers, values),
 			])
 		{
-			Warning = providers.IsEmpty ? "There are no providers yet. Add one first: every zone needs one." : "",
+			Warning = ProvidersWarning(providers),
 		};
 
-	private static Result<Zone> ReadNew(ImmutableArray<Provider> providers, FormValues values)
+	/// <summary>
+	/// Read the name and providers of a new zone.
+	/// </summary>
+	/// <param name="providers">Every provider.</param>
+	/// <param name="values">What was typed.</param>
+	/// <returns>The zone, with no records and the usual settings, or a failure that holds the problems.</returns>
+	internal static Result<Zone> ReadNew(ImmutableArray<Provider> providers, FormValues values)
 	{
 		var name = values.Required(ProblemField.Name).Bind(DomainName.Parse);
 		var contact = name.Bind(x => DomainName.Parse("hostmaster." + x.Value));

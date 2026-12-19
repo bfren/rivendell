@@ -79,6 +79,14 @@ public static class RDataText
 		return RDataToken.Split(trimmed).Bind(fields => Parse(type.Trim().ToUpperInvariant(), trimmed, fields));
 	}
 
+	/// <summary>
+	/// Return whether BIND adds records of a type when it signs a zone.
+	/// </summary>
+	/// <param name="type">The record type, in upper case.</param>
+	/// <returns>True if it does.</returns>
+	internal static bool IsFromSigning(string type) =>
+		type is "DNSKEY" or "RRSIG" or "NSEC" or "NSEC3" or "NSEC3PARAM" or "CDS" or "CDNSKEY";
+
 	private static Result<RData> Parse(string type, string text, ImmutableArray<RDataToken> fields) =>
 		(type, fields) switch
 		{
@@ -106,7 +114,7 @@ public static class RDataText
 				ParseCaa(text, flags, tag.Octets.ToLowerInvariant(), value),
 			("SOA", _) =>
 				Invalid("The SOA record is generated, so it can't be a record in the zone"),
-			("DNSKEY" or "RRSIG" or "NSEC" or "NSEC3" or "NSEC3PARAM" or "CDS" or "CDNSKEY", _) =>
+			_ when IsFromSigning(type) =>
 				Invalid("{Type} records are generated when the zone is signed", type),
 			("A" or "AAAA" or "CNAME" or "NS" or "MX" or "SRV" or "TXT" or "CAA", _) =>
 				Invalid("'{Text}' has the wrong number of fields for a record of type {Type}", text, type),

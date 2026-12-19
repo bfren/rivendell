@@ -33,7 +33,7 @@ public static class Deps
 		ForPublish(settings, Proc.RunAsync);
 
 	/// <summary>
-	/// Return the dependencies of the zone, record and provider pages: the real database, <c>named-checkzone</c> and
+	/// Return the dependencies of the zone, record and provider pages: the real database, BIND's tools and
 	/// the publisher.
 	/// </summary>
 	/// <param name="settings">App settings.</param>
@@ -63,6 +63,7 @@ public static class Deps
 			Providers: ct => Db.ReadAsync(db, tx => ProviderStore.AllAsync(tx, ct), ct),
 			Pending: ct => Db.ReadAsync(db, tx => PendingStore.AllAsync(tx, ct), ct),
 			Check: (zone, text, ct) => ZoneFiles.CheckZoneAsync(paths, run, zone, text, ct),
+			Compile: (zone, text, ct) => ZoneFiles.CompileZoneAsync(paths, run, zone, text, ct),
 			Publish: publish);
 	}
 

@@ -25,6 +25,8 @@ internal static class Routes
 		Get(Links.Zones, "zones", ctx => EditorPages.Zones(ctx, c.EditorDeps)),
 		Get(Links.NewZone, "zone-new", ctx => EditorPages.NewZone(ctx, c.EditorDeps)),
 		Post(Links.NewZone, "zone-add", ctx => EditorPages.AddZone(ctx, c.EditorDeps)),
+		Get(Links.ImportZone, "zone-import", ctx => EditorPages.ImportZone(ctx, c.EditorDeps)),
+		Post(Links.ImportZone, "zone-import-send", ctx => EditorPages.SendImport(ctx, c.EditorDeps)),
 		Get("/zones/{zone}", "zone", ctx => EditorPages.Zone(ctx, c.EditorDeps)),
 		Get("/zones/{zone}/file", "zone-file", ctx => EditorPages.ZoneFile(ctx, c.EditorDeps)),
 		Get("/zones/{zone}/check", "zone-check", ctx => EditorPages.CheckZone(ctx, c.EditorDeps)),

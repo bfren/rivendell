@@ -16,6 +16,7 @@ namespace Rivendell.App;
 /// <param name="Providers">Loads every provider.</param>
 /// <param name="Pending">Lists the zones BIND has not been told about.</param>
 /// <param name="Check">Runs <c>named-checkzone</c> on the text of a zone file.</param>
+/// <param name="Compile">Runs <c>named-compilezone</c> on the text of a zone file from another server.</param>
 /// <param name="Publish">Makes a change, as <see cref="Publisher.PublishAsync"/> does.</param>
 public sealed record EditorDeps(
 	Func<CancellationToken, Task<Result<ImmutableArray<Zone>>>> Zones,
@@ -23,4 +24,5 @@ public sealed record EditorDeps(
 	Func<CancellationToken, Task<Result<ImmutableArray<Provider>>>> Providers,
 	Func<CancellationToken, Task<Result<ImmutableArray<DomainName>>>> Pending,
 	Func<DomainName, string, CancellationToken, Task<Result<ZoneCheck>>> Check,
+	Func<DomainName, string, CancellationToken, Task<Result<CompiledZone>>> Compile,
 	Func<PublishRequest, Task<Result<Published>>> Publish);

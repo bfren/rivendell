@@ -19,6 +19,10 @@ public static class Links
 	public const string NewZone =
 		"/zones/new";
 
+	/// <summary>The form that adds a zone from another server's zone file.</summary>
+	public const string ImportZone =
+		"/zones/import";
+
 	/// <summary>The list of providers.</summary>
 	public const string Providers =
 		"/providers";

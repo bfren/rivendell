@@ -4,6 +4,7 @@
 using System.Collections.Immutable;
 using Rivendell.Domain;
 using Wrap;
+using Wrap.Extensions;
 using Wrap.Linq;
 
 namespace Rivendell.Bind;
@@ -21,6 +22,14 @@ public sealed record Swap(string Path, bool HadPrevious);
 /// <param name="Passed">Whether BIND would load it.</param>
 /// <param name="Output">Everything the tool printed.</param>
 public sealed record ZoneCheck(bool Passed, string Output);
+
+/// <summary>
+/// What <c>named-compilezone</c> made of a zone file.
+/// </summary>
+/// <param name="Passed">Whether it could read the file.</param>
+/// <param name="Text">The zone with one full record on each line, or an empty string if it couldn't.</param>
+/// <param name="Messages">What it said about the file. After a failure, they say why.</param>
+public sealed record CompiledZone(bool Passed, string Text, ImmutableArray<string> Messages);
 
 /// <summary>
 /// Checks the files BIND reads and puts them in place.
@@ -82,33 +91,77 @@ public static class ZoneFiles
 	/// What the tool said, whether or not it refused the file, or a failure if it could not be run or the temporary
 	/// file could not be written.
 	/// </returns>
-	public static async Task<Result<ZoneCheck>> CheckZoneAsync(
+	public static Task<Result<ZoneCheck>> CheckZoneAsync(
+		BindPaths paths,
+		RunTool run,
+		DomainName zone,
+		string text,
+		CancellationToken ct) =>
+		WithTempAsync(
+			paths,
+			zone,
+			text,
+			temp =>
+				from output in RunCheckZoneAsync(run, zone, temp, ct)
+				select new ZoneCheck(
+					output.ExitCode == 0,
+					(output.StdOut + output.StdErr).Trim().Replace(temp, "zone file", StringComparison.Ordinal)),
+			ct);
+
+	/// <summary>
+	/// Put the zone file of another server into a standard form with <c>named-compilezone</c>.
+	/// </summary>
+	/// <param name="paths">Where to write a temporary file, which is deleted again.</param>
+	/// <param name="run">Runs the tool.</param>
+	/// <param name="zone">The zone name.</param>
+	/// <param name="text">The zone file, or the output of an AXFR.</param>
+	/// <param name="ct">Cancellation token.</param>
+	/// <returns>
+	/// What the tool made of it, whether or not it could read it, or a failure if the tool could not be run or the
+	/// temporary file could not be written. A file with <c>$INCLUDE</c> or <c>$GENERATE</c> anywhere in it is not
+	/// given to the tool, and has not passed.
+	/// </returns>
+	public static Task<Result<CompiledZone>> CompileZoneAsync(
 		BindPaths paths,
 		RunTool run,
 		DomainName zone,
 		string text,
 		CancellationToken ct)
 	{
-		// a name of its own, because a publish or another check of the same zone can run at the same time
-		var path = $"{paths.ZonePath(zone)}.{Guid.NewGuid():N}.check";
-		try
+		// $INCLUDE shows parts of any file that the app can read, and one $GENERATE can make millions of records. BIND
+		// also accepts them in quotes and after a bracket, so look for them anywhere
+		foreach (var directive in (string[])["$INCLUDE", "$GENERATE"])
 		{
-			return await (
-				from temp in WriteAsync(path, text, ct)
-				from output in RunCheckZoneAsync(run, zone, temp, ct)
-				select new ZoneCheck(
-					output.ExitCode == 0,
-					(output.StdOut + output.StdErr).Trim().Replace(temp, "zone file", StringComparison.Ordinal)));
-		}
-		finally
-		{
-			// ignored: a file left behind does no harm, and there may be no folder to delete it from
-			_ = R.Try(() =>
+			if (text.Contains(directive, StringComparison.OrdinalIgnoreCase))
 			{
-				File.Delete(path);
-				return true;
-			});
+				return R.Wrap(new CompiledZone(false, "", [directive + " can't be used here"])).AsTask();
+			}
 		}
+
+		// -k ignore: ZoneRules checks the host names, and says which record is wrong
+		// -i none: the default, full, looks up names outside the zone
+		// --: a zone's name can start with a hyphen
+		return WithTempAsync(
+			paths,
+			zone,
+			text + "\n", // or the tool may say that the file does not end with one
+			temp =>
+				from output in run(
+					"named-compilezone",
+					["-k", "ignore", "-i", "none", "-s", "full", "-o", "-", "--", zone.Value, temp],
+					ct)
+				let passed = output.ExitCode == 0
+				select new CompiledZone(
+					passed,
+					passed ? output.StdOut : "",
+					[
+						.. output.StdErr
+							.Replace(temp + ":", "line ", StringComparison.Ordinal)
+							.Replace(temp, "zone file", StringComparison.Ordinal)
+							.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+							.Where(x => x != "OK" && !x.Contains(": loaded serial ", StringComparison.Ordinal)),
+					]),
+			ct);
 	}
 
 	/// <summary>
@@ -193,6 +246,31 @@ public static class ZoneFiles
 		string path,
 		CancellationToken ct) =>
 		run("named-checkzone", ["-k", "fail", "-i", "local", zone.Value, path], ct);
+
+	// gives a function the path of a file that holds the text, then deletes it
+	private static async Task<Result<T>> WithTempAsync<T>(
+		BindPaths paths,
+		DomainName zone,
+		string text,
+		Func<string, Task<Result<T>>> f,
+		CancellationToken ct)
+	{
+		// a name of its own, because a publish or another check of the same zone can run at the same time
+		var path = $"{paths.ZonePath(zone)}.{Guid.NewGuid():N}.check";
+		try
+		{
+			return await WriteAsync(path, text, ct).BindAsync(f);
+		}
+		finally
+		{
+			// ignored: a file left behind does no harm, and there may be no folder to delete it from
+			_ = R.Try(() =>
+			{
+				File.Delete(path);
+				return true;
+			});
+		}
+	}
 
 	private static Task<Result<string>> WriteAsync(string path, string text, CancellationToken ct) =>
 		R.TryAsync(async () =>

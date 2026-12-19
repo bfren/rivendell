@@ -15,4 +15,12 @@ public static class RecordTtl
 	/// </summary>
 	public static readonly ImmutableArray<uint> Allowed =
 		[60, 120, 300, 900, 1800, 3600, 10800, 21600, 86400];
+
+	/// <summary>
+	/// Return the longest TTL to choose from that is no longer than another.
+	/// </summary>
+	/// <param name="ttl">The other, in seconds.</param>
+	/// <returns>The TTL, or the shortest there is if they are all longer.</returns>
+	public static uint RoundDown(uint ttl) =>
+		Allowed.Where(x => x <= ttl).DefaultIfEmpty(Allowed[0]).Max();
 }

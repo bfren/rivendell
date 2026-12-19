@@ -72,6 +72,9 @@ public enum FieldKind
 
 	/// <summary>Any number of <see cref="FormField.Choices"/>.</summary>
 	Ticks,
+
+	/// <summary>It can't be seen or filled in, only sent.</summary>
+	Hidden,
 }
 
 /// <summary>
@@ -134,6 +137,13 @@ public sealed record Done<TPage>(string Url) : Submitted<TPage>;
 /// <typeparam name="TPage">The view model of the page the form is on.</typeparam>
 /// <param name="Page">The page again, with what was typed and what is wrong with it.</param>
 public sealed record Again<TPage>(TPage Page) : Submitted<TPage>;
+
+/// <summary>
+/// Nothing was wrong with what was sent, but it has to be confirmed before it is saved.
+/// </summary>
+/// <typeparam name="TPage">The view model of the page the form is on.</typeparam>
+/// <param name="Page">The page again, with what would be saved.</param>
+public sealed record Preview<TPage>(TPage Page) : Submitted<TPage>;
 
 /// <summary>
 /// What a form was sent with, as typed. The handlers parse it, not the host, because each problem is shown beside its

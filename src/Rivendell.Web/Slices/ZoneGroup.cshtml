@@ -1,0 +1,16 @@
+@inherits RazorSlice<RecordGroup>
+
+<div class="card mb-3">
+    <div class="card-header"><h2 class="card-title">@Model.Type</h2></div>
+    <div class="table-responsive">
+        <table class="table card-table">
+            <thead><tr><th>Name</th><th>TTL</th><th class="w-50">Data</th><th></th></tr></thead>
+            <tbody>
+                @foreach (var row in Model.Rows)
+                {
+                    @(await RenderPartialAsync<ZoneRow, RecordRow>(row))
+                }
+            </tbody>
+        </table>
+    </div>
+</div>

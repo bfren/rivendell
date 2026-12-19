@@ -1,0 +1,31 @@
+@inherits RazorSlice<ImportPage>
+@implements IUsesLayout<MainLayout>
+
+<div class="card mb-3">
+    <div class="card-body">
+        @(await RenderPartialAsync<FormBody, FormModel>(Model.Form))
+    </div>
+</div>
+@if (Model.Preview is Some<ImportPreview>(var preview))
+{
+    <div class="card mb-3">
+        <div class="card-body">
+            @foreach (var note in preview.Notes)
+            {
+                <div class="alert alert-info text-break" role="alert">@note</div>
+            }
+            @if (preview.Save is Some<FormModel>(var save))
+            {
+                @(await RenderPartialAsync<FormBody, FormModel>(save))
+            }
+            else
+            {
+                <div class="alert alert-danger" role="alert">This zone can't be imported until the problems shown in red are put right.</div>
+            }
+        </div>
+    </div>
+    @foreach (var group in preview.Groups)
+    {
+        @(await RenderPartialAsync<ZoneGroup, RecordGroup>(group))
+    }
+}

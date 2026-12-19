@@ -173,21 +173,6 @@ public static class ZonePages
 		ImmutableArray<Problem> refused)
 	{
 		var found = ZoneRules.Validate(zone);
-		var errors = found.Errors.Concat(refused).ToLookup(x => x.RecordId, x => x.Message);
-		var warnings = found.Warnings.ToLookup(x => x.RecordId, x => x.Message);
-
-		var rows = zone.Records
-			.Select(x => (
-				Type: RDataText.TypeOf(x.Data),
-				Row: Row(zone, x) with
-				{
-					Errors = x.Id == recordId ? [] : [.. errors[x.Id].Distinct()], // the form shows its own
-					Warnings = [.. warnings[x.Id]],
-					Form = x.Id == recordId ? form : M.None,
-				}))
-			.OrderBy(x => x.Row.Name, StringComparer.Ordinal)
-			.ThenBy(x => x.Row.Data, StringComparer.Ordinal);
-
 		return new(
 			Display(zone.Name),
 			Form.Text(zone.Serial),
@@ -204,14 +189,46 @@ public static class ZonePages
 			],
 			AddUrl: Links.Record(zone.Id, RecordForm.NewId),
 			Add: recordId == RecordForm.NewId ? form : M.None,
-			Groups:
-			[
-				.. Nameservers(zone).Concat(rows)
-					.GroupBy(x => x.Type, x => x.Row)
-					.OrderBy(x => TypeOrder.IndexOf(x.Key) is >= 0 and var i ? i : TypeOrder.Length)
-					.ThenBy(x => x.Key, StringComparer.Ordinal)
-					.Select(x => new RecordGroup(x.Key, [.. x])),
-			]);
+			Groups(zone, found with { Errors = [.. found.Errors, .. refused] }, form, recordId));
+	}
+
+	/// <summary>
+	/// Return a zone's records, with the nameservers that come from its providers.
+	/// </summary>
+	/// <param name="zone">The zone.</param>
+	/// <param name="found">The problems to show beside the records they are about.</param>
+	/// <param name="form">The form that is open.</param>
+	/// <param name="recordId">The record it edits, which shows its own errors, or an ID that no record has.</param>
+	/// <returns>The records, grouped by type.</returns>
+	internal static ImmutableArray<RecordGroup> Groups(
+		Zone zone,
+		Validation found,
+		Maybe<FormModel> form,
+		long recordId)
+	{
+		var errors = found.Errors.ToLookup(x => x.RecordId, x => x.Message);
+		var warnings = found.Warnings.ToLookup(x => x.RecordId, x => x.Message);
+
+		var rows = zone.Records
+			.Select(x => (
+				Type: RDataText.TypeOf(x.Data),
+				Row: Row(zone, x) with
+				{
+					Errors = x.Id == recordId ? [] : [.. errors[x.Id].Distinct()],
+					Warnings = [.. warnings[x.Id]],
+					Form = x.Id == recordId ? form : M.None,
+				}))
+			.OrderBy(x => x.Row.Name, StringComparer.Ordinal)
+			.ThenBy(x => x.Row.Data, StringComparer.Ordinal);
+
+		return
+		[
+			.. Nameservers(zone).Concat(rows)
+				.GroupBy(x => x.Type, x => x.Row)
+				.OrderBy(x => TypeOrder.IndexOf(x.Key) is >= 0 and var i ? i : TypeOrder.Length)
+				.ThenBy(x => x.Key, StringComparer.Ordinal)
+				.Select(x => new RecordGroup(x.Key, [.. x])),
+		];
 	}
 
 	private static IEnumerable<(string Type, RecordRow Row)> Nameservers(Zone zone) =>
