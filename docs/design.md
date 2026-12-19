@@ -325,7 +325,7 @@ Notes:
 | Icons | Bootstrap Icons, vendored SVG sprite |
 | Style | Functional core, imperative shell; Wrap `Result`/`Maybe` throughout. Needs **Wrap 3.0** (currently `3.0.0-rc.2`): 2.0.0 fails the AOT publish with a trim warning (IL2090 in `F.Format`). |
 | Storage | SQLite (WAL) via **Microsoft.Data.Sqlite with hand-written mapping functions** (no Dapper: its AOT generator's status on current .NET is unclear, and six tables don't need it) |
-| DI | Pure.DI (compile-time) |
+| DI | None: `Composition` builds the few objects the host needs by hand. Pure.DI was dropped, because it put its whole API, with 250 broken doc links, into our assembly for very little wiring. DryIoc was tried, and gives trim and AOT warnings ([#20](https://github.com/bfren/rivendell/issues/20)) |
 | DNS status checks | `dig` as a process (alongside `named-checkzone`, `named-compilezone` and `rndc`) |
 | Auth | Caddy forward-auth to Authentik; app trusts identity headers only from the proxy. Antiforgery tokens from ASP.NET Core, which work under Native AOT |
 | Container | Alpine; multi-stage build that compiles the AOT binary **on Alpine** (linux-musl-x64 / linux-musl-arm64) |
