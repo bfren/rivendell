@@ -1,0 +1,154 @@
+// Rivendell: DNS Zone Manager for BIND
+// Copyright (c) bfren - licensed under https://mit.bfren.dev/2026
+
+using System.Collections.Immutable;
+using System.Globalization;
+using System.Net;
+using Rivendell.Domain;
+using Wrap;
+using Wrap.Extensions;
+
+namespace Rivendell.App;
+
+/// <summary>
+/// A mark, with or without a name.
+/// </summary>
+/// <param name="Text">What to show, such as <c>Home ✓</c>.</param>
+/// <param name="Meaning">What the mark means, for those who can't see it or don't know it.</param>
+/// <param name="Css">The classes that colour it.</param>
+public sealed record StatusPill(string Text, string Meaning, string Css);
+
+/// <summary>
+/// What a status check found about one server, or the registrar.
+/// </summary>
+/// <param name="Name">What was checked.</param>
+/// <param name="Pill">The mark.</param>
+/// <param name="Details">What it found, with a line for each part.</param>
+public sealed record StatusRow(string Name, StatusPill Pill, ImmutableArray<string> Details);
+
+/// <summary>
+/// View model for the status of a zone.
+/// </summary>
+/// <param name="Checked">When it was last checked.</param>
+/// <param name="Rows">Home BIND, then each provider's nameservers, then the registrar.</param>
+public sealed record StatusCard(string Checked, ImmutableArray<StatusRow> Rows);
+
+/// <summary>
+/// Turns what a status check found into what the pages show.
+/// </summary>
+public static class StatusView
+{
+	private const string NotChecked =
+		"Not checked since the last change.";
+
+	/// <summary>
+	/// Return one mark each for home BIND, every provider and the registrar.
+	/// </summary>
+	/// <param name="zone">The zone as it is now.</param>
+	/// <param name="seen">What the last check found.</param>
+	/// <returns>The marks, in that order.</returns>
+	internal static ImmutableArray<StatusPill> Pills(Zone zone, Maybe<Observation> seen)
+	{
+		var serials = Serials(zone, seen);
+		return
+		[
+			Pill("Home ", Home(zone, serials).Mark),
+			.. zone.Providers.Select(x => ProviderPill(x, serials)),
+			Pill("Registrar ", Registrar(zone, seen).Mark),
+		];
+	}
+
+	/// <summary>
+	/// Return everything the last check found.
+	/// </summary>
+	/// <param name="zone">The zone as it is now.</param>
+	/// <param name="seen">What the last check found.</param>
+	/// <returns>The view model.</returns>
+	internal static StatusCard Card(Zone zone, Maybe<Observation> seen)
+	{
+		var serials = Serials(zone, seen);
+		return new(
+			seen.Match(
+				fNone: () => "Not checked yet",
+				fSome: x => "Checked " + x.At.ToString("u", F.DisplayCulture)),
+			[
+				Row("Home", Home(zone, serials)),
+				.. zone.Providers.SelectMany(x => Nameservers(x, serials)),
+				Row("Registrar", Registrar(zone, seen)),
+			]);
+	}
+
+	// the serials say nothing about a change made after they were looked up
+	private static Maybe<Observation> Serials(Zone zone, Maybe<Observation> seen) =>
+		seen.Filter(x => x.Serial == zone.Serial);
+
+	private static (Mark Mark, ImmutableArray<string> Details) Home(Zone zone, Maybe<Observation> serials) =>
+		serials.Match(
+			fNone: () => (Mark.Unknown, [NotChecked]),
+			fSome: x => (ZoneStatus.Home(x.Home, zone.Serial), ImmutableArray.Create(Describe(x.Home))));
+
+	private static (Mark Mark, ImmutableArray<string> Details) Nameserver(
+		IPAddress address,
+		Maybe<Observation> serials) =>
+		serials
+			.Bind(x => x.Nameservers.GetValueOrNone(address).Map(found => (Found: found, x.Home)))
+			.Match(
+				fNone: () => (Mark.Unknown, [NotChecked]),
+				fSome: x => (ZoneStatus.Nameserver(x.Found, x.Home), ImmutableArray.Create(Describe(x.Found))));
+
+	private static IEnumerable<StatusRow> Nameservers(Provider provider, Maybe<Observation> serials) =>
+		provider.NsAddresses.IsEmpty
+			? [Row(provider.Name, (Mark.Unknown, ["No nameserver addresses have been added to this provider."]))]
+			: provider.NsAddresses.Select(x => Row($"{provider.Name} {x}", Nameserver(x, serials)));
+
+	private static (Mark Mark, ImmutableArray<string> Details) Registrar(Zone zone, Maybe<Observation> seen) =>
+		seen.Match(
+			fNone: () => (Mark.Unknown, ["Not checked yet."]),
+			fSome: x => x.Registrar.Match(
+				fFail: f => (Mark.Unknown, [f.ToString()]),
+				fOk: listed => Registrar(zone, listed)));
+
+	private static (Mark Mark, ImmutableArray<string> Details) Registrar(Zone zone, ImmutableArray<DomainName> listed)
+	{
+		var (add, remove) = ZoneStatus.Registrar(zone, listed);
+		return add.IsEmpty && remove.IsEmpty
+			? (Mark.Same, ["Lists the same nameservers as Rivendell."])
+			: (
+				Mark.Different,
+				[
+					"Lists different nameservers from Rivendell, which is normal partway through a migration.",
+					.. Names("To add at the registrar: ", add),
+					.. Names("To remove at the registrar: ", remove),
+				]);
+	}
+
+	private static ImmutableArray<string> Names(string label, ImmutableArray<DomainName> names) =>
+		names.IsEmpty ? [] : [label + string.Join(", ", names.Select(ZonePages.Display))];
+
+	private static string Describe(Result<Maybe<uint>> serial) =>
+		serial switch
+		{
+			Ok<Maybe<uint>>(Some<uint>(var x)) => $"Serves serial {Form.Text(x)}.",
+			Ok<Maybe<uint>>(None) => "Answers, but does not serve this zone.",
+			Failure f => f.ToString(),
+		};
+
+	private static StatusPill ProviderPill(Provider provider, Maybe<Observation> serials)
+	{
+		ImmutableArray<Mark> marks = [.. provider.NsAddresses.Select(x => Nameserver(x, serials).Mark)];
+		var same = marks.Count(x => x == Mark.Same);
+		var count = marks.IsEmpty ? "" : string.Create(CultureInfo.InvariantCulture, $"{same}/{marks.Length} ");
+		return Pill($"{provider.Name} {count}", ZoneStatus.All(marks));
+	}
+
+	private static StatusRow Row(string name, (Mark Mark, ImmutableArray<string> Details) found) =>
+		new(name, Pill("", found.Mark), found.Details);
+
+	private static StatusPill Pill(string label, Mark mark) =>
+		mark switch
+		{
+			Mark.Same => new(label + "✓", "up to date", "bg-green-lt"),
+			Mark.Different => new(label + "✗", "different", "bg-yellow-lt"),
+			_ => new(label + "?", "not known", "bg-secondary-lt"),
+		};
+}

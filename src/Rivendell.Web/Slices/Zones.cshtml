@@ -17,14 +17,21 @@
     </div>
     <div class="table-responsive">
         <table class="table card-table">
-            <thead><tr><th>Name</th><th>Serial</th><th>Providers</th><th></th></tr></thead>
+            <thead><tr><th>Name</th><th>Serial</th><th>Status</th><th></th></tr></thead>
             <tbody>
                 @foreach (var zone in Model.Zones)
                 {
                     <tr>
                         <td><a href="@zone.Url">@zone.Name</a></td>
                         <td>@zone.Serial</td>
-                        <td>@zone.Providers</td>
+                        <td>
+                            <div class="badges-list">
+                                @foreach (var pill in zone.Status)
+                                {
+                                    @(await RenderPartialAsync<Pill, StatusPill>(pill))
+                                }
+                            </div>
+                        </td>
                         <td>@if (zone.Pending) { <span class="badge bg-yellow-lt">BIND not told yet</span> }</td>
                     </tr>
                 }

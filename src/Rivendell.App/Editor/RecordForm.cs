@@ -146,7 +146,12 @@ public static class RecordForm
 		from pending in deps.Pending(ct)
 		let own = refused.Where(x => x.RecordId.Match(fNone: () => true, fSome: id => id == recordId))
 		select ZonePages.Page(
-			zone, pending.Contains(zone.Name), Build(zone, recordId, type, values).With(own), recordId, refused);
+			zone,
+			pending.Contains(zone.Name),
+			deps.Seen(zone.Id),
+			Build(zone, recordId, type, values).With(own),
+			recordId,
+			refused);
 
 	private static Result<Record> Find(Zone zone, long recordId) =>
 		zone.Records.FirstOrNone(x => x.Id == recordId)

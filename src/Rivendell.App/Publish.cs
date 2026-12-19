@@ -151,6 +151,7 @@ public sealed record Saved(
 /// <param name="RemoveFiles">Deletes the files of a removed zone.</param>
 /// <param name="Reconfig">Makes BIND read <c>zones.conf</c>.</param>
 /// <param name="Reload">Makes BIND read a zone's file.</param>
+/// <param name="RequestCheck">Asks for a status check, without waiting for it.</param>
 /// <param name="Now">The time.</param>
 public sealed record PublishDeps(
 	Func<Func<SqliteTransaction, Task<Result<Saved>>>, CancellationToken, Task<Result<Saved>>> Save,
@@ -166,6 +167,7 @@ public sealed record PublishDeps(
 	Func<DomainName, Result<bool>> RemoveFiles,
 	Func<CancellationToken, Task<Result<bool>>> Reconfig,
 	Func<DomainName, CancellationToken, Task<Result<bool>>> Reload,
+	Action RequestCheck,
 	Func<DateTimeOffset> Now);
 
 /// <summary>
@@ -192,11 +194,13 @@ public static class Publish
 		// outside the transaction, because the commit can fail after the files are in place
 		var swaps = new Stack<Swap>();
 
-		return await deps.Save(tx => SaveAsync(tx, request, deps, swaps, ct), ct) switch
+		Result<Published> result = await deps.Save(tx => SaveAsync(tx, request, deps, swaps, ct), ct) switch
 		{
 			Ok<Saved>(var saved) => new Published(saved.Zones, saved.Warnings, await TellBindAsync(saved, deps, ct)),
 			Failure failure => UndoAll(swaps, deps, failure),
 		};
+		result.Inspect(_ => deps.RequestCheck());
+		return result;
 	}
 
 	/// <summary>

@@ -21,6 +21,7 @@ namespace Rivendell.App;
 /// <param name="Check">Runs <c>named-checkzone</c> on the text of a zone file.</param>
 /// <param name="Compile">Runs <c>named-compilezone</c> on the text of a zone file from another server.</param>
 /// <param name="Publish">Makes a change, as <see cref="Publisher.PublishAsync"/> does.</param>
+/// <param name="Seen">Returns what the last status check found about a zone, given its ID.</param>
 public sealed record EditorDeps(
 	Func<CancellationToken, Task<Result<ImmutableArray<Zone>>>> Zones,
 	Func<long, CancellationToken, Task<Result<Zone>>> Zone,
@@ -30,4 +31,5 @@ public sealed record EditorDeps(
 	Func<CancellationToken, Task<Result<ImmutableArray<DomainName>>>> Pending,
 	Func<DomainName, string, CancellationToken, Task<Result<ZoneCheck>>> Check,
 	Func<DomainName, string, CancellationToken, Task<Result<CompiledZone>>> Compile,
-	Func<PublishRequest, Task<Result<Published>>> Publish);
+	Func<PublishRequest, Task<Result<Published>>> Publish,
+	Func<long, Maybe<Observation>> Seen);

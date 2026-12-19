@@ -26,6 +26,27 @@
     </div>
 </div>
 <div class="card mb-3">
+    <div class="card-header">
+        <h2 class="card-title">Status</h2>
+        <div class="card-actions text-secondary">@Model.Status.Checked</div>
+    </div>
+    <div class="table-responsive">
+        <table class="table card-table">
+            <thead><tr><th>Where</th><th>Status</th><th class="w-50">Details</th></tr></thead>
+            <tbody>
+                @foreach (var row in Model.Status.Rows)
+                {
+                    <tr>
+                        <td>@row.Name</td>
+                        <td>@(await RenderPartialAsync<Pill, StatusPill>(row.Pill))</td>
+                        <td class="text-break">@foreach (var line in row.Details) { <div>@line</div> }</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
+<div class="card mb-3">
     <div class="card-body">
         @if (Model.Add is Some<FormModel>(var add))
         {
