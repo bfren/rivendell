@@ -423,7 +423,7 @@ CREATE TABLE setting (key TEXT NOT NULL PRIMARY KEY, value TEXT NOT NULL);
 -- Later (dyndns2 endpoint)
 CREATE TABLE ddns_token (
     id           INTEGER PRIMARY KEY,
-    record_id    INTEGER NOT NULL REFERENCES record(id) ON DELETE CASCADE,
+    record_id    INTEGER NOT NULL REFERENCES record(id) DEFERRABLE INITIALLY DEFERRED, -- see below
     token_hash   TEXT    NOT NULL,    -- store a hash, never the token
     created_at   TEXT    NOT NULL,
     last_used_at TEXT    NULL
@@ -432,7 +432,7 @@ CREATE TABLE ddns_token (
 
 - **Every table is `STRICT`**, so SQLite refuses a value of the wrong type.
 - **Migrations** run at start-up, before the app takes requests. Each is a file in `src/Rivendell.Data/Migrations/`, listed in `Migrations.All`, and runs once in its own transaction. SQLite's `PRAGMA user_version` holds the number of the last one. SimpleMigrations was tried and dropped: it finds migrations by reflection, so it crashes under Native AOT ([#10](https://github.com/bfren/rivendell/issues/10)). There are no down migrations: to go back, restore a backup of the database.
-- **Saving a zone deletes its records and inserts them again**, keeping their IDs. Updating them one at a time would break the unique constraint when two records swap values. `ddns_token` must not cascade from `record` while that is so, or every save would delete the tokens.
+- **Saving a zone deletes its records and inserts them again**, keeping their IDs. Updating them one at a time would break the unique constraint when two records swap values. So the foreign key of `ddns_token` must be deferred, not cascade: cascading would delete the tokens on every save. A record's tokens must then be deleted before the record is.
 - **IDs of deleted zones and records are never used again**, so an old browser tab can't edit the wrong one.
 
 Secrets (TSIG, rndc, WireGuard and DNSSEC keys) are **never** stored in SQLite or git. They live in key files (mode 0600) mounted into the containers. The database refers to keys by name only.
