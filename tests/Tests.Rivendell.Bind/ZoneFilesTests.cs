@@ -1,0 +1,120 @@
+// Rivendell: Unit Tests
+// Copyright (c) bfren - licensed under https://mit.bfren.dev/2026
+
+using Rivendell.Domain;
+using static Rivendell.Domain.Tests.Zones;
+
+namespace Rivendell.Bind.Tests;
+
+/// <summary>
+/// Putting files in place and back, with no real tools.
+/// </summary>
+public sealed class ZoneFilesTests : IDisposable
+{
+	private readonly DirectoryInfo folder =
+		Directory.CreateTempSubdirectory("rivendell-tests-");
+
+	private BindPaths Paths =>
+		new(folder.FullName);
+
+	private string ZonePath =>
+		Paths.ZonePath(ExampleCom);
+
+	private static CancellationToken Ct =>
+		TestContext.Current.CancellationToken;
+
+	[Fact]
+	public async Task Undo_Puts_The_Previous_File_Back()
+	{
+		// Arrange
+		(await PutAsync("one")).AssertOk();
+
+		// Act
+		var swap = (await PutAsync("two")).AssertOk();
+		var during = await File.ReadAllTextAsync(ZonePath, Ct);
+		var result = ZoneFiles.Undo(swap);
+
+		// Assert
+		result.AssertOk();
+		Assert.Equal("two", during);
+		Assert.Equal("one", await File.ReadAllTextAsync(ZonePath, Ct));
+	}
+
+	[Fact]
+	public async Task Undo_Deletes_A_File_That_Replaced_Nothing()
+	{
+		// Arrange
+		var swap = (await PutAsync("one")).AssertOk();
+
+		// Act
+		var result = ZoneFiles.Undo(swap);
+
+		// Assert
+		result.AssertOk();
+		Assert.False(File.Exists(ZonePath));
+	}
+
+	[Theory]
+	[InlineData(0)] // the tool refuses the file
+	[InlineData(1)] // the tool can't be run
+	public async Task A_File_That_Can_Not_Be_Checked_Is_Not_Put_In_Place(int how)
+	{
+		// Arrange
+		(await PutAsync("one")).AssertOk();
+		Result<ProcessOutput>[] results = [new ProcessOutput(1, "line 2: ", "bad"), R.Fail("no such tool")];
+
+		// Act
+		var result = await PutAsync("two", results[how]);
+
+		// Assert
+		result.AssertFailure();
+		Assert.Equal("one", await File.ReadAllTextAsync(ZonePath, Ct));
+	}
+
+	[Fact]
+	public async Task A_Refused_File_Returns_Everything_The_Tool_Printed()
+	{
+		var result = await PutAsync("one", new ProcessOutput(1, "line 2: ", "bad\n"));
+
+		Assert.Equal("named-checkzone failed: line 2: bad", result.AssertFailure().ToString());
+	}
+
+	[Fact]
+	public async Task A_File_Is_Current_Only_If_It_Holds_Exactly_The_Text()
+	{
+		(await ZoneFiles.IsCurrentAsync(ZonePath, "one", Ct)).AssertFalse();
+		(await PutAsync("one")).AssertOk();
+
+		(await ZoneFiles.IsCurrentAsync(ZonePath, "one", Ct)).AssertTrue();
+		(await ZoneFiles.IsCurrentAsync(ZonePath, "one\n", Ct)).AssertFalse();
+	}
+
+	[Fact]
+	public async Task RemoveZone_Deletes_What_Bind_Made_But_Not_Another_Zones_Files()
+	{
+		// Arrange
+		var other = Paths.ZonePath(Name("example.com.db.example"));
+		(await PutAsync("one")).AssertOk();
+		(await PutAsync("two")).AssertOk();
+		foreach (var path in (string[])[ZonePath + ".signed", ZonePath + ".signed.jnl", ZonePath + ".jbk", other])
+		{
+			await File.WriteAllTextAsync(path, "", Ct);
+		}
+
+		// Act
+		var result = ZoneFiles.RemoveZone(Paths, ExampleCom);
+
+		// Assert
+		result.AssertOk();
+		Assert.Equal([Path.GetFullPath(other)], Directory.GetFiles(Path.GetDirectoryName(ZonePath)!));
+	}
+
+	public void Dispose() =>
+		folder.Delete(recursive: true);
+
+	private Task<Result<Swap>> PutAsync(string text) =>
+		PutAsync(text, new ProcessOutput(0, "OK", ""));
+
+	private Task<Result<Swap>> PutAsync(string text, Result<ProcessOutput> output) =>
+		ZoneFiles.PutZoneAsync(Paths, (_, _, _) => output.AsTask(), ExampleCom, text, Ct);
+}
