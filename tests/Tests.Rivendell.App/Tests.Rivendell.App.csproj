@@ -3,6 +3,10 @@
     <RootNamespace>Rivendell.App.Tests</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
+    <!-- the example zone and providers -->
+    <Compile Include="..\Tests.Rivendell.Domain\Zones.cs" Link="Zones.cs" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\..\src\Rivendell.App\Rivendell.App.csproj" />
   </ItemGroup>
 </Project>

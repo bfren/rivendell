@@ -1,0 +1,135 @@
+// Rivendell: Unit Tests
+// Copyright (c) bfren - licensed under https://mit.bfren.dev/2026
+
+using Microsoft.Data.Sqlite;
+using Rivendell.Bind;
+using Rivendell.Data;
+using Rivendell.Domain;
+using static Rivendell.Domain.Tests.Zones;
+
+namespace Rivendell.App.Tests;
+
+/// <summary>
+/// The publish pipeline with a real database and real files, in a temporary folder, and BIND's tools replaced.
+/// </summary>
+internal sealed class PublishFixture : IDisposable
+{
+	internal static readonly DateTimeOffset Now =
+		new(2026, 12, 19, 12, 0, 0, TimeSpan.Zero);
+
+	private readonly DirectoryInfo folder =
+		Directory.CreateTempSubdirectory("rivendell-tests-");
+
+	static PublishFixture() =>
+		Db.Init();
+
+	private PublishFixture() =>
+		Deps = App.Deps.ForPublish(new(Database, Paths.Directory), RunAsync) with { Now = () => Now };
+
+	internal static CancellationToken Ct =>
+		TestContext.Current.CancellationToken;
+
+	internal string Database =>
+		$"Data Source={Path.Combine(folder.FullName, "test.db")};Pooling=False";
+
+	internal BindPaths Paths =>
+		new(Path.Combine(folder.FullName, "bind"));
+
+	internal PublishDeps Deps { get; set; }
+
+	/// <summary>
+	/// Gets the tools that were run: the name, then the first argument of an rndc command and any zone.
+	/// </summary>
+	internal List<string> Calls { get; } =
+		[];
+
+	/// <summary>
+	/// Gets the tools that fail, such as <c>named-checkzone</c> or <c>rndc reload</c>.
+	/// </summary>
+	internal HashSet<string> Broken { get; } =
+		[];
+
+	internal static async Task<PublishFixture> CreateAsync()
+	{
+		var fixture = new PublishFixture();
+		(await Migrator.MigrateAsync(fixture.Database, Ct)).AssertOk();
+		return fixture;
+	}
+
+	internal Task<Result<Published>> PublishAsync(PublishRequest request) =>
+		Publish.HandleAsync(request, Deps, Ct);
+
+	/// <summary>
+	/// Add the example zone with a name, then forget the tools that were run.
+	/// </summary>
+	internal async Task<Zone> AddAsync(string name = "example.com")
+	{
+		var zone = (await PublishAsync(await NewZoneAsync(name))).AssertOk().Zone;
+		Calls.Clear();
+		return zone;
+	}
+
+	internal async Task<AddZone> NewZoneAsync(string name = "example.com")
+	{
+		var saved = (await Db.ReadAsync(Database, tx => ProviderStore.AllAsync(tx, Ct), Ct)).AssertOk();
+		var provider = saved.IsEmpty
+			? (await WriteAsync(tx => ProviderStore.SaveAsync(tx, Hetzner with { Id = 0 }, Ct))).AssertOk()
+			: saved[0];
+		return new(
+			With(Rec(-1, "www", "A", "192.0.2.1")) with { Name = Name(name), Serial = 0, Providers = [provider] },
+			PublishReason.Import);
+	}
+
+	/// <summary>
+	/// Return a change that replaces the zone's records with one address.
+	/// </summary>
+	internal static EditZone SetAddress(Zone zone, string address, string reason = PublishReason.Edit) =>
+		new(zone.Id, x => x with { Records = [Rec(-1, "www", "A", address)] }, reason);
+
+	internal async Task<List<string>> SyncAsync()
+	{
+		var log = new List<string>();
+		await Sync.RunAsync(Deps, f => log.Add(f.ToString()), Ct);
+		return log;
+	}
+
+	internal async Task<Zone> LoadAsync(long id) =>
+		(await Db.ReadAsync(Database, tx => ZoneStore.LoadAsync(tx, id, Ct), Ct)).AssertOk();
+
+	internal async Task<IEnumerable<Snapshot>> HistoryAsync(long id) =>
+		(await Db.ReadAsync(Database, tx => SnapshotStore.ListAsync(tx, id, Ct), Ct)).AssertOk();
+
+	internal async Task<IEnumerable<string>> PendingAsync() =>
+		(await Deps.Pending(Ct)).AssertOk().Select(x => x.Value);
+
+	internal Task<Result<T>> WriteAsync<T>(Func<SqliteTransaction, Task<Result<T>>> f) =>
+		Db.WriteAsync(Database, f, Ct);
+
+	internal string ZoneText(string name = "example.com") =>
+		File.ReadAllText(Paths.ZonePath(Name(name)));
+
+	internal string ConfText() =>
+		File.ReadAllText(Paths.ConfPath);
+
+	/// <summary>
+	/// Assert that the database, zone file and zones.conf hold what was there before.
+	/// </summary>
+	internal async Task AssertUnchangedAsync(Zone before, string zoneText, string confText)
+	{
+		Assert.Equal(before.Serial, (await LoadAsync(before.Id)).Serial);
+		Assert.Single(await HistoryAsync(before.Id));
+		Assert.Empty(await PendingAsync());
+		Assert.Equal(zoneText, ZoneText());
+		Assert.Equal(confText, ConfText());
+	}
+
+	public void Dispose() =>
+		folder.Delete(recursive: true);
+
+	private Task<Result<ProcessOutput>> RunAsync(string tool, IReadOnlyList<string> args, CancellationToken ct)
+	{
+		Calls.Add(tool == "rndc" ? $"{tool} {string.Join(' ', args)}" : tool);
+		var broken = Broken.Contains(tool) || Broken.Contains($"{tool} {args[0]}");
+		return R.Wrap(new ProcessOutput(broken ? 1 : 0, "", broken ? "it is broken" : "")).AsTask();
+	}
+}
