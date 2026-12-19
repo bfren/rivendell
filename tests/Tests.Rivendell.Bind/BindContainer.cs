@@ -6,8 +6,8 @@ using Rivendell.Domain;
 namespace Rivendell.Bind.Tests;
 
 /// <summary>
-/// BIND running in a container that shares a temporary folder with the tests, with the versions of its tools that
-/// the app image has. Without Docker, the tests are skipped, except in CI, where they fail.
+/// BIND running in a container with a copy of a temporary folder of the tests, and the versions of its tools that the
+/// app image has. Without Docker, the tests are skipped, except in CI, where they fail.
 /// </summary>
 public sealed class BindContainer : IAsyncLifetime
 {
@@ -39,11 +39,14 @@ public sealed class BindContainer : IAsyncLifetime
 	private string[] docker =
 		[];
 
+	private string source =
+		"";
+
 	private string id =
 		"";
 
 	/// <summary>
-	/// Gets the paths of the shared folder, which are the same in the container.
+	/// Gets the paths of the temporary folder, which are the same in the container.
 	/// </summary>
 	internal BindPaths Paths =>
 		new(folder.FullName.Replace('\\', '/'));
@@ -56,18 +59,25 @@ public sealed class BindContainer : IAsyncLifetime
 			return;
 		}
 
-		// the container sees the folder at /bind. A link gives it the same path as here, even a Windows path, which
-		// is then relative to /, the working directory
+		// the copy has the same path as here, even a Windows path, which is then relative to /, the working directory.
+		// docker cp cuts the times of the files to whole seconds, and BIND only reloads a zone if its file is newer, so
+		// the files are copied again to get new times. A link then changes them all at once, as BIND may be reading
+		var copy =
+			$"""
+			set -e
+			new=$(mktemp -d)
+			cp -r /copy/. "$new"
+			rm -r /copy
+			mkdir -p "$(dirname "/{Paths.Directory}")"
+			ln -s "$new" /next
+			mv -T /next "/{Paths.Directory}"
+			""";
 		var setup =
 			$"""
 			set -e
 			apk add --no-cache bind bind-tools
 			chown root:root /etc/bind/rndc.key
-			mkdir -p "$(dirname "/{Paths.Directory}")"
-			ln -s /bind "/{Paths.Directory}"
-			chmod 755 /bind
-			cp /bind/named.conf /etc/bind/named.conf
-			touch /bind/zones.conf
+			cp "/{Paths.Directory}/named.conf" /etc/bind/named.conf
 			named -g -c /etc/bind/named.conf > /tmp/named.log 2>&1 &
 			for i in $(seq 50); do rndc status > /dev/null 2>&1 && exit 0; sleep 0.1; done
 			cat /tmp/named.log
@@ -75,12 +85,14 @@ public sealed class BindContainer : IAsyncLifetime
 			""";
 		var conf = NamedConf + $"\ninclude \"{Paths.ConfPath}\";\n";
 		await File.WriteAllTextAsync(Path.Combine(folder.FullName, "named.conf"), conf);
+		await File.WriteAllTextAsync(Paths.ConfPath, "");
+		await File.WriteAllTextAsync(Path.Combine(folder.FullName, "copy.sh"), copy.ReplaceLineEndings("\n"));
 		await File.WriteAllTextAsync(Path.Combine(folder.FullName, "setup.sh"), setup.ReplaceLineEndings("\n"));
 
-		var mount = await MountPathAsync() + ":/bind";
-		id = await DockerAsync(
-			"run", "--detach", "--rm", "--workdir", "/", "--volume", mount, "--entrypoint", "sleep", Image, "600");
-		await DockerAsync("exec", id, "sh", "/bind/setup.sh");
+		source = await SourcePathAsync() + "/.";
+		id = await DockerAsync("run", "--detach", "--rm", "--workdir", "/", "--entrypoint", "sleep", Image, "600");
+		await CopyAsync();
+		await DockerAsync("exec", id, "sh", $"/{Paths.Directory}/setup.sh");
 	}
 
 	public async ValueTask DisposeAsync()
@@ -94,9 +106,9 @@ public sealed class BindContainer : IAsyncLifetime
 	}
 
 	/// <summary>
-	/// Run a tool in the container, as the app runs it on its own machine.
+	/// Run a tool in the container, as the app runs it on its own machine, on the files as they are now.
 	/// </summary>
-	internal Task<Result<ProcessOutput>> RunAsync(string tool, IReadOnlyList<string> args, CancellationToken ct)
+	internal async Task<Result<ProcessOutput>> RunAsync(string tool, IReadOnlyList<string> args, CancellationToken ct)
 	{
 		if (id.Length == 0)
 		{
@@ -104,7 +116,8 @@ public sealed class BindContainer : IAsyncLifetime
 			Assert.Fail("Docker is not available, and CI must run these tests.");
 		}
 
-		return Proc.RunAsync(docker[0], [.. docker[1..], "exec", id, tool, .. args], ct);
+		await CopyAsync();
+		return await Proc.RunAsync(docker[0], [.. docker[1..], "exec", id, tool, .. args], ct);
 	}
 
 	/// <summary>
@@ -132,7 +145,14 @@ public sealed class BindContainer : IAsyncLifetime
 		return [];
 	}
 
-	private async Task<string> MountPathAsync() =>
+	// not a shared folder: Docker on macOS shares only some folders, and shows a file that was replaced too late (#30)
+	private async Task CopyAsync()
+	{
+		await DockerAsync("cp", source, id + ":/copy");
+		await DockerAsync("exec", id, "sh", "/copy/copy.sh");
+	}
+
+	private async Task<string> SourcePathAsync() =>
 		docker[0] == "wsl"
 			? await MustRunAsync("wsl", ["--exec", "wslpath", "-a", Paths.Directory])
 			: Paths.Directory;
