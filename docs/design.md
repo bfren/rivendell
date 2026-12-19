@@ -493,14 +493,14 @@ Using Wrap, steps 2–9 form one railway: each step returns a `Result`, and the 
 Errors block publishing. Warnings are shown but allowed. `Validate` returns both lists, each problem naming its record and field (§4.4), and the publish pipeline turns any errors into a single `Failure` ([#5](https://github.com/bfren/rivendell/issues/5)).
 
 - **Owner names:** labels of 1–63 octets; the whole name at most 253; letters, digits and hyphen, plus `_` for service labels; `*` only as the whole leftmost label.
-- **Host names:** the owners of A, AAAA and MX records, and the targets of MX, SRV and NS, can't have underscores, or a hyphen at either end of a label. BIND refuses to load the whole zone otherwise.
+- **Host names:** the owners of A, AAAA and MX records, the targets of MX, SRV and NS, the providers' nameservers and the domain of the SOA contact can't have underscores, or a hyphen at either end of a label. BIND refuses to load the whole zone otherwise.
 - **Targets:** stored absolute. The UI accepts `host`, `host.example.com` or `host.example.com.` and normalises, which prevents the classic missing-dot bug. A name with no dot is relative to the zone; a name with a dot is already complete, so `a.b` in `example.com` is `a.b.`, not `a.b.example.com.`.
 - **CNAME:** not at the apex; nothing else may exist at the same name; at most one CNAME per name.
 - **Apex NS:** generated from providers and never user-editable. User NS records are allowed only *below* the apex (delegations). Warn when a delegation needs glue and has none.
 - **MX/SRV/NS targets:** must be names, not IP literals. Warn if the target is a CNAME inside this zone (RFC 2181 §10.3). Null MX `0 .` is allowed (RFC 7505).
 - **RRset TTL consistency:** every record in an RRset (same name and type) shares one TTL (RFC 2181 §5.2). Editing one record's TTL updates the whole set, with a prompt.
 - **Duplicates:** an identical name/type/rdata is rejected.
-- **TXT:** any length. It is split into ≤255-octet strings on render, with `"` and `\` escaped.
+- **TXT:** any length. It is split into ≤255-octet strings on render, with `"` and `\` escaped. Several strings are joined into one when parsed, as SPF and DKIM need. That changes a record that uses them as separate values, such as DNS-SD's `"a=1" "b=2"`, so the import preview warns about any record with several strings that total 255 octets or less ([#7](https://github.com/bfren/rivendell/pull/7)).
 - **CAA:** flags 0 or 128; tags `issue`, `issuewild` and `iodef` get guided fields; others go through `Raw`.
 - **TTL:** one of 60, 120, 300, 900, 1800, 3600, 10800, 21600 or 86400 (the choices 1984 offers, plus 60). Any other value is an error. DDNS records default to 300. Import rounds other values down to the nearest of these (or up to 60) and shows the change in the preview.
 - **Data:** must be the same after being rendered and parsed again, so nothing typed into a record can change another line of the zone file.
