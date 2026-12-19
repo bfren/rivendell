@@ -10,7 +10,7 @@ published to external secondary providers. See [docs/design.md](docs/design.md).
 | `Rivendell.Domain` | Pure: types, parsing, validation, rendering, serials |
 | `Rivendell.Bind` | Effects: zone files, `named-checkzone`, `named-checkconf`, `rndc`, `dig` |
 | `Rivendell.Data` | Effects: SQLite |
-| `Rivendell.App` | Host-agnostic handlers, view models, the background publisher, composition (Pure.DI) |
+| `Rivendell.App` | Host-agnostic handlers, view models, the background publisher, composition |
 | `Rivendell.Web` | ASP.NET adapter: route table, parsing, `Result` → response, RazorSlices views |
 
 ## Build and test
