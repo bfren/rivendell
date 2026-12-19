@@ -64,7 +64,7 @@ internal sealed class PublishFixture : IDisposable
 	/// </summary>
 	internal async Task<Zone> AddAsync(string name = "example.com")
 	{
-		var zone = (await PublishAsync(await NewZoneAsync(name))).AssertOk().Zone;
+		var zone = (await PublishAsync(await NewZoneAsync(name))).AssertOk().Zones[0];
 		Calls.Clear();
 		return zone;
 	}
@@ -121,6 +121,26 @@ internal sealed class PublishFixture : IDisposable
 		Assert.Empty(await PendingAsync());
 		Assert.Equal(zoneText, ZoneText());
 		Assert.Equal(confText, ConfText());
+	}
+
+	/// <summary>
+	/// Return everything a publish can change, as text to compare: every provider and zone, the number of times each
+	/// zone was published, the zones that are pending, and the files that BIND reads.
+	/// </summary>
+	internal async Task<List<string>> StateAsync()
+	{
+		var providers = (await Db.ReadAsync(Database, tx => ProviderStore.AllAsync(tx, Ct), Ct)).AssertOk();
+		var zones = (await Deps.Zones(Ct)).AssertOk();
+		var state = providers
+			.Select(x => $"{x.Name} {string.Join(' ', x.NsNames)} {string.Join(' ', x.TransferIps)} {x.TsigKey}")
+			.ToList();
+		foreach (var zone in zones)
+		{
+			state.Add($"{zone.Name} {zone.Serial} {(await HistoryAsync(zone.Id)).Count()}");
+			state.Add(await File.ReadAllTextAsync(Paths.ZonePath(zone.Name), Ct));
+		}
+
+		return [.. state, .. await PendingAsync(), ConfText()];
 	}
 
 	public void Dispose() =>

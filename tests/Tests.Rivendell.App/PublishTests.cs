@@ -22,14 +22,14 @@ public class PublishTests
 		// Assert
 		var published = result.AssertOk();
 		published.NotReloaded.AssertNone();
-		Assert.Equal(2026121900u, published.Zone.Serial);
-		Assert.Equal(ZoneFile.Render(await fixture.LoadAsync(published.Zone.Id)), fixture.ZoneText());
+		Assert.Equal(2026121900u, published.Zones[0].Serial);
+		Assert.Equal(ZoneFile.Render(await fixture.LoadAsync(published.Zones[0].Id)), fixture.ZoneText());
 		Assert.Contains("zone \"example.com\"", fixture.ConfText());
 		Assert.Equal(
 			["named-checkzone", "named-checkconf", "rndc reconfig", "rndc reload example.com"],
 			fixture.Calls);
 		Assert.Empty(await fixture.PendingAsync());
-		var snapshot = Assert.Single(await fixture.HistoryAsync(published.Zone.Id));
+		var snapshot = Assert.Single(await fixture.HistoryAsync(published.Zones[0].Id));
 		Assert.Equal((2026121900u, "import"), (snapshot.Serial, snapshot.Reason));
 	}
 
@@ -44,7 +44,7 @@ public class PublishTests
 		var result = await fixture.PublishAsync(SetAddress(zone, "192.0.2.2"));
 
 		// Assert
-		Assert.Equal(zone.Serial + 1, result.AssertOk().Zone.Serial);
+		Assert.Equal(zone.Serial + 1, result.AssertOk().Zones[0].Serial);
 		Assert.Contains("www 3600 IN A 192.0.2.2\n", fixture.ZoneText());
 		Assert.Equal(["named-checkzone", "rndc reload example.com"], fixture.Calls);
 	}
@@ -225,7 +225,7 @@ public class PublishTests
 		var published = result.AssertOk();
 		Assert.Contains("it is broken", published.NotReloaded.AssertSome().ToString());
 		Assert.Equal(["example.com."], await fixture.PendingAsync());
-		Assert.Single(await fixture.HistoryAsync(published.Zone.Id));
+		Assert.Single(await fixture.HistoryAsync(published.Zones[0].Id));
 	}
 
 	[Fact]
@@ -240,6 +240,6 @@ public class PublishTests
 			new EditZone(zone.Id, x => x with { Serial = 1 }, PublishReason.Restore));
 
 		// Assert
-		Assert.Equal(zone.Serial + 1, result.AssertOk().Zone.Serial);
+		Assert.Equal(zone.Serial + 1, result.AssertOk().Zones[0].Serial);
 	}
 }

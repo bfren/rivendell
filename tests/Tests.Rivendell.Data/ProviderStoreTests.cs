@@ -36,6 +36,20 @@ public class ProviderStoreTests
 	}
 
 	[Fact]
+	public async Task One_Provider_Is_Loaded_By_Id()
+	{
+		using var db = await TestDb.CreateAsync();
+		await SaveAsync(db, Hetzner with { Id = 0 });
+		var freeDns = await SaveAsync(db, FreeDns with { Id = 0 });
+
+		var loaded = await db.ReadAsync(tx => ProviderStore.LoadAsync(tx, freeDns.Id, TestDb.Ct));
+		var missing = await db.ReadAsync(tx => ProviderStore.LoadAsync(tx, freeDns.Id + 1, TestDb.Ct));
+
+		AssertSame(freeDns, loaded.AssertOk());
+		missing.AssertFailure().AssertKind(FailureKind.NotFound);
+	}
+
+	[Fact]
 	public async Task Two_Providers_Cannot_Have_The_Same_Name()
 	{
 		using var db = await TestDb.CreateAsync();
