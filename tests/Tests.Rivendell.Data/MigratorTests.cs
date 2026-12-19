@@ -1,0 +1,93 @@
+// Rivendell: Unit Tests
+// Copyright (c) bfren - licensed under https://mit.bfren.dev/2026
+
+namespace Rivendell.Data.Tests;
+
+public class MigratorTests
+{
+	private static readonly Migration AddA =
+		new(1, "Add a", "CREATE TABLE a (x INTEGER)");
+
+	private static readonly Migration AddB =
+		new(2, "Add b", "CREATE TABLE b (x INTEGER)");
+
+	[Fact]
+	public void Migrations_Are_Numbered_From_One_With_No_Gaps()
+	{
+		Assert.Equal(Enumerable.Range(1, Migrations.All.Length), Migrations.All.Select(x => x.Version));
+	}
+
+	[Fact]
+	public async Task Migrates_A_New_Database_And_Turns_On_Wal()
+	{
+		using var db = new TestDb();
+
+		var result = await Migrator.MigrateAsync(db.ConnectionString, TestDb.Ct);
+
+		Assert.Equal(Migrations.All.Length, result.AssertOk());
+		Assert.Equal(Migrations.All.Length, await db.ScalarAsync("PRAGMA user_version"));
+		Assert.Equal(1, await db.ScalarAsync("SELECT journal_mode = 'wal' FROM pragma_journal_mode"));
+	}
+
+	[Fact]
+	public async Task Migrating_Again_Keeps_The_Data()
+	{
+		using var db = await TestDb.CreateAsync();
+		await db.ExecuteAsync("INSERT INTO setting (key, value) VALUES ('home.ipv4', '192.0.2.1')");
+
+		(await Migrator.MigrateAsync(db.ConnectionString, TestDb.Ct)).AssertOk();
+
+		Assert.Equal(1, await db.ScalarAsync("SELECT count(*) FROM setting"));
+	}
+
+	[Fact]
+	public async Task Runs_Only_The_New_Migrations()
+	{
+		using var db = new TestDb();
+		(await Migrator.MigrateAsync(db.ConnectionString, [AddA], TestDb.Ct)).AssertOk();
+
+		// would fail if it ran AddA again, because the table exists
+		var result = await Migrator.MigrateAsync(db.ConnectionString, [AddA, AddB], TestDb.Ct);
+
+		Assert.Equal(2, result.AssertOk());
+		Assert.Equal(2, await db.ScalarAsync("PRAGMA user_version"));
+	}
+
+	[Fact]
+	public async Task A_Failed_Migration_Changes_Nothing_And_Keeps_Those_Before_It()
+	{
+		using var db = new TestDb();
+		var broken = AddB with { Sql = AddB.Sql + "; CREATE TABLE a (x INTEGER)" };
+
+		var failure = (await Migrator.MigrateAsync(db.ConnectionString, [AddA, broken], TestDb.Ct)).AssertFailure();
+
+		Assert.Contains("Migration 2 (Add b) failed", failure.ToString(), StringComparison.Ordinal);
+		Assert.Equal(1, await db.ScalarAsync("PRAGMA user_version"));
+		Assert.Equal(1, await db.ScalarAsync("SELECT count(*) FROM sqlite_schema WHERE name IN ('a', 'b')"));
+
+		Assert.Equal(2, (await Migrator.MigrateAsync(db.ConnectionString, [AddA, AddB], TestDb.Ct)).AssertOk());
+	}
+
+	[Fact]
+	public async Task Refuses_A_Database_From_A_Newer_Version()
+	{
+		using var db = new TestDb();
+		(await Migrator.MigrateAsync(db.ConnectionString, [AddA, AddB], TestDb.Ct)).AssertOk();
+
+		var failure = (await Migrator.MigrateAsync(db.ConnectionString, [AddA], TestDb.Ct)).AssertFailure();
+
+		Assert.Contains("The database is at version 2", failure.ToString(), StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public async Task Two_Copies_Starting_Together_Both_Succeed()
+	{
+		using var db = new TestDb();
+
+		var results = await Task.WhenAll(
+			Enumerable.Range(0, 4).Select(_ =>
+				Task.Run(() => Migrator.MigrateAsync(db.ConnectionString, TestDb.Ct), TestDb.Ct)));
+
+		Assert.All(results, x => x.AssertOk());
+	}
+}

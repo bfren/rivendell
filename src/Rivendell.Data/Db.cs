@@ -39,4 +39,93 @@ public static class Db
 			return R.Fail("SQLite error: " + e.Message);
 		}
 	}
+
+	/// <summary>
+	/// Run a function in a transaction for reading, so everything it reads is from the same moment.
+	/// </summary>
+	/// <typeparam name="T">The value type.</typeparam>
+	/// <param name="connectionString">The SQLite connection string.</param>
+	/// <param name="f">The function.</param>
+	/// <param name="ct">Cancellation token.</param>
+	/// <returns>The function's result, or a failure if it or the database threw an exception.</returns>
+	public static Task<Result<T>> ReadAsync<T>(
+		string connectionString,
+		Func<SqliteTransaction, Task<Result<T>>> f,
+		CancellationToken ct) =>
+		RunAsync(connectionString, deferred: true, f, ct);
+
+	/// <summary>
+	/// Run a function in a transaction for writing. Commit if it returns a value, and roll back if it returns a
+	/// failure or throws.
+	/// </summary>
+	/// <remarks>
+	/// Other writers wait until it finishes. The function can do other work that must succeed before the commit, such
+	/// as putting a zone file in place, but the commit itself can still fail after that.
+	/// </remarks>
+	/// <typeparam name="T">The value type.</typeparam>
+	/// <param name="connectionString">The SQLite connection string.</param>
+	/// <param name="f">The function.</param>
+	/// <param name="ct">Cancellation token.</param>
+	/// <returns>
+	/// The function's result, or a failure if it or the database threw an exception. After any failure, nothing was
+	/// saved.
+	/// </returns>
+	public static Task<Result<T>> WriteAsync<T>(
+		string connectionString,
+		Func<SqliteTransaction, Task<Result<T>>> f,
+		CancellationToken ct) =>
+		RunAsync(connectionString, deferred: false, f, ct);
+
+	/// <summary>
+	/// Switch the database to write-ahead logging, so reading never waits for writing. The database file keeps the
+	/// setting, which can't be changed in a transaction.
+	/// </summary>
+	/// <param name="connectionString">The SQLite connection string.</param>
+	/// <param name="ct">Cancellation token.</param>
+	/// <returns>The journal mode now in use, or a failure if the database can't be opened.</returns>
+	internal static Task<Result<string>> UseWalAsync(string connectionString, CancellationToken ct) =>
+		R.TryAsync(async () =>
+		{
+			await using var db = await OpenAsync(connectionString, ct);
+			await using var command = db.CreateCommand();
+			command.CommandText = "PRAGMA journal_mode = WAL";
+
+			return Convert.ToString(await command.ExecuteScalarAsync(ct), CultureInfo.InvariantCulture) ?? string.Empty;
+		});
+
+	private static Task<Result<T>> RunAsync<T>(
+		string connectionString,
+		bool deferred,
+		Func<SqliteTransaction, Task<Result<T>>> f,
+		CancellationToken ct) =>
+		Sql.TryAsync(async () =>
+		{
+			await using var db = await OpenAsync(connectionString, ct);
+			await using var tx = db.BeginTransaction(deferred);
+
+			var result = await f(tx);
+			if (result is Ok<T>)
+			{
+				await tx.CommitAsync(ct);
+			}
+
+			return result; // without a commit, disposing the transaction rolls it back
+		});
+
+	// foreign keys are set for each connection, and deleting a zone relies on them to delete its records
+	private static async Task<SqliteConnection> OpenAsync(string connectionString, CancellationToken ct)
+	{
+		var settings = new SqliteConnectionStringBuilder(connectionString) { ForeignKeys = true };
+		var db = new SqliteConnection(settings.ToString());
+		try
+		{
+			await db.OpenAsync(ct);
+			return db;
+		}
+		catch
+		{
+			await db.DisposeAsync();
+			throw;
+		}
+	}
 }

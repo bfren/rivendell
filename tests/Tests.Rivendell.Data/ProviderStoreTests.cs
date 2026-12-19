@@ -1,0 +1,72 @@
+// Rivendell: Unit Tests
+// Copyright (c) bfren - licensed under https://mit.bfren.dev/2026
+
+using System.Net;
+using Rivendell.Domain;
+using static Rivendell.Domain.Tests.Zones;
+
+namespace Rivendell.Data.Tests;
+
+public class ProviderStoreTests
+{
+	[Fact]
+	public async Task Providers_Round_Trip_In_Order_Of_Name()
+	{
+		using var db = await TestDb.CreateAsync();
+		var hetzner = await SaveAsync(db, Hetzner with { Id = 0, NsAddresses = [IPAddress.Parse("2001:db8::1")] });
+		var freeDns = await SaveAsync(db, FreeDns with { Id = 0 });
+
+		var all = (await db.ReadAsync(tx => ProviderStore.AllAsync(tx, TestDb.Ct))).AssertOk();
+
+		Assert.Collection(all, x => AssertSame(freeDns, x), x => AssertSame(hetzner, x));
+		AssertSame(Hetzner with { Id = hetzner.Id, NsAddresses = [IPAddress.Parse("2001:db8::1")] }, hetzner);
+	}
+
+	[Fact]
+	public async Task Saving_Again_Changes_The_Provider()
+	{
+		using var db = await TestDb.CreateAsync();
+		var saved = await SaveAsync(db, Hetzner with { Id = 0 });
+
+		var changed = saved with { Name = "Hetzner DNS", TransferIps = [], TsigKey = M.None };
+		await SaveAsync(db, changed);
+
+		var all = (await db.ReadAsync(tx => ProviderStore.AllAsync(tx, TestDb.Ct))).AssertOk();
+		AssertSame(changed, Assert.Single(all));
+	}
+
+	[Fact]
+	public async Task Two_Providers_Cannot_Have_The_Same_Name()
+	{
+		using var db = await TestDb.CreateAsync();
+		await SaveAsync(db, Hetzner with { Id = 0 });
+
+		var copy = Hetzner with { Id = 0 };
+		var result = await db.WriteAsync(tx => ProviderStore.SaveAsync(tx, copy, TestDb.Ct));
+
+		result.AssertFailure().AssertKind(FailureKind.Conflict);
+	}
+
+	[Fact]
+	public async Task A_Provider_That_Does_Not_Exist_Is_Not_Found()
+	{
+		using var db = await TestDb.CreateAsync();
+
+		var result = await db.WriteAsync(tx => ProviderStore.SaveAsync(tx, Hetzner with { Id = 99 }, TestDb.Ct));
+
+		result.AssertFailure().AssertKind(FailureKind.NotFound);
+	}
+
+	private static async Task<Provider> SaveAsync(TestDb db, Provider provider) =>
+		(await db.WriteAsync(tx => ProviderStore.SaveAsync(tx, provider, TestDb.Ct))).AssertOk();
+
+	// records compare an ImmutableArray by reference, so compare the lists by their items
+	private static void AssertSame(Provider expected, Provider actual)
+	{
+		Assert.Equal((expected.Id, expected.Name, expected.TsigKey), (actual.Id, actual.Name, actual.TsigKey));
+		Assert.Equal(expected.NsNames, actual.NsNames);
+		Assert.Equal(expected.NsAddresses, actual.NsAddresses);
+		Assert.Equal(expected.TransferIps, actual.TransferIps);
+		Assert.Equal(expected.NotifyIps, actual.NotifyIps);
+	}
+}

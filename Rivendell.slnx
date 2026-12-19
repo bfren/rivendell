@@ -39,6 +39,9 @@
     <Project Path="tests/Tests.Rivendell.Domain/Tests.Rivendell.Domain.csproj">
       <Build Solution="Release|*" Project="false" />
     </Project>
+    <Project Path="tests/Tests.Rivendell.Data/Tests.Rivendell.Data.csproj">
+      <Build Solution="Release|*" Project="false" />
+    </Project>
     <Project Path="tests/Tests.Rivendell.App/Tests.Rivendell.App.csproj">
       <Build Solution="Release|*" Project="false" />
     </Project>
