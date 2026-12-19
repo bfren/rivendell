@@ -1,0 +1,18 @@
+# syntax=docker/dockerfile:1
+
+# For scripts/run.ps1: runs a normal (not AOT) build from the host, with BIND's tools, so a change is quick to see.
+# It holds no Rivendell code, so it is rebuilt only when this file changes. The live image is in Dockerfile.
+
+# The base image makes the app's files read-only when it starts. Here they are the host's own files, and the next
+# publish has to replace them, so that step (ch.d/10-aspnet) is removed.
+
+FROM quay.io/bfren/aspnet:net11-8.0
+RUN apk add --no-cache bind bind-tools \
+    && rm -f /etc/bind/rndc.key /etc/bf/ch.d/10-aspnet \
+    && mkdir -p /data /var/lib/rivendell/bind \
+    && printf '/data www:www 0600 0700\n/var/lib/rivendell/bind www:www 0644 0755\n' > /etc/bf/ch.d/20-rivendell
+ENV BF_ASPNET_ASSEMBLY=Rivendell.Web.dll \
+    ASPNETCORE_ENVIRONMENT=Development \
+    Rivendell__Database=/data/rivendell.db \
+    Rivendell__BindDirectory=/var/lib/rivendell/bind
+VOLUME /data /var/lib/rivendell/bind
