@@ -3,6 +3,7 @@
 
 using System.Collections.Immutable;
 using Rivendell.Bind;
+using Rivendell.Data;
 using Rivendell.Domain;
 using Wrap;
 
@@ -13,6 +14,8 @@ namespace Rivendell.App;
 /// </summary>
 /// <param name="Zones">Loads every zone.</param>
 /// <param name="Zone">Loads one zone.</param>
+/// <param name="History">Lists a zone's snapshots, newest first.</param>
+/// <param name="Snapshot">Loads what one holds, given the zone's ID and its own.</param>
 /// <param name="Providers">Loads every provider.</param>
 /// <param name="Pending">Lists the zones BIND has not been told about.</param>
 /// <param name="Check">Runs <c>named-checkzone</c> on the text of a zone file.</param>
@@ -21,6 +24,8 @@ namespace Rivendell.App;
 public sealed record EditorDeps(
 	Func<CancellationToken, Task<Result<ImmutableArray<Zone>>>> Zones,
 	Func<long, CancellationToken, Task<Result<Zone>>> Zone,
+	Func<long, CancellationToken, Task<Result<ImmutableArray<Snapshot>>>> History,
+	Func<long, long, CancellationToken, Task<Result<SnapshotContent>>> Snapshot,
 	Func<CancellationToken, Task<Result<ImmutableArray<Provider>>>> Providers,
 	Func<CancellationToken, Task<Result<ImmutableArray<DomainName>>>> Pending,
 	Func<DomainName, string, CancellationToken, Task<Result<ZoneCheck>>> Check,

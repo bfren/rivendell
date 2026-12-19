@@ -30,6 +30,16 @@ internal static class Routes
 		Get("/zones/{zone}", "zone", ctx => EditorPages.Zone(ctx, c.EditorDeps)),
 		Get("/zones/{zone}/file", "zone-file", ctx => EditorPages.ZoneFile(ctx, c.EditorDeps)),
 		Get("/zones/{zone}/check", "zone-check", ctx => EditorPages.CheckZone(ctx, c.EditorDeps)),
+		Get("/zones/{zone}/history", "zone-history", ctx => EditorPages.History(ctx, c.EditorDeps)),
+		Get("/zones/{zone}/history/{snapshot}", "snapshot", ctx => EditorPages.Snapshot(ctx, c.EditorDeps)),
+		Get(
+			"/zones/{zone}/history/{snapshot}/restore",
+			"snapshot-restoration",
+			ctx => EditorPages.Restoration(ctx, c.EditorDeps)),
+		Post(
+			"/zones/{zone}/history/{snapshot}/restore",
+			"snapshot-restore",
+			ctx => EditorPages.RestoreSnapshot(ctx, c.EditorDeps)),
 		Get("/zones/{zone}/settings", "zone-settings", ctx => EditorPages.Settings(ctx, c.EditorDeps)),
 		Post("/zones/{zone}/settings", "zone-settings-save", ctx => EditorPages.SaveSettings(ctx, c.EditorDeps)),
 		Get("/zones/{zone}/remove", "zone-removal", ctx => EditorPages.Removal(ctx, c.EditorDeps)),
