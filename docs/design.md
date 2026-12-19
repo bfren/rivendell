@@ -797,7 +797,7 @@ Phase 0 must confirm each of these.
 - [ ] If run on the host instead of the relay container: nftables rules coexist with Docker's.
 - [ ] Relay container: provider source IPs survive Docker's port publishing (iptables DNAT, not the userland proxy), so the `@secondaries` filter works inside the container.
 - [x] AOT spike, linux-musl-x64: a `CreateSlimBuilder` app with one RazorSlice, Microsoft.Data.Sqlite and Pure.DI publishes with zero AOT warnings, and the SQLite native library loads on Alpine. *Confirmed 19 December 2026 with `scripts/aot-check.ps1` (.NET 11.0.1, SQLite 3.53.4, dig 9.20.30). Needed Wrap 3.0 (§4.1).*
-- [ ] AOT spike, linux-musl-arm64: the same check, run on an arm64 machine.
+- [x] AOT spike, linux-musl-arm64: the same check, run on an arm64 machine. *Confirmed 19 December 2026 with `scripts/aot-check.ps1 -Platform linux/arm64`, on an arm64 Mac with Colima (SQLite 3.53.4, dig 9.20.30). Nothing needed fixing.*
 - [x] htmx 4: how it sends the antiforgery token header and handles non-2xx responses (validation errors rendered into the form). *`hx-headers:inherited` on the body adds it to every request: without `:inherited`, htmx 4 doesn't pass attributes down. It swaps in every response except 204 and 304, whatever the status, so a 422 needs no setting. Confirmed 19 December 2026 with htmx 4.0.2 in Edge, against the AOT build.*
 - [ ] 1984 serves a 60 s TTL unchanged on a slave zone (its own editor's lowest choice is 120).
 - [ ] Namecheap: DNSSEC available for each TLD in use.
