@@ -322,13 +322,13 @@ Notes:
 | Interactivity | htmx 4, vendored and pinned (no CDN) |
 | CSS (v1) | Tabler (MIT), vendored and pinned. **Sassy in v2.** |
 | Icons | Bootstrap Icons, vendored SVG sprite |
-| Style | Functional core, imperative shell; Wrap `Result`/`Maybe` throughout |
+| Style | Functional core, imperative shell; Wrap `Result`/`Maybe` throughout. Needs **Wrap 3.0** (currently `3.0.0-rc.2`): 2.0.0 fails the AOT publish with a trim warning (IL2090 in `F.Format`). |
 | Storage | SQLite (WAL) via **Microsoft.Data.Sqlite with hand-written mapping functions** (no Dapper: its AOT generator's status on current .NET is unclear, and six tables don't need it) |
 | DI | Pure.DI (compile-time) |
 | DNS status checks | `dig` as a process (alongside `named-checkzone`, `named-compilezone` and `rndc`) |
 | Auth | Caddy forward-auth to Authentik; app trusts identity headers only from the proxy |
 | Container | Alpine; multi-stage build that compiles the AOT binary **on Alpine** (linux-musl-x64 / linux-musl-arm64) |
-| Tests | Usual runner + NSubstitute + the Wrap test-support package; the domain layer needs no mocks |
+| Tests | xUnit v3 on Microsoft.Testing.Platform (opted into in `global.json`; the .NET 11 SDK no longer runs these tests through VSTest) + NSubstitute + the Wrap test-support package; the domain layer needs no mocks |
 | Front-end build | None beyond vendored files (dart-sass arrives with Sassy in v2) |
 
 ### 4.2 Solution layout
@@ -732,7 +732,8 @@ Phase 0 must confirm each of these.
 - [ ] `named-checkzone` flags that restrict integrity checks to in-zone data (no network).
 - [ ] If run on the host instead of the relay container: nftables rules coexist with Docker's.
 - [ ] Relay container: provider source IPs survive Docker's port publishing (iptables DNAT, not the userland proxy), so the `@secondaries` filter works inside the container.
-- [ ] AOT spike (first day of app work): a `CreateSlimBuilder` app with one RazorSlice, Microsoft.Data.Sqlite and Pure.DI publishes with zero AOT warnings for linux-musl-arm64 and linux-musl-x64, and the SQLite native library loads on Alpine.
+- [x] AOT spike, linux-musl-x64: a `CreateSlimBuilder` app with one RazorSlice, Microsoft.Data.Sqlite and Pure.DI publishes with zero AOT warnings, and the SQLite native library loads on Alpine. *Confirmed 19 December 2026 with `scripts/aot-check.ps1` (.NET 11.0.1, SQLite 3.53.4, dig 9.20.30). Needed Wrap 3.0 (§4.1).*
+- [ ] AOT spike, linux-musl-arm64: the same check, run on an arm64 machine.
 - [ ] htmx 4: how it sends the antiforgery token header and handles non-2xx responses (validation errors rendered into the form).
 - [ ] Namecheap: DNSSEC available for each TLD in use.
 - [ ] ISC container image name and tags, including arm64.

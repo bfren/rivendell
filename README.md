@@ -15,7 +15,8 @@ published to external secondary providers. See [docs/design.md](docs/design.md).
 
 ## AOT check
 
-Requires the .NET 11 SDK, Docker and PowerShell 7.
+Requires the .NET 11 SDK, Docker and PowerShell 7. On Windows without Docker Desktop, the script uses the Docker
+engine in the default WSL distribution.
 
 ```pwsh
 ./scripts/aot-check.ps1
@@ -23,8 +24,12 @@ Requires the .NET 11 SDK, Docker and PowerShell 7.
 
 ## Vendored front-end files
 
-Not committed yet. Place pinned copies in `src/Rivendell.Web/wwwroot/lib/`:
+Pinned copies in `src/Rivendell.Web/wwwroot/lib/`, unmodified from the npm packages:
 
-- `tabler/tabler.min.css` (and `tabler.min.js` if needed)
-- `htmx/htmx.min.js` (htmx 4)
-- `bootstrap-icons/bootstrap-icons.svg`
+| File | npm package | Version | Licence |
+|---|---|---|---|
+| `tabler/tabler.min.css` | `@tabler/core` | 1.8.4 | MIT |
+| `htmx/htmx.min.js` | `htmx.org` | 4.0.2 | 0BSD |
+| `bootstrap-icons/bootstrap-icons.svg` | `bootstrap-icons` | 1.13.2 | MIT |
+
+htmx 4 is on npm's `next` tag; `latest` is still htmx 2.
