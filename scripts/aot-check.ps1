@@ -55,6 +55,17 @@ try {
     if ($aot -match 'sqlite=unavailable') { throw 'SQLite native library did not load.' }
     if ($aot -match 'dig=unavailable') { throw 'dig could not be run.' }
 
+    docker exec $name named-checkzone -v
+    if ($LASTEXITCODE -ne 0) { throw 'named-checkzone could not be run.' }
+
+    # the publisher writes zones.conf at start-up, but only once named-checkconf has passed it
+    docker exec $name test -f /var/lib/rivendell/bind/zones.conf
+    if ($LASTEXITCODE -ne 0) { docker logs $name; throw 'The publisher did not write zones.conf.' }
+
+    # then it runs rndc, which fails because there is no BIND here: this is rndc's own message, so rndc ran
+    $log = (docker logs $name 2>&1) -join [Environment]::NewLine
+    if ($log -notmatch 'rndc failed: rndc:') { Write-Host $log; throw 'The publisher did not run rndc.' }
+
     $next = (Invoke-WebRequest "$base/serial/next?current=2026121901").Content
     Write-Host "next serial after 2026121901: $next"
 
