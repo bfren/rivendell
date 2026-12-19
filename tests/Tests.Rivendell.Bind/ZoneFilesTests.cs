@@ -54,6 +54,24 @@ public sealed class ZoneFilesTests : IDisposable
 		Assert.False(File.Exists(ZonePath));
 	}
 
+	// BIND is another user in the same group, and writes its signed copies and journals beside the zone files (#28)
+	[Fact]
+	public async Task The_Zones_Folder_Can_Be_Written_To_By_The_Group()
+	{
+		if (OperatingSystem.IsWindows())
+		{
+			Assert.Skip("Windows has no Unix file modes.");
+			return; // the analyser doesn't know that Skip never returns
+		}
+
+		// Act
+		var result = await PutAsync("one");
+
+		// Assert
+		result.AssertOk();
+		Assert.True(File.GetUnixFileMode(Path.GetDirectoryName(ZonePath)!).HasFlag(UnixFileMode.GroupWrite));
+	}
+
 	// BIND obeys every one of these, except where it is only text, which is refused too because that is simpler
 	[Theory]
 	[InlineData("$INCLUDE /etc/passwd")]

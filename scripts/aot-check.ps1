@@ -11,7 +11,9 @@
       - the app runs as www, which can open the folder that rndc's key is mounted in, and the health check passes;
       - the status page (RazorSlices + layout) and typed query parsing respond;
       - a request without the proxy's header is refused, and a form can be sent with an antiforgery token;
-      - a zone can be added, checked and imported, which runs named-checkzone and named-compilezone.
+      - a zone can be added, checked and imported, which runs named-checkzone and named-compilezone;
+      - BIND, running as named in www's group, can sign a zone, and the app can then remove it and BIND's files;
+      - the image has no debug symbols, and requests are not logged.
 
 .EXAMPLE
     ./scripts/aot-check.ps1
@@ -29,7 +31,7 @@ Set-Location (Join-Path $PSScriptRoot '..')
 
 # On Windows without Docker Desktop, use the Docker engine in the default WSL distribution.
 if (-not (Get-Command docker -ErrorAction SilentlyContinue) -and (Get-Command wsl -ErrorAction SilentlyContinue)) {
-    function docker { wsl -- docker @args }
+    function docker { $input | wsl --exec docker @args } # --exec, so that no shell reads the arguments
 }
 
 Write-Host '== Tests' -ForegroundColor Cyan
@@ -77,6 +79,12 @@ try {
     $log = (docker logs $name 2>&1) -join [Environment]::NewLine
     if ($log -notmatch 'rndc failed: rndc:') { Write-Host $log; throw 'The publisher did not run rndc.' }
 
+    # the health check asks every 30 seconds, so logging each request would hide the rest (#29)
+    if ($log -match 'Request starting') { throw 'Requests are logged.' }
+
+    docker exec $name test ! -e /app/Rivendell.Web.dbg
+    if ($LASTEXITCODE -ne 0) { throw 'The debug symbols are in the image.' }
+
     $next = (Invoke-WebRequest "$base/serial/next?current=2026121901" -Headers $user).Content
     Write-Host "next serial after 2026121901: $next"
 
@@ -112,6 +120,45 @@ try {
     if ((Invoke-WebRequest "$base/" -Headers $user).Content -match 'example.org') { throw 'The preview was saved.' }
     $imported = Invoke-WebRequest "$base/zones/import" -Method Post -Body ($form + @{ save = 'yes' }) -Headers $headers -WebSession $session
     if ($imported.Content -notmatch 'BIND has not been told yet' -or $imported.Content -notmatch '192.0.2.1') { throw 'The zone was not imported.' }
+
+    # BIND as it runs beside the app: as named, in the group of the app's user (#28). It writes nothing for a zone that
+    # isn't signed, and the app can't sign one yet, so this signs the app's file with a zone block of its own
+    $bind = '/var/lib/rivendell/bind'
+    @"
+set -e
+addgroup named www
+rndc-confgen -a
+chown root:www /etc/bind/rndc.key
+chmod 640 /etc/bind/rndc.key
+cat > /etc/bind/named.conf <<END
+include "/etc/bind/rndc.key";
+controls { inet 127.0.0.1 port 953 allow { 127.0.0.1; } keys { "rndc-key"; }; };
+options {
+    directory "/var/bind"; pid-file "/tmp/named.pid"; listen-on port 5353 { 127.0.0.1; }; listen-on-v6 { none; };
+    recursion no; dnssec-validation no; notify no;
+};
+dnssec-policy "rivendell" { keys { csk lifetime unlimited algorithm ecdsap256sha256; }; };
+zone "example.com" {
+    type primary; file "$bind/zones/example.com.db"; inline-signing yes; dnssec-policy "rivendell";
+};
+END
+named -u named -c /etc/bind/named.conf -L /tmp/named.log
+for i in `$(seq 50); do test -e $bind/zones/example.com.db.signed.jnl && exit 0; sleep 0.1; done
+cat /tmp/named.log
+exit 1
+"@ | docker exec -i $name sh
+    if ($LASTEXITCODE -ne 0) { throw 'BIND could not sign a zone.' }
+
+    # but it can't edit the app's files, or replace zones.conf
+    foreach ($path in $bind, "$bind/zones.conf", "$bind/zones/example.com.db") {
+        docker exec $name s6-setuidgid named test ! -w $path
+        if ($LASTEXITCODE -ne 0) { throw "BIND can write to $path." }
+    }
+
+    $form = @{ gone = 'yes' }
+    Invoke-WebRequest "$base/zones/1/remove" -Method Post -Body $form -Headers $headers -WebSession $session | Out-Null
+    $files = (docker exec $name ls "$bind/zones") -join ' '
+    if ($files -match 'example\.com' -or $files -notmatch 'example\.org') { throw "Expected only the files of example.org, got: $files" }
 
     Write-Host "AOT check passed for $Platform." -ForegroundColor Green
 }
