@@ -64,6 +64,29 @@ public class CheckerTests
 		Assert.Equal(2, loads);
 	}
 
+	// otherwise the second would be checked too soon, before the providers have had time to copy it
+	[Fact]
+	public async Task A_Change_Made_While_Another_Settles_Gets_A_Check_Of_Its_Own()
+	{
+		// Arrange: the second request comes once the wait for the first has begun
+		var loads = 0;
+		var checker = new Checker(Deps(() =>
+		{
+			loads++;
+			return R.Wrap<ImmutableArray<Zone>>([Example]);
+		}));
+		checker.Request();
+		var settle = TimeSpan.FromMilliseconds(500);
+		var second = Task.Delay(settle / 2, Ct).ContinueWith(_ => checker.Request(), Ct);
+
+		// Act
+		await RunUntilAsync(checker, () => loads == 3, settle: settle);
+		await second;
+
+		// Assert
+		Assert.Equal(3, loads);
+	}
+
 	[Fact]
 	public async Task The_Checks_Go_On_After_A_Failure_Or_An_Exception()
 	{
@@ -115,11 +138,16 @@ public class CheckerTests
 			Now: () => Now);
 
 	// run until something is true, then stop cleanly
-	private static async Task<List<string>> RunUntilAsync(Checker checker, Func<bool> done, TimeSpan? interval = null)
+	private static async Task<List<string>> RunUntilAsync(
+		Checker checker,
+		Func<bool> done,
+		TimeSpan? interval = null,
+		TimeSpan? settle = null)
 	{
 		var log = new List<string>();
 		using var stop = CancellationTokenSource.CreateLinkedTokenSource(Ct);
-		var running = checker.RunAsync(interval ?? Never, TimeSpan.Zero, f => log.Add(f.ToString()), stop.Token);
+		var running = checker.RunAsync(
+			interval ?? Never, settle ?? TimeSpan.Zero, f => log.Add(f.ToString()), stop.Token);
 		for (var i = 0; i < 1000 && !done(); i++)
 		{
 			await Task.Delay(10, Ct);

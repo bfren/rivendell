@@ -108,8 +108,8 @@ public sealed class Checker(CheckDeps deps)
 			await Task.WhenAny(requested, Task.Delay(interval, ct));
 			if (requested.IsCompletedSuccessfully)
 			{
+				requests.Reader.TryRead(out _); // before the wait, so a change made during it gets a check of its own
 				await Task.WhenAny(Task.Delay(settle, ct)); // WhenAny, so that stopping doesn't throw
-				requests.Reader.TryRead(out _);
 				requested = requests.Reader.WaitToReadAsync(ct).AsTask();
 			}
 		}
