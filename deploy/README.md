@@ -68,15 +68,9 @@ address always shows as `?`.
 
 ### The BIND image
 
-`compose.yml` uses `quay.io/bfren/bind`, which doesn't exist yet. It must:
-
-- run on arm64;
-- run BIND as a user that is in group 1000, the app's. With `named -u`, the group must be in the image's `/etc/group`:
-  Compose's `group_add` has no effect then;
-- read `/etc/bind/named.conf`, and own `/var/lib/bind`, with a `keys` folder in it;
-- leave the owner and mode of everything in `/var/lib/rivendell/bind` alone;
-- listen on no port of its own: `named.conf` decides;
-- have no health check that needs port 53, or recursion.
+BIND runs from `quay.io/bfren/bind`. [Its README](https://github.com/bfren/docker-bind#readme) says how it treats the
+files that it is given, and what to do if it doesn't start. At each start it gives everything in `v/named` to its own
+user, so keep nothing else there.
 
 ## Restarting
 
