@@ -1,0 +1,40 @@
+# The relay, on galadriel (design §3.3). It needs .env (see .env.example) and wg/wg-rivendell.conf.
+
+name: rivendell-relay
+
+services:
+  relay:
+    image: quay.io/bfren/rivendell-relay
+    build:
+      context: ../..
+      dockerfile: deploy/relay/Dockerfile
+      target: relay
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_ADMIN
+    security_opt:
+      - no-new-privileges:true
+    sysctls:
+      - net.ipv4.ip_forward=1
+    ports: # on the public address only, because systemd-resolved may have port 53 on another
+      - "${RELAY_IP:?set it in .env}:51820:51820/udp"
+      - "${RELAY_IP}:53:53/udp"
+      - "${RELAY_IP}:53:53/tcp"
+    networks:
+      relay:
+        ipv4_address: 172.30.53.2 # static, so that a restart leaves no out-of-date UDP conntrack entries
+    environment:
+      - HOME_TUNNEL_IP=10.18.7.2
+      - HOME_PORT=5353
+    env_file:
+      - .env
+    volumes:
+      - ./wg:/etc/wireguard:ro
+    restart: unless-stopped
+
+networks:
+  relay:
+    ipam:
+      config:
+        - subnet: 172.30.53.0/29
