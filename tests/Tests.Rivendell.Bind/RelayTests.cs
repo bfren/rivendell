@@ -56,7 +56,8 @@ public class RelayTests
 		{
 			var stream = client.GetStream();
 			await stream.ReadAtLeastAsync(new byte[1024], 1, cancellationToken: Ct);
-			await stream.WriteAsync(Encoding.ASCII.GetBytes($"HTTP/1.1 {status}\r\nConnection: close\r\n\r\n{body}"), Ct);
+			await stream.WriteAsync(
+				Encoding.ASCII.GetBytes($"HTTP/1.1 {status}\r\nConnection: close\r\n\r\n{body}"), Ct);
 		}
 
 		return await asked;

@@ -189,7 +189,8 @@ public class DdnsTests
 				Rec(-3, "www", "AAAA", "2001:db8::1") with { Ddns = HomeIp.Source },
 				.. others,
 			];
-		return (await fixture.PublishAsync(add with { Zone = add.Zone with { Records = records } })).AssertOk().Zones[0];
+		var zone = add.Zone with { Records = records };
+		return (await fixture.PublishAsync(add with { Zone = zone })).AssertOk().Zones[0];
 	}
 
 	private static async Task<List<string>> AddressesAsync(PublishFixture fixture, Zone zone) =>

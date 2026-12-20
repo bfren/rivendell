@@ -284,7 +284,7 @@ public static class RecordForm
 			Form.Tick(ProblemField.Ddns, "Use my home IP address (DDNS)", values) with
 			{
 				Hint = "Home's address replaces what is typed above within about two minutes, and whenever it changes. "
-					+ $"The TTL should be {Form.Duration(RecordTtl.Ddns)}, so that a new address is soon seen everywhere.",
+					+ $"The TTL should be {Form.Duration(RecordTtl.Ddns)}, so that everyone soon sees a new address.",
 				ReloadUrl = values[ProblemField.Ddns] == Form.Ticked ? M.None : url, // to suggest that TTL
 			};
 	}
