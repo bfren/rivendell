@@ -2,6 +2,7 @@
 // Copyright (c) bfren - licensed under https://mit.bfren.dev/2026
 
 using System.Collections.Immutable;
+using System.Net;
 using Rivendell.Data;
 using Rivendell.Domain;
 using Wrap.Extensions;
@@ -96,6 +97,49 @@ public class EditorTests
 				// Assert
 				Assert.Equal(ttl, again.Fields.Single(x => x.Key == "ttl").Value);
 			}
+		}
+
+		[Theory]
+		[InlineData("60", "60")] // already shorter, so it isn't made longer
+		[InlineData("300", "300")]
+		[InlineData("900", "300")]
+		public async Task Ticking_Ddns_Never_Makes_The_Ttl_Longer(string ttl, string expected)
+		{
+			// Arrange
+			using var fixture = await PublishFixture.CreateAsync();
+			var zone = await fixture.AddAsync();
+			Url(await AddAsync(fixture, zone, $"type=A|name=home|ttl={ttl}|data=192.0.2.2"));
+			var id = (await fixture.LoadAsync(zone.Id)).Records[^1].Id;
+			var form = Open(await RecordForm.ViewAsync(zone.Id, id, FormValues.Empty, fixture.Editor, Ct));
+
+			// Act
+			var again = Open(await RecordForm.ViewAsync(
+				zone.Id, id, Filled(form, "ddns=yes"), fixture.Editor, Ct));
+
+			// Assert
+			Assert.Equal(expected, again.Fields.Single(x => x.Key == "ttl").Value);
+		}
+
+		// otherwise saving a form that was opened before home's address changed would publish the old one again
+		[Theory]
+		[InlineData("comment=x", "8.8.4.4")]
+		[InlineData("ddns=", "192.0.2.2")] // no longer home's, so what was typed counts
+		public async Task Saving_A_Record_With_Ddns_Keeps_The_Address_It_Has_Now(string changes, string address)
+		{
+			// Arrange
+			using var fixture = await PublishFixture.CreateAsync();
+			var zone = await fixture.AddAsync();
+			Url(await AddAsync(fixture, zone, "type=A|name=home|ttl=300|data=192.0.2.2|ddns=yes"));
+			var id = (await fixture.LoadAsync(zone.Id)).Records[^1].Id;
+			var form = Open(await RecordForm.ViewAsync(zone.Id, id, FormValues.Empty, fixture.Editor, Ct));
+			(await fixture.PublishAsync(new EditZone(
+				zone.Id, x => HomeIp.Update(x, IPAddress.Parse("8.8.4.4")), PublishReason.Ddns))).AssertOk();
+
+			// Act
+			Url(await RecordForm.SaveAsync(zone.Id, id, Filled(form, changes), fixture.Editor, Ct));
+
+			// Assert
+			Assert.Equal(address, RDataText.Render((await fixture.LoadAsync(zone.Id)).Records[^1].Data));
 		}
 
 		// it reloads only when ticked: loading it again would tick the box of a saved record that was just unticked

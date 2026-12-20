@@ -115,17 +115,23 @@ public class DdnsTests
 	[Fact]
 	public async Task A_Zone_That_Can_Not_Be_Published_Does_Not_Stop_The_Others()
 	{
-		// Arrange: in the first, home's address is already there in a record of its own
+		// Arrange
 		using var fixture = await CreateAsync();
-		var broken = await AddAsync(fixture, "example.com", Rec(-4, "www", "A", New));
+		var broken = await AddAsync(fixture, "example.com");
 		var zone = await AddAsync(fixture, "example.org");
 		await CheckAsync(fixture, New);
+		var deps = Deps(fixture, New) with
+		{
+			Publish = request => request is EditZone edit && edit.ZoneId == broken.Id
+				? R.Fail("it is broken").AsTask<Published>()
+				: fixture.PublishAsync(request),
+		};
 
 		// Act
-		var failures = (await Ddns.CheckAsync(Deps(fixture, New), Ct)).AssertOk();
+		var failures = (await Ddns.CheckAsync(deps, Ct)).AssertOk();
 
 		// Assert
-		Assert.Contains("example.com", Assert.Single(failures).ToString());
+		Assert.Equal("it is broken", Assert.Single(failures).ToString());
 		Assert.Equal("192.0.2.1", (await AddressesAsync(fixture, broken))[0]);
 		Assert.Equal(New, (await AddressesAsync(fixture, zone))[0]);
 	}
@@ -176,10 +182,7 @@ public class DdnsTests
 		Assert.Empty((await Ddns.CheckAsync(Deps(fixture, address), Ct)).AssertOk());
 
 	// a record that follows home's address, one that doesn't, and an IPv6 one that is marked but is left alone
-	private static async Task<Zone> AddAsync(
-		PublishFixture fixture,
-		string name = "example.com",
-		params Record[] others)
+	private static async Task<Zone> AddAsync(PublishFixture fixture, string name = "example.com")
 	{
 		var add = await fixture.NewZoneAsync(name);
 		ImmutableArray<Record> records =
@@ -187,7 +190,6 @@ public class DdnsTests
 				Rec(-1, "www", "A", "192.0.2.1") with { Ddns = HomeIp.Source },
 				Rec(-2, "fixed", "A", "192.0.2.2"),
 				Rec(-3, "www", "AAAA", "2001:db8::1") with { Ddns = HomeIp.Source },
-				.. others,
 			];
 		var zone = add.Zone with { Records = records };
 		return (await fixture.PublishAsync(add with { Zone = zone })).AssertOk().Zones[0];
