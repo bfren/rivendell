@@ -186,14 +186,10 @@ docker run -d --name caddy --restart unless-stopped --network rivendell --networ
     $forged = Invoke-WebRequest "$base/" -Headers @{ 'X-authentik-username' = 'forged' } -SkipHttpErrorCheck
     Assert-That "a browser can't choose its user name" ($forged.StatusCode -eq 401) $forged.StatusCode
 
-    # a session has a cookie of its own for the antiforgery token, so the pretend Authentik's goes in there too
-    $session = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
-    $session.Cookies.Add([Uri] $base, [Net.Cookie]::new('check-user', '1'))
-    $page = Invoke-WebRequest "$base/status" -WebSession $session
-    if ([Net.WebUtility]::HtmlDecode($page.Content) -notmatch '"RequestVerificationToken":"([^"]+)"') { throw 'The page has no antiforgery token.' }
-    $token = @{ RequestVerificationToken = $Matches[1] }
+    $elsewhere = Invoke-WebRequest "$base/providers/new" -Method Post -Body @{ name = 'x' } -Headers ($user + @{ 'Sec-Fetch-Site' = 'cross-site' }) -SkipHttpErrorCheck
+    Assert-That "another site can't send a form" ($elsewhere.StatusCode -eq 403) $elsewhere.StatusCode
     function Send-Form([string] $Path, [hashtable] $Form) {
-        (Invoke-WebRequest "$base$Path" -Method Post -Body $Form -Headers $token -WebSession $session -SkipHttpErrorCheck).Content
+        (Invoke-WebRequest "$base$Path" -Method Post -Body $Form -Headers $user -SkipHttpErrorCheck).Content
     }
     $saved = Send-Form '/providers/new' @{
         name = 'Hetzner'; nameservers = 'ns1.example.net'; 'ns-addresses' = $provider
@@ -237,7 +233,7 @@ httpd -p 80 -h /www
     $end = (Get-Date).AddSeconds(90)
     do {
         Start-Sleep -Seconds 2
-        $page = [Net.WebUtility]::HtmlDecode((Invoke-WebRequest "$base/" -WebSession $session).Content)
+        $page = [Net.WebUtility]::HtmlDecode((Invoke-WebRequest "$base/" -Headers $user).Content)
         $seen = $page -match 'Home ✓' -and $page -match 'Hetzner 1/1 ✓'
     } while (-not $seen -and (Get-Date) -lt $end)
     Assert-That 'the app sees that home and the provider are up to date' $seen $page
