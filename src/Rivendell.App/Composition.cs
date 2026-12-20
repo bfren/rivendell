@@ -17,6 +17,7 @@ public sealed class Composition
 		StatusDeps = Deps.ForStatus(settings);
 		Checker = new(Deps.ForCheck(settings));
 		Publisher = new(Deps.ForPublish(settings, Checker));
+		DdnsDeps = Deps.ForDdns(settings, Publisher);
 		EditorDeps = Deps.ForEditor(settings, Publisher, Checker);
 	}
 
@@ -34,6 +35,11 @@ public sealed class Composition
 	/// Gets the one publisher. Every change has to go through the same one, because it makes them in turn.
 	/// </summary>
 	public Publisher Publisher { get; }
+
+	/// <summary>
+	/// Gets the dependencies of <see cref="Ddns"/>.
+	/// </summary>
+	public DdnsDeps DdnsDeps { get; }
 
 	/// <summary>
 	/// Gets the dependencies of the zone, record and provider pages.

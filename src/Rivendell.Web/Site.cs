@@ -22,6 +22,9 @@ internal static class Site
 		builder.Services.AddHostedService(services => new CheckerService(
 			composition.Checker,
 			services.GetRequiredService<ILogger<CheckerService>>()));
+		builder.Services.AddHostedService(services => new DdnsService(
+			composition.DdnsDeps,
+			services.GetRequiredService<ILogger<DdnsService>>()));
 
 		var access = Config.ReadAccess(builder.Configuration, builder.Environment);
 		var app = builder.Build();

@@ -47,6 +47,22 @@ public static class Deps
 			Now: () => DateTimeOffset.UtcNow);
 
 	/// <summary>
+	/// Return the dependencies of <see cref="Ddns"/>: the relay, the real database and the publisher.
+	/// </summary>
+	/// <param name="settings">App settings.</param>
+	/// <param name="publisher">Makes every change.</param>
+	/// <returns>Functions that run each effect when called.</returns>
+	public static DdnsDeps ForDdns(Settings settings, Publisher publisher) =>
+		new(
+			Endpoints: ct => Relay.EndpointsAsync(settings.Relay, ct),
+			ReplaceLast: (address, ct) => Db.WriteAsync(
+				settings.ConnectionString,
+				tx => HomeIpStore.ReplaceAsync(tx, address, DateTimeOffset.UtcNow, ct),
+				ct),
+			Zones: ct => Db.ReadAsync(settings.ConnectionString, tx => ZoneStore.AllAsync(tx, ct), ct),
+			Publish: publisher.PublishAsync);
+
+	/// <summary>
 	/// Return the dependencies of the zone, record and provider pages: the real database, BIND's tools and
 	/// the publisher.
 	/// </summary>
