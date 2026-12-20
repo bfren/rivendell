@@ -9,7 +9,7 @@
   </PropertyGroup>
 
   <ItemGroup Label="App">
-    <PackageVersion Include="Merlin" Version="1.0.0-rc.2" />
+    <PackageVersion Include="Merlin" Version="1.0.0-rc.3" />
     <PackageVersion Include="Microsoft.Data.Sqlite" Version="11.0.1" />
     <PackageVersion Include="Wrap" Version="3.0.0-rc.3" />
   </ItemGroup>

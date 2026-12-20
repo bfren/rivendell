@@ -238,7 +238,7 @@ The **second provider** isn't chosen yet (§11). It must also serve pre-signed D
 | Area | Choice |
 |---|---|
 | Runtime | .NET 11, **Native AOT from day one** (`PublishAot=true`, warnings treated as errors) |
-| Host | **Merlin** (currently `1.0.0-rc.2`), on ASP.NET Core's Kestrel |
+| Host | **Merlin** (currently `1.0.0-rc.3`), on ASP.NET Core's Kestrel |
 | HTML templates | Merlin's `.plume` files, compiled to C#. Templates are logic-free. |
 | Interactivity | htmx 4, vendored and pinned (no CDN) |
 | CSS (v1) | Tabler (MIT), vendored and pinned. **Sassy in v2.** |
