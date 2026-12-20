@@ -575,7 +575,7 @@ v1 runs on ASP.NET, but these rules hold from the first commit:
 - **Update:** every record with `ddns = 'home'` gets the new address. A single publish request is queued per affected zone. One that can't be published is logged and tried again at the next check, and doesn't stop the others.
 - **Restoring an earlier version** (§4.9) also brings back the home address of that time. So each check must compare every DDNS record with the home IP, and not only act when the IP changes.
 - **TTL:** 300 s is suggested for DDNS records (§4.6). End-to-end, a change usually reaches the providers within two minutes, and resolvers within TTL + 1 minute.
-- **Editing a DDNS record** keeps the address it has in the database, not the one in the form, which may have been opened before home's address changed.
+- **Editing a record** keeps the address it has in the database, unless another was typed, because home's address may have changed since the form was opened. One typed into a DDNS record is published, until the next check that finds home's address.
 - AAAA records marked as DDNS are left alone. They are not deleted, and the editor no longer offers DDNS for them.
 - A home IP change doesn't affect publishing at all. The tunnel re-establishes from home (keepalive), and the providers only ever see galadriel's address.
 

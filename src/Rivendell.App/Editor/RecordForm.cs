@@ -29,6 +29,10 @@ public static class RecordForm
 	private const string Type =
 		"type";
 
+	// the address when the form was opened, to tell whether it has been edited since
+	private const string Opened =
+		"opened";
+
 	private const string Comment =
 		"comment";
 
@@ -181,6 +185,7 @@ public static class RecordForm
 					(ProblemField.Ddns, x.Ddns is Some<string> ? Form.Ticked : ""),
 					(Comment, x.Comment.UnwrapOr("")),
 					.. Fields(x.Data),
+					(Opened, x.Data is A ? RDataText.Render(x.Data) : ""),
 				]));
 
 		static FormValues From(params IEnumerable<(string Key, string Value)> values) =>
@@ -245,7 +250,7 @@ public static class RecordForm
 	{
 		return type switch
 		{
-			"A" => [Data("IPv4 address"), Ddns()],
+			"A" => [Data("IPv4 address"), Ddns(), new(Opened, "", FieldKind.Hidden, values[Opened])],
 			"AAAA" => [Data("IPv6 address")],
 			"CNAME" => [Target()],
 			"MX" => [Number(Priority, "Preference"), Target()],
@@ -309,7 +314,7 @@ public static class RecordForm
 	private static Result<Zone> Put(Zone zone, long recordId, FormValues values) =>
 		from type in TypeOf(zone, recordId, values)
 		from record in Read(zone.Name, recordId, type, values)
-		let current = WithCurrentAddress(zone, record)
+		let current = WithCurrentAddress(zone, record, values)
 		let others = zone.Records.Where(x => x.Id != recordId)
 		select zone with
 		{
@@ -322,11 +327,11 @@ public static class RecordForm
 			],
 		};
 
-	// home's address may have changed since the form was opened, and what DDNS has put there counts
-	private static Record WithCurrentAddress(Zone zone, Record record) =>
-		record.Ddns is Some<string>
+	// DDNS may have changed the address since the form was opened, so one that wasn't edited is left as it is now
+	private static Record WithCurrentAddress(Zone zone, Record record, FormValues values) =>
+		record.Data is A && values[ProblemField.Data].Trim() == values[Opened]
 			? zone.Records
-				.FirstOrNone(x => x.Id == record.Id && x.Ddns is Some<string>)
+				.FirstOrNone(x => x.Id == record.Id)
 				.Match(fNone: () => record, fSome: x => record with { Data = x.Data })
 			: record;
 

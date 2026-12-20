@@ -123,8 +123,10 @@ public class EditorTests
 		// otherwise saving a form that was opened before home's address changed would publish the old one again
 		[Theory]
 		[InlineData("comment=x", "8.8.4.4")]
-		[InlineData("ddns=", "192.0.2.2")] // no longer home's, so what was typed counts
-		public async Task Saving_A_Record_With_Ddns_Keeps_The_Address_It_Has_Now(string changes, string address)
+		[InlineData("ddns=", "8.8.4.4")] // nothing would put this one right later
+		[InlineData("data=8.8.8.8", "8.8.8.8")] // typed, such as when the relay can't be reached
+		[InlineData("data=8.8.8.8|ddns=", "8.8.8.8")]
+		public async Task Saving_A_Record_Keeps_The_Address_It_Has_Now_Unless_Another_Was_Typed(string changes, string address)
 		{
 			// Arrange
 			using var fixture = await PublishFixture.CreateAsync();
