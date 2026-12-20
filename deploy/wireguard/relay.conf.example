@@ -1,0 +1,11 @@
+# galadriel's end of the tunnel: deploy/relay/wg/wg-rivendell.conf
+
+[Interface]
+Address    = 10.18.7.1/32
+ListenPort = 51820
+PrivateKey = <galadriel-private>
+
+# Home. There is no Endpoint, because home starts the tunnel. Keep AllowedIPs this narrow.
+[Peer]
+PublicKey  = <home-public>
+AllowedIPs = 10.18.7.2/32

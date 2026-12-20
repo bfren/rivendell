@@ -6,3 +6,8 @@
 docs/
 tests/
 scripts/
+# secrets, and data that the builder may not be able to read
+deploy/**/keys/
+deploy/**/wg/
+deploy/**/*.env
+deploy/home/v/

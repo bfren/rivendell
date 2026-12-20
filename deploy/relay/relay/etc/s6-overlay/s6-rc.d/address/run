@@ -1,0 +1,14 @@
+#!/usr/bin/nu
+
+use bf
+use bf-s6
+bf env load
+
+# Tell home its current address. The firewall lets only home ask, and only through the tunnel
+def main [
+    name: string    # The service name, passed by s6-supervise
+] {
+    bf env x_set --override run $name
+    bf write "Starting the address service."
+    bf-s6 svc launch httpd -f -p 8080 -h /srv/address
+}

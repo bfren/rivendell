@@ -53,7 +53,7 @@ proxy, set `Rivendell__DevUser` to any name, as the script does. This works only
 |---|---|---|
 | `Rivendell__Database` | `rivendell.db` | The database. The keys for antiforgery tokens go in `keys`, beside it |
 | `Rivendell__BindDirectory` | `bind` | The folder shared with BIND |
-| `Rivendell__HomeServer` | `10.99.0.2:5353` | Where home BIND answers DNS queries, as an address and port, for the status checks |
+| `Rivendell__HomeServer` | `10.18.7.2:5353` | Where home BIND answers DNS queries, as an address and port, for the status checks |
 | `Rivendell__UserHeader` | `X-authentik-username` | The header the proxy puts the user's name in |
 
 ## AOT check
@@ -64,6 +64,17 @@ engine in the default WSL distribution.
 ```pwsh
 ./scripts/aot-check.ps1
 ```
+
+## Deploy
+
+[deploy/README.md](deploy/README.md) has the steps to run the relay on galadriel, and BIND and the app at home.
+
+```pwsh
+./scripts/deploy-check.ps1
+```
+
+This runs both ends from those files, with a pretend provider, and tests them. Docker must be able to run privileged
+containers. `-NoBuild` uses the images that are already there.
 
 ## Vendored front-end files
 

@@ -49,4 +49,5 @@ dotnet build Rivendell.slnx
 dotnet test --solution Rivendell.slnx
 ./scripts/aot-check.ps1                         # tests + Alpine Native AOT build + smoke test (linux/amd64)
 ./scripts/aot-check.ps1 -Platform linux/arm64   # run on an arm64 machine; emulated AOT builds are unreliable
+./scripts/deploy-check.ps1                      # both ends of the tunnel from deploy/, with a pretend provider
 ```

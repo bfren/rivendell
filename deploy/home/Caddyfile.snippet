@@ -1,0 +1,17 @@
+# Add to Caddy, which must join the Docker network 'rivendell' (compose.yml) and be able to reach Authentik.
+# 'route' keeps this order: otherwise Caddy removes the header after Authentik has set it, and not before.
+
+rivendell.bfn.sh {
+	route {
+		reverse_proxy /outpost.goauthentik.io/* http://authentik:9000
+
+		# the app trusts this header, so never pass on one that a browser sent
+		request_header -X-authentik-username
+		forward_auth http://authentik:9000 {
+			uri /outpost.goauthentik.io/auth/caddy
+			copy_headers X-authentik-username
+		}
+
+		reverse_proxy rivendell:8080
+	}
+}

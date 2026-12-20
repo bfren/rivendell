@@ -1,0 +1,53 @@
+#!/usr/bin/nu
+
+use bf
+bf env load
+
+# Check that home answers, and send an alert to ntfy after 3 failures in a row, and when it answers again.
+# A loop and not cron, which can't run jobs without more capabilities than this container has
+def main [
+    name: string    # The service name, passed by s6-supervise
+] {
+    bf env x_set --override run $name
+    let every = bf env --no-prefix CHECK_EVERY | into duration
+    bf write $"Checking home every ($every)."
+
+    mut state = {failures: 0, alerted: false}
+    loop {
+        $state = next $state
+        sleep $every
+    }
+}
+
+# An alert that can't be sent is tried again at the next check
+def next [state: record<failures: int, alerted: bool>]: nothing -> record<failures: int, alerted: bool> {
+    if (home_answers) {
+        if $state.failures > 0 { bf write ok "Home answers." }
+        return {failures: 0, alerted: ($state.alerted and not (alert "Home is answering DNS queries again."))}
+    }
+
+    let failures = $state.failures + 1
+    bf write warn $"Home did not answer \(($failures) in a row\)."
+    let down = $failures >= 3 and not $state.alerted
+    {failures: $failures, alerted: ($state.alerted or ($down and (alert "Home has stopped answering DNS queries.")))}
+}
+
+# Both parts are needed: dig succeeds when BIND refuses to answer, and prints its error on stdout when home is down
+def home_answers []: nothing -> bool {
+    let server = [$"@(bf env --no-prefix HOME_TUNNEL_IP)" "-p" (bf env --no-prefix HOME_PORT)]
+    let result = ^dig +short +tries=1 +time=5 ...$server SOA (bf env --no-prefix CANARY_ZONE) | complete
+    $result.exit_code == 0 and ($result.stdout | str trim | is-not-empty)
+}
+
+# Returns whether ntfy accepted it
+def alert [text: string]: nothing -> bool {
+    let headers = {Authorization: $"Bearer (bf env --no-prefix NTFY_TOKEN)", Title: "Rivendell"}
+    try {
+        http post --max-time 10sec --headers $headers (bf env --no-prefix NTFY_URL) $text | ignore
+        bf write $"Sent: ($text)"
+        true
+    } catch {|e|
+        bf write notok $"Could not send '($text)': ($e.msg)"
+        false
+    }
+}

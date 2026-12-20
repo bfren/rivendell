@@ -1,0 +1,88 @@
+# Running Rivendell
+
+Everything needed to run Rivendell on two machines. [docs/design.md](../docs/design.md) §3 says why it is like this.
+
+| Folder | Where | What |
+|---|---|---|
+| `relay/` | galadriel | The relay: WireGuard, a firewall, the check that home answers, and home's current address |
+| `home/` | home | WireGuard, BIND and the app, in one container network with a firewall |
+| `wireguard/` | | Example configurations for both ends of the tunnel |
+
+Both machines need Docker with Compose, a Linux kernel with WireGuard (5.6 or later), and a checkout of this
+repository, because the images are built from it.
+
+The addresses that the providers transfer from, and those that they take NOTIFY at if they are different, are in three
+places, which must match: `SECONDARIES` in `relay/.env`, `AllowedIPs` in home's `wg-rivendell.conf`, and the
+`secondaries` ACL in `home/named.conf`.
+
+## 1. Images and WireGuard keys
+
+In `relay/` on galadriel, and in `home/` at home, build the images with `docker compose build`. On galadriel, make `.env`
+first (below).
+
+Then make a pair of WireGuard keys for each end. The first line is the private key, which never leaves its machine. At
+home, the image is `rivendell-tunnel`.
+
+```sh
+docker run --rm --entrypoint sh quay.io/bfren/rivendell-relay -c 'k=$(wg genkey); echo "$k"; echo "$k" | wg pubkey'
+```
+
+## 2. galadriel
+
+In `relay/`:
+
+1. Copy `.env.example` to `.env` and fill it in.
+2. Copy `../wireguard/relay.conf.example` to `wg/wg-rivendell.conf` and fill in the keys.
+3. Make root the owner of `wg/`, and let nobody else read the private key: `chown -R root:root wg`, then
+   `chmod 600 wg/wg-rivendell.conf .env`. The container's root can read only its own files.
+4. `docker compose up -d`.
+
+In the Hetzner Cloud firewall, allow UDP 51820 from anywhere, TCP and UDP 53 from those addresses only,
+and SSH as now. Allow nothing else over IPv6.
+
+## 3. Home
+
+In `home/`:
+
+1. Copy `../wireguard/home.conf.example` to `wg/wg-rivendell.conf`, fill it in and protect it as on galadriel.
+2. Make the keys. Each provider's key must have the name that the provider has in Rivendell:
+
+   ```sh
+   mkdir -p keys v/data v/bind v/named
+   keygen="docker run --rm --entrypoint tsig-keygen quay.io/bfren/rivendell -a hmac-sha256"
+   $keygen hetzner-xfr > keys/hetzner-xfr.key
+   $keygen rndc-key > keys/rndc.key
+   chown root:1000 keys/*.key
+   chmod 640 keys/*.key
+   ```
+
+3. `chown 1000:1000 v/data v/bind`, so that the app can write there.
+4. `docker compose up -d`.
+5. Add `Caddyfile.snippet` to Caddy, and join Caddy to the Docker network `rivendell`. Nothing else may join it.
+
+Back up `v/data` (the database) and above all `v/named/keys` (the DNSSEC keys, which can't be made again). `v/bind` is
+written again from the database.
+
+In Rivendell, give each provider only the IPv4 addresses of its nameservers. The containers have no IPv6, so an IPv6
+address always shows as `?`.
+
+### The BIND image
+
+`compose.yml` uses `quay.io/bfren/bind`, which doesn't exist yet. It must:
+
+- run on arm64;
+- run BIND as a user that is in group 1000, the app's. With `named -u`, the group must be in the image's `/etc/group`:
+  Compose's `group_add` has no effect then;
+- read `/etc/bind/named.conf`, and own `/var/lib/bind`, with a `keys` folder in it;
+- leave the owner and mode of everything in `/var/lib/rivendell/bind` alone;
+- listen on no port of its own: `named.conf` decides;
+- have no health check that needs port 53, or recursion.
+
+## Restarting
+
+Use `docker compose restart wg`, not `docker restart`: BIND and the app use the WireGuard container's network, so Compose
+restarts them with it. A reboot needs nothing.
+
+## Checking a change
+
+`./scripts/deploy-check.ps1` runs both ends on one machine, with a pretend provider, and tests them.
