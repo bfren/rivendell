@@ -1,79 +1,68 @@
 // Rivendell: DNS Zone Manager for BIND
 // Copyright (c) bfren - licensed under https://mit.bfren.dev/2026
 
-using System.Collections.Immutable;
+using Merlin.Replies;
+using Merlin.Routes;
 using Rivendell.App;
 
 namespace Rivendell.Web;
 
 /// <summary>
-/// One route: method, pattern, name and handler.
-/// </summary>
-/// <remarks>
-/// Handlers are <see cref="RequestDelegate"/>s, so ASP.NET's parameter binding (and its
-/// Request Delegate Generator / reflection) is never involved: parsing is explicit (<see cref="Parse"/>).
-/// </remarks>
-internal sealed record Route(string Method, string Pattern, string Name, RequestDelegate Handle);
-
-/// <summary>
-/// The route table, as data — mirrors Merlin's <c>Map(template, name).Get(...)</c> so the v2 port is mechanical.
+/// The route table. An ID that isn't a whole number matches no route, so it is a 404.
 /// </summary>
 internal static class Routes
 {
-	public static ImmutableArray<Route> All(Composition c) =>
-	[
-		Get(Links.Zones, "zones", ctx => EditorPages.Zones(ctx, c.EditorDeps)),
-		Get(Links.NewZone, "zone-new", ctx => EditorPages.NewZone(ctx, c.EditorDeps)),
-		Post(Links.NewZone, "zone-add", ctx => EditorPages.AddZone(ctx, c.EditorDeps)),
-		Get(Links.ImportZone, "zone-import", ctx => EditorPages.ImportZone(ctx, c.EditorDeps)),
-		Post(Links.ImportZone, "zone-import-send", ctx => EditorPages.SendImport(ctx, c.EditorDeps)),
-		Get("/zones/{zone}", "zone", ctx => EditorPages.Zone(ctx, c.EditorDeps)),
-		Get("/zones/{zone}/file", "zone-file", ctx => EditorPages.ZoneFile(ctx, c.EditorDeps)),
-		Get("/zones/{zone}/check", "zone-check", ctx => EditorPages.CheckZone(ctx, c.EditorDeps)),
-		Get("/zones/{zone}/history", "zone-history", ctx => EditorPages.History(ctx, c.EditorDeps)),
-		Get("/zones/{zone}/history/{snapshot}", "snapshot", ctx => EditorPages.Snapshot(ctx, c.EditorDeps)),
-		Get(
-			"/zones/{zone}/history/{snapshot}/restore",
-			"snapshot-restoration",
-			ctx => EditorPages.Restoration(ctx, c.EditorDeps)),
-		Post(
-			"/zones/{zone}/history/{snapshot}/restore",
-			"snapshot-restore",
-			ctx => EditorPages.RestoreSnapshot(ctx, c.EditorDeps)),
-		Get("/zones/{zone}/settings", "zone-settings", ctx => EditorPages.Settings(ctx, c.EditorDeps)),
-		Post("/zones/{zone}/settings", "zone-settings-save", ctx => EditorPages.SaveSettings(ctx, c.EditorDeps)),
-		Get("/zones/{zone}/remove", "zone-removal", ctx => EditorPages.Removal(ctx, c.EditorDeps)),
-		Post("/zones/{zone}/remove", "zone-remove", ctx => EditorPages.RemoveZone(ctx, c.EditorDeps)),
-		Get("/zones/{zone}/records/new", "record-new", ctx => EditorPages.NewRecord(ctx, c.EditorDeps)),
-		Post("/zones/{zone}/records/new", "record-add", ctx => EditorPages.AddRecord(ctx, c.EditorDeps)),
-		Get("/zones/{zone}/records/{record}", "record", ctx => EditorPages.EditRecord(ctx, c.EditorDeps)),
-		Post("/zones/{zone}/records/{record}", "record-save", ctx => EditorPages.SaveRecord(ctx, c.EditorDeps)),
-		Post(
-			"/zones/{zone}/records/{record}/delete",
-			"record-delete",
-			ctx => EditorPages.DeleteRecord(ctx, c.EditorDeps)),
-		Get(Links.Providers, "providers", ctx => EditorPages.Providers(ctx, c.EditorDeps)),
-		Get(Links.NewProvider, "provider-new", _ => EditorPages.NewProvider()),
-		Post(Links.NewProvider, "provider-add", ctx => EditorPages.AddProvider(ctx, c.EditorDeps)),
-		Get("/providers/{provider}", "provider", ctx => EditorPages.EditProvider(ctx, c.EditorDeps)),
-		Post("/providers/{provider}", "provider-save", ctx => EditorPages.SaveProvider(ctx, c.EditorDeps)),
-		Get(Links.Status, "status", ctx => Pages.Status(ctx, c.StatusDeps)),
-		Get("/aot", "aot", ctx => Pages.AotText(ctx, c.StatusDeps)),
-		Get("/serial/next", "serial-next", Pages.NextSerial),
-		Get(Guard.HealthPath, "health", _ => Task.FromResult(Results.Text("ok"))),
-	];
-
-	public static void Map(WebApplication app, IEnumerable<Route> routes)
-	{
-		foreach (var route in routes)
-		{
-			app.MapMethods(route.Pattern, [route.Method], route.Handle).WithName(route.Name);
-		}
-	}
-
-	private static Route Get(string pattern, string name, Func<HttpContext, Task<IResult>> handler) =>
-		new("GET", pattern, name, async ctx => await (await handler(ctx)).ExecuteAsync(ctx));
-
-	private static Route Post(string pattern, string name, Func<HttpContext, Task<IResult>> handler) =>
-		Get(pattern, name, handler) with { Method = "POST" };
+	public static void Map(Router router) =>
+		router
+			.Map(Links.Zones)
+				.Get<EditorDeps>(EditorPages.Zones)
+			.Map(Links.NewZone)
+				.Get<EditorDeps>(EditorPages.NewZone)
+				.Post<EditorDeps>(EditorPages.AddZone)
+			.Map(Links.ImportZone)
+				.Get<EditorDeps>(EditorPages.ImportZone)
+				.Post<EditorDeps>(EditorPages.SendImport)
+			.Map("/zones/{zone:long}")
+				.Get<EditorDeps>(EditorPages.Zone)
+			.Map("/zones/{zone:long}/file")
+				.Get<EditorDeps>(EditorPages.ZoneFile)
+			.Map("/zones/{zone:long}/check")
+				.Get<EditorDeps>(EditorPages.CheckZone)
+			.Map("/zones/{zone:long}/history")
+				.Get<EditorDeps>(EditorPages.History)
+			.Map("/zones/{zone:long}/history/{snapshot:long}")
+				.Get<EditorDeps>(EditorPages.Snapshot)
+			.Map("/zones/{zone:long}/history/{snapshot:long}/restore")
+				.Get<EditorDeps>(EditorPages.Restoration)
+				.Post<EditorDeps>(EditorPages.RestoreSnapshot)
+			.Map("/zones/{zone:long}/settings")
+				.Get<EditorDeps>(EditorPages.Settings)
+				.Post<EditorDeps>(EditorPages.SaveSettings)
+			.Map("/zones/{zone:long}/remove")
+				.Get<EditorDeps>(EditorPages.Removal)
+				.Post<EditorDeps>(EditorPages.RemoveZone)
+			.Map("/zones/{zone:long}/records/new")
+				.Get<EditorDeps>(EditorPages.NewRecord)
+				.Post<EditorDeps>(EditorPages.AddRecord)
+			.Map("/zones/{zone:long}/records/{record:long}")
+				.Get<EditorDeps>(EditorPages.EditRecord)
+				.Post<EditorDeps>(EditorPages.SaveRecord)
+			.Map("/zones/{zone:long}/records/{record:long}/delete")
+				.Post<EditorDeps>(EditorPages.DeleteRecord)
+			.Map(Links.Providers)
+				.Get<EditorDeps>(EditorPages.Providers)
+			.Map(Links.NewProvider)
+				.Get(EditorPages.NewProvider)
+				.Post<EditorDeps>(EditorPages.AddProvider)
+			.Map("/providers/{provider:long}")
+				.Get<EditorDeps>(EditorPages.EditProvider)
+				.Post<EditorDeps>(EditorPages.SaveProvider)
+			.Map(Links.Status)
+				.Get<StatusDeps>(Pages.Status)
+			.Map("/aot")
+				.Get<StatusDeps>(Pages.AotText)
+			.Map("/serial/next")
+				.Get(Pages.NextSerial)
+			.Map(Guard.HealthPath)
+				.Get(_ => Reply.Text("ok"));
 }

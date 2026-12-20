@@ -9,8 +9,8 @@
       - the AOT publish produces no warnings (any warning fails the build);
       - the running app reports Native AOT, loads the SQLite native library, and can run dig;
       - the app runs as www, which can open the folder that rndc's key is mounted in, and the health check passes;
-      - the status page (RazorSlices + layout) and typed query parsing respond;
-      - a request without the proxy's header is refused, and a form can be sent with an antiforgery token;
+      - the status page (a Merlin template in its layout) and typed query parsing respond;
+      - a request without the proxy's header is refused, and so is a form sent by another site, but not by our own page;
       - a zone can be added, checked and imported, which runs named-checkzone and named-compilezone;
       - BIND, running as named in www's group, can sign a zone, and the app can then remove it and BIND's files;
       - the image has no debug symbols, and requests are not logged.
@@ -88,7 +88,7 @@ try {
     $next = (Invoke-WebRequest "$base/serial/next?current=2026121901" -Headers $user).Content
     Write-Host "next serial after 2026121901: $next"
 
-    $page = Invoke-WebRequest "$base/status" -Headers $user -SessionVariable session
+    $page = Invoke-WebRequest "$base/status" -Headers $user
     if ($page.Content -notmatch '<title>Rivendell</title>') { throw 'Status page did not render with its layout.' }
 
     $bad = Invoke-WebRequest "$base/serial/next?current=nope" -Headers $user -SkipHttpErrorCheck
@@ -97,28 +97,28 @@ try {
     $stranger = Invoke-WebRequest "$base/" -SkipHttpErrorCheck
     if ($stranger.StatusCode -ne 401) { throw "Expected 401 without the proxy's header, got $($stranger.StatusCode)." }
 
-    # the token is in a header that htmx adds to every request
-    if ([Net.WebUtility]::HtmlDecode($page.Content) -notmatch '"RequestVerificationToken":"([^"]+)"') { throw 'The page has no antiforgery token.' }
-    $headers = $user + @{ 'RequestVerificationToken' = $Matches[1] }
+    # a browser says which site a form was sent from
+    $headers = $user + @{ 'Sec-Fetch-Site' = 'same-origin' }
+    $elsewhere = $user + @{ 'Sec-Fetch-Site' = 'cross-site' }
     $form = @{ name = 'Smoke test'; nameservers = 'ns1.example.net'; 'tsig-key' = 'smoke-xfr' }
-    $forged = Invoke-WebRequest "$base/providers/new" -Method Post -Body $form -Headers $user -WebSession $session -SkipHttpErrorCheck
-    if ($forged.StatusCode -ne 403) { throw "Expected 403 without a token, got $($forged.StatusCode)." }
-    $saved = Invoke-WebRequest "$base/providers/new" -Method Post -Body $form -Headers $headers -WebSession $session
+    $forged = Invoke-WebRequest "$base/providers/new" -Method Post -Body $form -Headers $elsewhere -SkipHttpErrorCheck
+    if ($forged.StatusCode -ne 403) { throw "Expected 403 for a form from another site, got $($forged.StatusCode)." }
+    $saved = Invoke-WebRequest "$base/providers/new" -Method Post -Body $form -Headers $headers
     if ($saved.Content -notmatch 'Smoke test') { throw 'The provider was not saved.' }
 
     # the checker refuses nothing here, so this fails only if it can't be run or BIND's folder can't be written to
     $form = @{ name = 'example.com'; providers = '1' }
-    $zone = Invoke-WebRequest "$base/zones/new" -Method Post -Body $form -Headers $headers -WebSession $session
+    $zone = Invoke-WebRequest "$base/zones/new" -Method Post -Body $form -Headers $headers
     if ($zone.Content -notmatch 'BIND has not been told yet') { throw 'The zone was not saved, or is not shown as pending.' }
     $check = Invoke-WebRequest "$base/zones/1/check" -Headers $user
     if ($check.Content -notmatch 'BIND accepts this zone') { throw 'The zone could not be checked.' }
 
     # shown first, and saved only when the same thing is sent again with 'save'
     $form = @{ name = 'example.org'; providers = '1'; text = "@ 3600 IN SOA ns. host. 2021091238 3600 1800 1209600 3600`n@ 3600 IN NS ns.`nwww 900 IN A 192.0.2.1" }
-    $preview = Invoke-WebRequest "$base/zones/import" -Method Post -Body $form -Headers $headers -WebSession $session
+    $preview = Invoke-WebRequest "$base/zones/import" -Method Post -Body $form -Headers $headers
     if ($preview.Content -notmatch 'Preview of example.org' -or $preview.Content -notmatch '192.0.2.1') { throw 'The import was not previewed.' }
     if ((Invoke-WebRequest "$base/" -Headers $user).Content -match 'example.org') { throw 'The preview was saved.' }
-    $imported = Invoke-WebRequest "$base/zones/import" -Method Post -Body ($form + @{ save = 'yes' }) -Headers $headers -WebSession $session
+    $imported = Invoke-WebRequest "$base/zones/import" -Method Post -Body ($form + @{ save = 'yes' }) -Headers $headers
     if ($imported.Content -notmatch 'BIND has not been told yet' -or $imported.Content -notmatch '192.0.2.1') { throw 'The zone was not imported.' }
 
     # BIND as it runs beside the app: as named, in the group of the app's user (#28). It writes nothing for a zone that
@@ -156,7 +156,7 @@ exit 1
     }
 
     $form = @{ gone = 'yes' }
-    Invoke-WebRequest "$base/zones/1/remove" -Method Post -Body $form -Headers $headers -WebSession $session | Out-Null
+    Invoke-WebRequest "$base/zones/1/remove" -Method Post -Body $form -Headers $headers | Out-Null
     $files = (docker exec $name ls "$bind/zones") -join ' '
     if ($files -match 'example\.com' -or $files -notmatch 'example\.org') { throw "Expected only the files of example.org, got: $files" }
 

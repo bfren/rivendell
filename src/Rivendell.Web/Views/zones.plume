@@ -1,0 +1,35 @@
+{~@ each name in list.Removed ~}
+<div class="alert alert-warning" role="alert">
+    {~ name ~} has been removed, but BIND has not been told yet. Rivendell tries again every minute, and its log says why.
+</div>
+{~@ /each ~}
+<div class="card">
+    <div class="card-header">
+        <h1 class="card-title">Zones</h1>
+        <div class="card-actions btn-list">
+            <a class="btn" href="{~ Links.ImportZone ~}">Import a zone</a>
+            <a class="btn btn-primary" href="{~ Links.NewZone ~}">Add a zone</a>
+        </div>
+    </div>
+    <div class="table-responsive">
+        <table class="table card-table">
+            <thead><tr><th>Name</th><th>Serial</th><th>Status</th><th></th></tr></thead>
+            <tbody>
+                {~@ each zone in list.Zones ~}
+                <tr>
+                    <td><a href="{~ zone.Url ~}">{~ zone.Name ~}</a></td>
+                    <td>{~ zone.Serial ~}</td>
+                    <td>
+                        <div class="badges-list">
+                            {~@ each pill in zone.Status ~}
+                            {~ Pill(pill) ~}
+                            {~@ /each ~}
+                        </div>
+                    </td>
+                    <td>{~@ if zone.Pending ~}<span class="badge bg-yellow-lt">BIND not told yet</span>{~@ /if ~}</td>
+                </tr>
+                {~@ /each ~}
+            </tbody>
+        </table>
+    </div>
+</div>

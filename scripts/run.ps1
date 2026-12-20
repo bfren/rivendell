@@ -43,7 +43,8 @@ docker build --quiet -t $name -f Dockerfile.dev . | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'The image could not be built.' }
 
 Write-Host "http://127.0.0.1:$Port (Ctrl+C to stop)" -ForegroundColor Cyan
-docker run --rm -it --name $name -p "127.0.0.1:${Port}:5000" `
+# not -i: Docker would send Ctrl+C in as a keystroke, which s6 never sees, and not as a signal (#49)
+docker run --rm -t --name $name -p "127.0.0.1:${Port}:5000" `
     -e "Rivendell__DevUser=$User" `
     -v "${mount}:/app/live" `
     -v rivendell-dev-data:/data -v rivendell-dev-bind:/var/lib/rivendell/bind `

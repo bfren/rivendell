@@ -1,16 +1,17 @@
 // Rivendell: DNS Zone Manager for BIND
 // Copyright (c) bfren - licensed under https://mit.bfren.dev/2026
 
+using Merlin;
 using Rivendell.Data;
 using Rivendell.Web;
 
 Db.Init();
 
-var builder = WebApplication.CreateSlimBuilder(args);
-var settings = Config.ReadSettings(builder.Configuration);
-var app = Site.Build(builder, new(settings));
+var app = new App(args);
+var settings = Config.ReadSettings(app.Builder.Configuration);
+Site.Configure(app, new(settings));
 
-(await Migrator.MigrateAsync(settings.ConnectionString, app.Lifetime.ApplicationStopping))
+(await Migrator.MigrateAsync(settings.ConnectionString, CancellationToken.None))
 	.Expect("The database could not be brought up to date");
 
-app.Run();
+await app.RunAsync();

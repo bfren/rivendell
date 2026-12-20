@@ -4,7 +4,7 @@
 namespace Rivendell.App;
 
 /// <summary>
-/// Builds everything the host needs, once. Lives here, not in the web project, so a Merlin host can reuse it unchanged.
+/// Builds everything the host needs, once. Lives here, not in the web project, which only knows about requests.
 /// </summary>
 public sealed class Composition
 {

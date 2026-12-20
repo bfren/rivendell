@@ -1,70 +1,59 @@
 // Rivendell: DNS Zone Manager for BIND
 // Copyright (c) bfren - licensed under https://mit.bfren.dev/2026
 
-using RazorSlices;
+using Merlin.Domain;
+using Merlin.Plume;
+using Merlin.Replies;
 using Rivendell.App;
 using Wrap;
+using Wrap.Extensions;
 
 namespace Rivendell.Web;
 
 /// <summary>
-/// The one place that turns a <see cref="Result{T}"/> into an HTTP response (design §4.11, rule 5).
+/// Turns what a handler returned into a reply. <see cref="Failures"/> is the one place that does it for a failure
+/// (design §4.11, rule 5).
 /// </summary>
 internal static class Respond
 {
-	public static IResult Page<T>(Result<T> result, Func<T, RazorSlice> view) =>
-		result switch
-		{
-			Ok<T>(var value) => view(value),
-			Failure f => Fail(f),
-		};
-
 	/// <summary>
 	/// Goes to the next page if a form was saved, or shows it again if it was refused or has to be confirmed. If it
 	/// was refused, the status is 422, which htmx 4 puts in the page like any other.
 	/// </summary>
-	public static IResult Submitted<T>(Result<Submitted<T>> result, Func<T, RazorSlice> view) =>
-		result switch
+	public static Result<Reply> Submitted<T>(Submitted<T> submitted, Func<T, Html> view) =>
+		submitted switch
 		{
-			Ok<Submitted<T>>(Done<T>(var url)) => Results.Redirect(url),
-			Ok<Submitted<T>>(Again<T>(var page)) =>
-				WithStatus(StatusCodes.Status422UnprocessableEntity, view(page)),
-			Ok<Submitted<T>>(Preview<T>(var page)) => view(page),
-			Failure f => Fail(f),
+			Done<T>(var url) => Reply.Redirect(url),
+			Again<T>(var page) => Page(view(page), Status.UnprocessableEntity),
+			Preview<T>(var page) => Reply.Html(view(page)),
 		};
 
-	public static IResult Text<T>(Result<T> result, Func<T, string> text) =>
-		result switch
+	/// <summary>
+	/// Makes a hook that logs each failure and turns it into a problem with its message, which
+	/// <c>Hook.ErrorPages</c> shows as a page. Merlin hides the message of a 5xx, but the only user is the owner,
+	/// who needs to see it.
+	/// </summary>
+	public static Hook Failures() =>
+		next => async req =>
 		{
-			Ok<T>(var value) => Results.Text(text(value)),
-			Failure f => Results.Text(f.ToString(), statusCode: StatusOf(f)),
+			var result = await next(req);
+
+			// nobody is there to read a page, and Merlin logs nothing for a client that has gone
+			if (result is not Failure f || req.Cancellation.IsCancellationRequested)
+			{
+				return result;
+			}
+
+			// nothing else logs a failure once this has turned it into a reply (#50)
+			req.Logger.TryLog(f);
+			return Reply.Error(f).Bind(reply => reply is ProblemReply p
+				? Reply.Problem(p.Content with { Detail = f.ToString() })
+				: R.Wrap(reply));
 		};
 
-	public static IResult Fail(Failure failure) =>
-		WithStatus(StatusOf(failure), Slices.Error.Create(new(StatusOf(failure), failure.ToString())));
-
-	// on the slice, because a slice sets the status of the response to its own
-	private static RazorSlice WithStatus(int status, RazorSlice slice)
-	{
-		slice.StatusCode = status;
-		return slice;
-	}
-
-	private static int StatusOf(Failure failure) =>
-		failure.Kind switch
-		{
-			var x when x == FailureKind.Unauthenticated => StatusCodes.Status401Unauthorized,
-			var x when x == FailureKind.Forbidden => StatusCodes.Status403Forbidden,
-			var x when x == FailureKind.NotFound => StatusCodes.Status404NotFound,
-			var x when x == FailureKind.Conflict => StatusCodes.Status409Conflict,
-			var x when x == FailureKind.Unexpected => StatusCodes.Status500InternalServerError,
-			var x when x == FailureKind.Unavailable || x == FailureKind.Timeout =>
-				StatusCodes.Status503ServiceUnavailable,
-			_ => StatusCodes.Status400BadRequest,
-		};
+	/// <summary>
+	/// Returns a page with a status other than 200.
+	/// </summary>
+	public static Result<Reply> Page(Html page, Status status) =>
+		Reply.Html(page).Map(reply => reply with { Status = status });
 }
-
-/// <summary>
-/// View model for the error page.
-/// </summary>
-public sealed record ErrorModel(int Status, string Message);

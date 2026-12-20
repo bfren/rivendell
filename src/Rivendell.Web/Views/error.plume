@@ -1,0 +1,4 @@
+<div class="alert alert-danger" role="alert">
+    <h4 class="alert-title">Error {~ status ~}</h4>
+    <div>{~ message ~}</div>
+</div>

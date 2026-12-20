@@ -30,12 +30,6 @@ internal static class Config
 			config["Rivendell:UserHeader"] ?? "X-authentik-username",
 			environment.IsDevelopment() ? config["Rivendell:DevUser"] ?? "" : "");
 
-	/// <summary>
-	/// Returns the folder for the keys that protect antiforgery tokens: <c>keys</c>, beside the database.
-	/// </summary>
-	public static DirectoryInfo ReadKeys(IConfiguration config) =>
-		new(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(ReadDatabase(config))) ?? ".", "keys"));
-
 	private static IPEndPoint ReadHomeServer(string text) =>
 		IPEndPoint.TryParse(text, out var server) && server.Port > 0
 			? server

@@ -1,0 +1,53 @@
+<div class="card mb-3">
+    <div class="card-header">
+        <h1 class="card-title">{~ page.Name ~}</h1>
+        <div class="card-actions btn-list">
+            {~@ each link in page.Links ~}
+            <a class="btn" href="{~ link.Url ~}">{~ link.Label ~}</a>
+            {~@ /each ~}
+        </div>
+    </div>
+    <div class="card-body">
+        {~@ if page.Pending ~}
+        <div class="alert alert-warning" role="alert">
+            The latest change is saved, but BIND has not been told yet. Rivendell tries again every minute, and its log says why.
+        </div>
+        {~@ /if ~}
+        {~@ each problem in page.Problems ~}
+        <div class="alert alert-danger" role="alert">{~ problem ~}</div>
+        {~@ /each ~}
+        Serial {~ page.Serial ~} · Default TTL {~ page.DefaultTtl ~} · Served by {~ page.Providers ~}
+    </div>
+</div>
+<div class="card mb-3">
+    <div class="card-header">
+        <h2 class="card-title">Status</h2>
+        <div class="card-actions text-secondary">{~ page.Status.Checked ~}</div>
+    </div>
+    <div class="table-responsive">
+        <table class="table card-table">
+            <thead><tr><th>Where</th><th>Status</th><th class="w-50">Details</th></tr></thead>
+            <tbody>
+                {~@ each row in page.Status.Rows ~}
+                <tr>
+                    <td>{~ row.Name ~}</td>
+                    <td>{~ Pill(row.Pill) ~}</td>
+                    <td class="text-break">{~@ each line in row.Details ~}<div>{~ line ~}</div>{~@ /each ~}</td>
+                </tr>
+                {~@ /each ~}
+            </tbody>
+        </table>
+    </div>
+</div>
+<div class="card mb-3">
+    <div class="card-body">
+        {~@ if page.Add is Some add ~}
+        {~ FormBody(add) ~}
+        {~@ else ~}
+        <a class="btn btn-primary" href="{~ page.AddUrl ~}">Add a record</a>
+        {~@ /if ~}
+    </div>
+</div>
+{~@ each group in page.Groups ~}
+{~ ZoneGroup(group) ~}
+{~@ /each ~}

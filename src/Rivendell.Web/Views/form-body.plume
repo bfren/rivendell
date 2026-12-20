@@ -1,0 +1,18 @@
+<form method="post" action="{~ form.Url ~}" autocomplete="off" novalidate>
+    <h2>{~ form.Title ~}</h2>
+    {~@ if form.Warning.Length > 0 ~}
+    <div class="alert alert-warning" role="alert">{~ form.Warning ~}</div>
+    {~@ /if ~}
+    {~@ each problem in form.Problems ~}
+    <div class="alert alert-danger text-break" role="alert" style="white-space: pre-line">{~ problem ~}</div>
+    {~@ /each ~}
+    {~@ each field in form.Fields ~}
+    {~@ if field.Kind == FieldKind.Hidden ~}
+    <input type="hidden" name="{~ field.Key ~}" value="{~ field.Value ~}">
+    {~@ else ~}
+    {~ Field(field) ~}
+    {~@ /if ~}
+    {~@ /each ~}
+    <button class="btn btn-primary" type="submit">{~ form.Submit ~}</button>
+    <a class="btn" href="{~ form.CancelUrl ~}">Cancel</a>
+</form>

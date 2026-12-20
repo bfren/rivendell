@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- No ASP.NET references here: this project moves to Merlin unchanged (design §4.11). -->
+  <!-- No Merlin or ASP.NET references here (design §4.11). -->
 
   <ItemGroup>
     <ProjectReference Include="..\Rivendell.Domain\Rivendell.Domain.csproj" />

@@ -8,6 +8,8 @@ Like the Hidden Valley, the source of truth is never visible from outside. Only 
 
 ### Changes since draft 3
 
+- The app runs on **Merlin** in v1, not v2 ([#47](https://github.com/bfren/rivendell/issues/47), §4.11).
+
 From a security review of the relay ([#34](https://github.com/bfren/rivendell/issues/34)):
 
 - **Every provider must support TSIG** (§3.5). 1984 is no longer a fixed choice: it can be used only if it turns out to support it.
@@ -18,8 +20,8 @@ From a security review of the relay ([#34](https://github.com/bfren/rivendell/is
 
 ### Changes since draft 2
 
-- Stack decided (§4.1): ASP.NET Core + RazorSlices + htmx 4 + Tabler, Native AOT from day one, plain ADO.NET on SQLite.
-- Merlin and Sassy are explicitly **v2**. §4.11 sets the rules that keep that move cheap.
+- Stack decided (§4.1): htmx 4 + Tabler, Native AOT from day one, plain ADO.NET on SQLite.
+- Sassy is explicitly **v2**.
 - Delivery is re-cut into **v1 / v1.1 / v2** (§10), with v1 being the minimum needed to move domains off their current host.
 
 ### Changes since draft 1
@@ -236,17 +238,16 @@ The **second provider** isn't chosen yet (§11). It must also serve pre-signed D
 | Area | Choice |
 |---|---|
 | Runtime | .NET 11, **Native AOT from day one** (`PublishAot=true`, warnings treated as errors) |
-| Host (v1) | ASP.NET Core minimal APIs via `WebApplication.CreateSlimBuilder` |
-| Host (v2) | **Merlin**. v1 is structured so the swap touches only the adapter layer and templates (§4.11). |
-| HTML templates | RazorSlices (AOT- and trim-compatible with minimal APIs; pre-1.0, so pin the version). Templates are logic-free. |
+| Host | **Merlin** (currently `1.0.0-rc.3`), on ASP.NET Core's Kestrel |
+| HTML templates | Merlin's `.plume` files, compiled to C#. Templates are logic-free. |
 | Interactivity | htmx 4, vendored and pinned (no CDN) |
 | CSS (v1) | Tabler (MIT), vendored and pinned. **Sassy in v2.** |
 | Icons | Bootstrap Icons, vendored SVG sprite |
-| Style | Functional core, imperative shell; Wrap `Result`/`Maybe` throughout. Needs **Wrap 3.0** (currently `3.0.0-rc.2`): 2.0.0 fails the AOT publish with a trim warning (IL2090 in `F.Format`). |
+| Style | Functional core, imperative shell; Wrap `Result`/`Maybe` throughout. Needs **Wrap 3.0** (currently `3.0.0-rc.3`, which Merlin needs): 2.0.0 fails the AOT publish with a trim warning (IL2090 in `F.Format`). |
 | Storage | SQLite (WAL) via **Microsoft.Data.Sqlite with hand-written mapping functions** (no Dapper: its AOT generator's status on current .NET is unclear, and six tables don't need it) |
 | DI | None: `Composition` builds the few objects the host needs by hand. Pure.DI was dropped, because it put its whole API, with 250 broken doc links, into our assembly for very little wiring. DryIoc was tried, and gives trim and AOT warnings ([#20](https://github.com/bfren/rivendell/issues/20)) |
 | DNS status checks | `dig` as a process (alongside `named-checkzone`, `named-compilezone` and `rndc`) |
-| Auth | Caddy forward-auth to Authentik; app trusts identity headers only from the proxy. Antiforgery tokens from ASP.NET Core, which work under Native AOT |
+| Auth | Caddy forward-auth to Authentik; app trusts identity headers only from the proxy. `Hook.Csrf()` refuses changes sent by other sites (§4.10) |
 | Container | Multi-stage build that compiles the AOT binary **on Alpine** (linux-musl-x64 / linux-musl-arm64). It runs on `bfren/alpine-s6`, as an S6 service and as `www`, like the other bfren images. Not `bfren/aspnet`, which would add a .NET runtime that the binary doesn't use. This made the image bigger: 46 MB compressed instead of 38 MB on arm64 ([#22](https://github.com/bfren/rivendell/issues/22)). That is without the app's debug symbols, which would add another 12 MB, and which only a native crash dump needs ([#29](https://github.com/bfren/rivendell/issues/29)) |
 | Local development | A normal build from the host, run in `bfren/aspnet` with BIND's tools (`Dockerfile.dev`, `scripts/run.ps1`), because the AOT build is too slow to repeat after every change ([#21](https://github.com/bfren/rivendell/issues/21)) |
 | Tests | xUnit v3 on Microsoft.Testing.Platform (opted into in `global.json`; the .NET 11 SDK no longer runs these tests through VSTest) + NSubstitute + the Wrap test-support package; the domain layer needs no mocks |
@@ -262,12 +263,12 @@ rivendell/
 │  ├─ Rivendell.Bind/       effects: zone file IO, named-checkzone, rndc, dig, asking the relay
 │  ├─ Rivendell.Data/       effects: SQLite (Microsoft.Data.Sqlite), migrations, mapping functions
 │  ├─ Rivendell.App/        use cases: host-agnostic handlers, view models, background loops
-│  └─ Rivendell.Web/        ASP.NET adapter only: route table, form parsing, Result → IResult, RazorSlices, hosting
+│  └─ Rivendell.Web/        Merlin adapter only: route table, form reading, Result → Reply, templates, hosting
 ├─ tests/
 │  ├─ Tests.Rivendell.Domain/   round-trip, validation and golden-file tests (no IO)
 │  ├─ Tests.Rivendell.Data/     migrations, zones, providers and snapshots, on real SQLite files
 │  ├─ Tests.Rivendell.App/      handlers with substituted effects
-│  ├─ Tests.Rivendell.Web/      turning a Result into a response
+│  ├─ Tests.Rivendell.Web/      the real app over HTTP, and turning a Result into a reply
 │  └─ Tests.Rivendell.Bind/     file handling, and the rendered files against real BIND in a container (needs Docker)
 └─ deploy/
    ├─ home/        compose.yml, named.conf, nftables rules, Caddyfile snippet
@@ -275,7 +276,7 @@ rivendell/
    └─ wireguard/   *.conf.example
 ```
 
-`Rivendell.Domain` has no IO and no clock. Time, the current serial and so on are passed in. `Rivendell.App` references no ASP.NET types. In v2, `Rivendell.Web` is replaced by a Merlin adapter project and nothing else changes except the templates.
+`Rivendell.Domain` has no IO and no clock. Time, the current serial and so on are passed in. `Rivendell.App` references no ASP.NET types. Only `Rivendell.Web` refers to Merlin (§4.11).
 
 Shared files (EditorConfig, build settings, workspace, GitHub workflows) follow the other bfren .NET repositories. Rivendell has no `Pack.csproj` or `publish.yml`, because it ships as a container and not as NuGet packages ([#8](https://github.com/bfren/rivendell/issues/8)).
 
@@ -541,21 +542,21 @@ How the pages work ([#16](https://github.com/bfren/rivendell/issues/16)):
 ### 4.10 Auth and request safety
 
 - Caddy (LAN-only hostname, e.g. `rivendell.bfn.sh`) uses forward-auth to Authentik. The app can be reached only over a Docker network that it shares with Caddy and nothing else (§3.2), so the identity headers can't be forged from elsewhere.
-- The app serves HTTP only, because Caddy handles HTTPS. `CreateSlimBuilder` leaves Kestrel's HTTPS support out, and adding it with `UseKestrelHttpsConfiguration()` makes the binary about a third bigger (10.8 MB to 14.6 MB). So a local `launchSettings.json`, which git ignores, must have only an `http://` address, or the app won't start ([#12](https://github.com/bfren/rivendell/pull/12)).
-- Every state-changing request needs an antiforgery token (htmx sends it as a header). The keys that protect the tokens are kept in `keys`, beside the database, so a restart doesn't make open pages out of date. They are not encrypted, and ASP.NET logs a warning about that when it makes one: anyone who can read them can read the database too.
+- The app serves HTTP only, because Caddy handles HTTPS. Merlin uses `CreateSlimBuilder`, which leaves Kestrel's HTTPS support out, and adding it with `UseKestrelHttpsConfiguration()` makes the binary about a third bigger (10.8 MB to 14.6 MB). So a local `launchSettings.json`, which git ignores, must have only an `http://` address, or the app won't start ([#12](https://github.com/bfren/rivendell/pull/12)).
+- A change sent by another site is refused (`Hook.Csrf()`), because the browser adds the user's sign-in to it by itself. The check reads the `Sec-Fetch-Site` header, or `Origin` from an older browser, so there is no token, cookie or key to keep. A GET is never refused, so a GET must not change anything. Behind Caddy the app sees HTTP, so a browser too old to send `Sec-Fetch-Site` over HTTPS gets a 403: forwarded headers would fix that, but every current browser sends it.
 - Single user means no roles. The app simply refuses requests without the proxy identity header, `X-authentik-username` unless `Rivendell__UserHeader` names another. Caddy must remove that header from what browsers send. Only `/healthz` answers without it.
-- Both checks run before routing to any page (`Guard`), so a new route can't be left out.
+- A new route can't be left out of either check. The first is middleware (`Guard`), because it covers static files too. The second is a hook on the whole router.
 - In the Development environment only, `Rivendell__DevUser` stands in for the header, to run the app without the proxy.
 
-### 4.11 Keeping the Merlin move cheap (v2)
+### 4.11 Layers
 
-v1 runs on ASP.NET, but these rules hold from the first commit:
+The app started on ASP.NET Core minimal APIs and RazorSlices, and moved to [Merlin](https://github.com/bfren/merlin) before v1 ([#47](https://github.com/bfren/rivendell/issues/47)). These rules made that cheap: only `Rivendell.Web` changed. They still hold:
 
-1. **Handlers are plain functions** in `Rivendell.App`. They take a typed request and their dependencies and return `Task<Result<TViewModel>>` (or `Result<Redirect>`). No `HttpContext`, `IResult` or ASP.NET attributes appear outside `Rivendell.Web`.
-2. **One route table as data:** method, template, name and handler, declared in one place. This mirrors Merlin's `Map(template, name?).Get/.Post` shape, so the v2 port is mechanical. Each entry's handler is a plain `RequestDelegate`, so ASP.NET's parameter binding (and its Request Delegate Generator) is never involved, which is AOT-safe by construction.
-3. **No model binding.** The adapter parses form and route values explicitly into typed requests via `IParsable<T>` and small parse functions returning `Result`. This matches Merlin's strongly typed route parameters, and it's AOT-safe anyway. The fields of an editor form are the exception: the adapter passes their text on, and the handler in `Rivendell.App` parses it, because each problem has to go back beside its field with what was typed.
-4. **Logic-free templates.** Views receive fully prepared view models (labels, CSS state, URLs already computed). Porting a view to Merlin's templating means rewriting markup, never logic.
-5. **One error-mapping function** turns domain errors into HTTP responses (status + view). Merlin gets its own version of this one function.
+1. **Handlers are plain functions** in `Rivendell.App`. They take a typed request and their dependencies and return `Task<Result<TViewModel>>`. Nothing from Merlin or ASP.NET appears outside `Rivendell.Web`.
+2. **One route table** (`Routes`). Each ID in it has a type, such as `{zone:long}`, and Merlin checks when the app is built that the handler reads it as that type.
+3. **The adapter passes on the text of a form**, and the handler in `Rivendell.App` parses it, because each problem has to go back beside its field with what was typed.
+4. **Logic-free templates.** Views receive fully prepared view models (labels, CSS state, URLs already computed).
+5. **One hook handles every failure** (`Respond.Failures`). It logs the failure, because nothing else will once it is a reply ([#50](https://github.com/bfren/rivendell/issues/50)). Its status comes from Merlin, from its kind, and a failure with no kind is the server's fault (500). Merlin leaves the message of a 5xx out of the reply, but here the only user is the owner, so the hook puts it back. Merlin's `Hook.ErrorPages` then makes the page, as it does for an address that doesn't exist and for an exception. A client that doesn't ask for HTML gets the problem as JSON.
 6. **Background work** (publisher, status checks, DDNS) is plain `async` loops taking a `CancellationToken`, wrapped by a thin `IHostedService` in the adapter.
 
 ---
@@ -704,10 +705,8 @@ Lifecycle state machine (§6.2), DS display, parent and signature checks. The DN
 
 ntfy alerts from the app (provider stale, pending reload, signature expiry); snapshot diff view; provider config-snippets page; Activity page.
 
-### v2: Merlin and Sassy
+### v2: Sassy
 
-- Swap `Rivendell.Web` for a Merlin adapter (§4.11).
-- Port the views to Merlin's templating.
 - Restyle with Sassy in place of Tabler.
 
 ### Later (each optional)
@@ -722,10 +721,10 @@ Hetzner Cloud API provisioning; editing TLSA, SSHFP, HTTPS and delegation NS/DS;
 
 | Decision | Choice |
 |---|---|
-| Host | ASP.NET Core minimal APIs for v1; **Merlin in v2** |
+| Host | **Merlin**, from v1, so that each is tried in real use before its 1.0 ([#47](https://github.com/bfren/rivendell/issues/47)) |
 | CSS | Tabler for v1; **Sassy in v2** |
 | AOT | Native AOT from day one |
-| Templates | RazorSlices (v1), logic-free |
+| Templates | Merlin's, logic-free |
 | Interactivity | htmx 4 |
 | Data access | Microsoft.Data.Sqlite + hand-written mapping |
 | DNS checks | `dig` |
@@ -764,7 +763,7 @@ Phase 0 must confirm each of these.
 - [x] The relay's hardening. *Confirmed 20 December 2026: `bfren/alpine-s6` starts with only `NET_ADMIN` and with `no-new-privileges`, and can then load rules and make a WireGuard interface. With a read-only root it fails.*
 - [x] AOT spike, linux-musl-x64: a `CreateSlimBuilder` app with one RazorSlice, Microsoft.Data.Sqlite and Pure.DI publishes with zero AOT warnings, and the SQLite native library loads on Alpine. *Confirmed 19 December 2026 with `scripts/aot-check.ps1` (.NET 11.0.1, SQLite 3.53.4, dig 9.20.30). Needed Wrap 3.0 (§4.1).*
 - [x] AOT spike, linux-musl-arm64: the same check, run on an arm64 machine. *Confirmed 19 December 2026 with `scripts/aot-check.ps1 -Platform linux/arm64`, on an arm64 Mac with Colima (SQLite 3.53.4, dig 9.20.30). Nothing needed fixing.*
-- [x] htmx 4: how it sends the antiforgery token header and handles non-2xx responses (validation errors rendered into the form). *`hx-headers:inherited` on the body adds it to every request: without `:inherited`, htmx 4 doesn't pass attributes down. It swaps in every response except 204 and 304, whatever the status, so a 422 needs no setting. Confirmed 19 December 2026 with htmx 4.0.2 in Edge, against the AOT build.*
+- [x] htmx 4: how it passes attributes down and handles non-2xx responses (validation errors rendered into the form). *Without `:inherited`, htmx 4 doesn't pass an attribute down. It swaps in every response except 204 and 304, whatever the status, so a 422 needs no setting. Confirmed 19 December 2026 with htmx 4.0.2 in Edge, against the AOT build.*
 - [ ] The second provider serves a 60 s TTL unchanged.
 - [ ] Namecheap: DNSSEC available for each TLD in use.
 - [x] ISC container image: *`internetsystemsconsortium/bind9:9.20` is for amd64 only (20 December 2026), so it isn't used (§11).*

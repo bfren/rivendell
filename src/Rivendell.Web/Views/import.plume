@@ -1,0 +1,22 @@
+<div class="card mb-3">
+    <div class="card-body">
+        {~ FormBody(page.Form) ~}
+    </div>
+</div>
+{~@ if page.Preview is Some preview ~}
+<div class="card mb-3">
+    <div class="card-body">
+        {~@ each note in preview.Notes ~}
+        <div class="alert alert-info text-break" role="alert">{~ note ~}</div>
+        {~@ /each ~}
+        {~@ if preview.Save is Some save ~}
+        {~ FormBody(save) ~}
+        {~@ else ~}
+        <div class="alert alert-danger" role="alert">This zone can't be imported until the problems shown in red are put right.</div>
+        {~@ /if ~}
+    </div>
+</div>
+{~@ each group in preview.Groups ~}
+{~ ZoneGroup(group) ~}
+{~@ /each ~}
+{~@ /if ~}
