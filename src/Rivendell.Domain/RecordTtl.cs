@@ -17,6 +17,12 @@ public static class RecordTtl
 		[60, 120, 300, 900, 1800, 3600, 10800, 21600, 86400];
 
 	/// <summary>
+	/// The TTL to suggest for a record that uses DDNS, so that a new address is soon seen everywhere.
+	/// </summary>
+	public const uint Ddns =
+		300;
+
+	/// <summary>
 	/// Return the longest TTL to choose from that is no longer than another.
 	/// </summary>
 	/// <param name="ttl">The other, in seconds.</param>

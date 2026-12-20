@@ -2,6 +2,7 @@
 // Copyright (c) bfren - licensed under https://mit.bfren.dev/2026
 
 using System.Collections.Immutable;
+using System.Net;
 using Rivendell.Data;
 using Rivendell.Domain;
 using Wrap.Extensions;
@@ -70,6 +71,114 @@ public class EditorTests
 			Assert.Equal(["192.0.2.3", "192.0.2.2"], saved.Records.Select(x => RDataText.Render(x.Data)));
 			Assert.Equal("home", saved.Records[0].Ddns.AssertSome());
 			Assert.Equal("the web server", saved.Records[0].Comment.AssertSome());
+		}
+
+		// the form loads itself again when the box is ticked
+		[Theory]
+		[InlineData("ddns=yes", "300")]
+		[InlineData("ddns=yes|ttl=60", "60")] // chosen first, so it is kept
+		[InlineData("ddns=", "3600")]
+		[InlineData("ddns=yes|type=MX", "3600")] // ticked before the type was changed
+		public async Task Ticking_Ddns_Suggests_A_Short_Ttl(string changes, string ttl)
+		{
+			// Arrange
+			using var fixture = await PublishFixture.CreateAsync();
+			var zone = await fixture.AddAsync();
+			var ids = changes.Contains("type") ? [RecordForm.NewId] : new[] { RecordForm.NewId, zone.Records[0].Id };
+
+			foreach (var id in ids)
+			{
+				var form = Open(await RecordForm.ViewAsync(zone.Id, id, FormValues.Empty, fixture.Editor, Ct));
+
+				// Act
+				var again = Open(await RecordForm.ViewAsync(
+					zone.Id, id, Filled(form, changes), fixture.Editor, Ct));
+
+				// Assert
+				Assert.Equal(ttl, again.Fields.Single(x => x.Key == "ttl").Value);
+			}
+		}
+
+		[Theory]
+		[InlineData("60", "60")] // already shorter, so it isn't made longer
+		[InlineData("300", "300")]
+		[InlineData("900", "300")]
+		public async Task Ticking_Ddns_Never_Makes_The_Ttl_Longer(string ttl, string expected)
+		{
+			// Arrange
+			using var fixture = await PublishFixture.CreateAsync();
+			var zone = await fixture.AddAsync();
+			Url(await AddAsync(fixture, zone, $"type=A|name=home|ttl={ttl}|data=192.0.2.2"));
+			var id = (await fixture.LoadAsync(zone.Id)).Records[^1].Id;
+			var form = Open(await RecordForm.ViewAsync(zone.Id, id, FormValues.Empty, fixture.Editor, Ct));
+
+			// Act
+			var again = Open(await RecordForm.ViewAsync(
+				zone.Id, id, Filled(form, "ddns=yes"), fixture.Editor, Ct));
+
+			// Assert
+			Assert.Equal(expected, again.Fields.Single(x => x.Key == "ttl").Value);
+		}
+
+		// otherwise saving a form that was opened before home's address changed would publish the old one again
+		[Theory]
+		[InlineData("comment=x", "8.8.4.4")]
+		[InlineData("ddns=", "8.8.4.4")] // nothing would put this one right later
+		[InlineData("data=8.8.8.8", "8.8.8.8")] // typed, such as when the relay can't be reached
+		[InlineData("data=8.8.8.8|ddns=", "8.8.8.8")]
+		public async Task Saving_A_Record_Keeps_The_Address_It_Has_Now_Unless_Another_Was_Typed(string changes, string address)
+		{
+			// Arrange
+			using var fixture = await PublishFixture.CreateAsync();
+			var zone = await fixture.AddAsync();
+			Url(await AddAsync(fixture, zone, "type=A|name=home|ttl=300|data=192.0.2.2|ddns=yes"));
+			var id = (await fixture.LoadAsync(zone.Id)).Records[^1].Id;
+			var form = Open(await RecordForm.ViewAsync(zone.Id, id, FormValues.Empty, fixture.Editor, Ct));
+			(await fixture.PublishAsync(new EditZone(
+				zone.Id, x => HomeIp.Update(x, IPAddress.Parse("8.8.4.4")), PublishReason.Ddns))).AssertOk();
+
+			// Act
+			Url(await RecordForm.SaveAsync(zone.Id, id, Filled(form, changes), fixture.Editor, Ct));
+
+			// Assert
+			Assert.Equal(address, RDataText.Render((await fixture.LoadAsync(zone.Id)).Records[^1].Data));
+		}
+
+		// it reloads only when ticked: loading it again would tick the box of a saved record that was just unticked
+		[Fact]
+		public async Task A_Record_With_Ddns_Keeps_Its_Ttl_And_Does_Not_Reload_The_Form()
+		{
+			// Arrange
+			using var fixture = await PublishFixture.CreateAsync();
+			var zone = await fixture.AddAsync();
+			Url(await AddAsync(fixture, zone, "type=A|name=home|ttl=3600|data=192.0.2.2|ddns=yes"));
+			var saved = (await fixture.LoadAsync(zone.Id)).Records;
+
+			// Act
+			var without = Open(await RecordForm.ViewAsync(zone.Id, saved[0].Id, FormValues.Empty, fixture.Editor, Ct));
+			var with = Open(await RecordForm.ViewAsync(zone.Id, saved[1].Id, FormValues.Empty, fixture.Editor, Ct));
+
+			// Assert
+			Assert.Equal("3600", with.Fields.Single(x => x.Key == "ttl").Value);
+			with.Fields.Single(x => x.Key == "ddns").ReloadUrl.AssertNone();
+			Assert.Equal(without.Url, without.Fields.Single(x => x.Key == "ddns").ReloadUrl.AssertSome());
+		}
+
+		[Fact]
+		public async Task An_IPv6_Address_Can_Not_Use_Ddns()
+		{
+			// Arrange
+			using var fixture = await PublishFixture.CreateAsync();
+			var zone = await fixture.AddAsync();
+
+			// Act
+			var form = Open(await RecordForm.ViewAsync(
+				zone.Id, RecordForm.NewId, Values("type=AAAA"), fixture.Editor, Ct));
+			Url(await AddAsync(fixture, zone, "type=AAAA|name=six|ttl=300|data=2001:db8::1|ddns=yes"));
+
+			// Assert
+			Assert.DoesNotContain(form.Fields, x => x.Key == "ddns");
+			(await fixture.LoadAsync(zone.Id)).Records[^1].Ddns.AssertNone();
 		}
 
 		[Fact]

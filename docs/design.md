@@ -259,7 +259,7 @@ rivendell/
 ├─ docs/design.md
 ├─ src/
 │  ├─ Rivendell.Domain/     pure: types, parsing, validation, rendering, serials, NS + config generation
-│  ├─ Rivendell.Bind/       effects: zone file IO, named-checkzone, rndc, dig
+│  ├─ Rivendell.Bind/       effects: zone file IO, named-checkzone, rndc, dig, asking the relay
 │  ├─ Rivendell.Data/       effects: SQLite (Microsoft.Data.Sqlite), migrations, mapping functions
 │  ├─ Rivendell.App/        use cases: host-agnostic handlers, view models, background loops
 │  └─ Rivendell.Web/        ASP.NET adapter only: route table, form parsing, Result → IResult, RazorSlices, hosting
@@ -342,7 +342,7 @@ CREATE TABLE pending_reload (         -- zones with a saved change that BIND has
 );
 
 CREATE TABLE setting (key TEXT NOT NULL PRIMARY KEY, value TEXT NOT NULL);
--- e.g. 'home.ipv4', 'home.ipv6', 'home.ip.checked_at'
+-- 'home.ipv4' and 'home.ip.checked_at': the last address seen, and when (§5.1)
 
 -- Later (dyndns2 endpoint)
 CREATE TABLE ddns_token (
@@ -451,9 +451,10 @@ Errors block publishing. Warnings are shown but allowed. `Validate` returns both
 - **MX/SRV/NS targets:** must be names, not IP literals. Warn if the target is a CNAME inside this zone (RFC 2181 §10.3). Null MX `0 .` is allowed (RFC 7505).
 - **RRset TTL consistency:** every record in an RRset (same name and type) shares one TTL (RFC 2181 §5.2). A record whose TTL differs is refused, and the form then offers to change the whole set.
 - **Duplicates:** an identical name/type/rdata is rejected.
+- **DDNS:** an A record that uses it must be the only A record at its name. Another could hold home's address, now or later, and the zone would then be refused at every update as having duplicates. So one name can't point at both home and another server ([#37](https://github.com/bfren/rivendell/issues/37)).
 - **TXT:** any length. It is split into ≤255-octet strings on render, with `"` and `\` escaped. Several strings are joined into one when parsed, as SPF and DKIM need. That changes a record that uses them as separate values, such as DNS-SD's `"a=1" "b=2"`, so the import preview warns about any record with several strings that total 255 octets or less ([#7](https://github.com/bfren/rivendell/pull/7)).
 - **CAA:** flags 0 or 128; tags `issue`, `issuewild` and `iodef` get guided fields; others go through `Raw`.
-- **TTL:** one of 60, 120, 300, 900, 1800, 3600, 10800, 21600 or 86400 (the choices 1984 offers, plus 60). Any other value is an error. DDNS records default to 300. Import rounds other values down to the nearest of these (or up to 60) and shows the change in the preview.
+- **TTL:** one of 60, 120, 300, 900, 1800, 3600, 10800, 21600 or 86400 (the choices 1984 offers, plus 60). Any other value is an error. Ticking DDNS on a record suggests 300, unless another was chosen first or it is shorter already. Import rounds other values down to the nearest of these (or up to 60) and shows the change in the preview.
 - **Data:** must be the same after being rendered and parsed again, so nothing typed into a record can change another line of the zone file.
 - **Generated types:** SOA and the records BIND adds when signing (DNSKEY, RRSIG, NSEC, NSEC3, NSEC3PARAM, CDS, CDNSKEY) are refused, and import drops them with a note, along with `TYPE65534`, where BIND keeps track of signing. A key left over from an old host would otherwise be served beside BIND's own.
 - **SOA timers:** refresh and retry at least 5 minutes each; negative-cache TTL from 1 minute to 1 day; expire longer than refresh and retry together, and at most 30 days, when signatures are renewed (§6.1).
@@ -515,7 +516,7 @@ An **ntfy** alert fires if any provider is stale for more than an hour, a reload
 - **Zone:** modelled on the FreeDNS page:
   - Options bar: *View zone file*, *Check* (named-checkzone output), *History* (snapshot list → view, diff, restore), *Providers* (tick which secondaries serve this zone), *DNSSEC*.
   - New record form with fields that change by type (MX/SRV priority; SRV weight, port and target; CAA flags, tag and value; and so on).
-  - Records grouped by type with inline edit/delete via htmx, and a DDNS toggle on A/AAAA.
+  - Records grouped by type with inline edit/delete via htmx, and a DDNS toggle on A.
   - Status card: what the last check found about home, each provider address and the registrar (§4.8). The NS rows have no marks of their own, because a provider's names and addresses are separate lists.
   - NS rows read-only.
   - DNSSEC card: state, DS values with copy buttons, and parent check.
@@ -566,13 +567,16 @@ v1 runs on ASP.NET, but these rules hold from the first commit:
   - It listens only inside the tunnel, so WireGuard authenticates both ends and galadriel has no public web service.
   - The relay must run the command for each request, not keep a copy. The request itself arrives through the tunnel, so WireGuard has already seen home's current address by then.
   - An address that isn't public counts as a failed check. It would mean that Docker on galadriel had hidden the real one (§12).
+  - The relay is a public machine, so its answer isn't trusted: the app waits 5 s at most, reads 1 kB at most and follows no redirects.
+  - The address is the setting `Rivendell__Relay`.
 - **IPv4 only.** No AAAA record needs DDNS, and neither the tunnel nor the app's container can see home's IPv6 address (§3.2). If one ever does, a script on the home host could send the address to the app instead ([#37](https://github.com/bfren/rivendell/issues/37)).
 - **Trust.** Galadriel still decides which address is published, so whoever controls it could send visitors elsewhere. §5.3 stops them getting certificates for those names.
-- **Debounce:** an address must be seen on two consecutive checks before it counts.
-- **Update:** every record with `ddns = 'home'` gets the new address. A single publish request is queued per affected zone.
+- **Debounce:** an address counts when it is the same as the last one seen, which is kept in the database. So a new address needs two checks, but after a restart one is enough if it hasn't changed. A failed check in between changes nothing.
+- **Update:** every record with `ddns = 'home'` gets the new address. A single publish request is queued per affected zone. One that can't be published is logged and tried again at the next check, and doesn't stop the others.
 - **Restoring an earlier version** (§4.9) also brings back the home address of that time. So each check must compare every DDNS record with the home IP, and not only act when the IP changes.
-- **TTL:** 300 s on DDNS records. End-to-end, a change usually reaches the providers within a minute, and resolvers within TTL + 1 minute.
-- AAAA records marked as DDNS are left alone. They are not deleted.
+- **TTL:** 300 s is suggested for DDNS records (§4.6). End-to-end, a change usually reaches the providers within two minutes, and resolvers within TTL + 1 minute.
+- **Editing a record** keeps the address it has in the database, unless another was typed, because home's address may have changed since the form was opened. One typed into a DDNS record is published, until the next check that finds home's address.
+- AAAA records marked as DDNS are left alone. They are not deleted, and the editor no longer offers DDNS for them.
 - A home IP change doesn't affect publishing at all. The tunnel re-establishes from home (keepalive), and the providers only ever see galadriel's address.
 
 ### 5.2 Other clients (later, optional)

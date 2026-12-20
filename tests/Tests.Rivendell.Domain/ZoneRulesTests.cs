@@ -229,6 +229,22 @@ public class ZoneRulesTests
 		AssertErrors(With(Rec(1, "www", "TXT", "x") with { Ddns = "home" }), (1, ProblemField.Ddns));
 	}
 
+	// they could become duplicates, and then no DDNS record in the zone could be updated
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)] // its address could be the one that home has, or gets later
+	public void An_A_Record_With_Ddns_Must_Be_The_Only_One_At_Its_Name(bool both) =>
+		AssertErrors(
+			With(
+				Rec(1, "www", "A", "192.0.2.1") with { Ddns = "home" },
+				Rec(2, "www", "A", "192.0.2.2") with { Ddns = both ? "home" : M.None },
+				Rec(3, "www", "AAAA", "2001:db8::1", ttl: 300),
+				Rec(4, "home", "A", "192.0.2.1") with { Ddns = "home" },
+				Rec(5, "fixed", "A", "192.0.2.1"),
+				Rec(6, "fixed", "A", "192.0.2.2")),
+			(1, ProblemField.Ddns),
+			(2, ProblemField.Ddns));
+
 	[Fact]
 	public void Apex_Ns_Comes_From_Providers()
 	{

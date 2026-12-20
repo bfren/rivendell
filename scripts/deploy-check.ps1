@@ -12,7 +12,7 @@
       - the app sees that both home and the provider are up to date;
       - nobody else gets an answer, and a provider without the key gets no zone;
       - the tunnel reaches nothing at home but BIND;
-      - home is told its own address, and nobody else can ask for it;
+      - home is told its own address, which the app asks for, and nobody else can;
       - everything works again after WireGuard's container restarts, and after home does;
       - ntfy is told when home stops answering and when it answers again.
 
@@ -270,6 +270,8 @@ httpd -p 80 -h /www
     $inApp = 'docker exec rivendell-app-1'
     $address = Invoke-In 'check-home' "$inApp wget -T 3 -qO- http://10.18.7.1:8080"
     Assert-That 'home is told its own address' ($address -match "\t$([regex]::Escape($homeIp)):\d+$") $address
+    # these addresses are for documentation, so the app must refuse this one, but naming it proves that it asked
+    Wait-For 'and the app asks for it' 'check-home' 'docker logs rivendell-app-1 2>&1' "sees home at $([regex]::Escape($homeIp))," 90
     Assert-That "galadriel's host can't ask for it" ((Invoke-In 'check-galadriel' (& $open 172.30.53.2 8080)) -eq 'closed')
     Assert-That 'and nor can a stranger' ((Invoke-In 'check-stranger' (& $open $galadriel 8080)) -eq 'closed')
 
