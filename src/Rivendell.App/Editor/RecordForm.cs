@@ -187,12 +187,13 @@ public static class RecordForm
 			new(values.ToImmutableDictionary(x => x.Key, x => x.Value));
 	}
 
-	// when DDNS has just been ticked, unless another TTL was chosen first
+	// when DDNS has just been ticked, unless another TTL was chosen first or it is shorter already
 	private static FormValues WithDdnsTtl(FormValues start, FormValues values) =>
 		values[Type] is "A" or "" // a saved record's form doesn't send its type, and only an A record has the box
 		&& values[ProblemField.Ddns] == Form.Ticked
 		&& start[ProblemField.Ddns] != Form.Ticked
 		&& values[ProblemField.Ttl] == start[ProblemField.Ttl]
+		&& values.Number<uint>(ProblemField.Ttl).IsOkAnd(x => x > RecordTtl.Ddns)
 			? new(values.Values.SetItem(ProblemField.Ttl, Form.Text(RecordTtl.Ddns)))
 			: values;
 
@@ -308,6 +309,7 @@ public static class RecordForm
 	private static Result<Zone> Put(Zone zone, long recordId, FormValues values) =>
 		from type in TypeOf(zone, recordId, values)
 		from record in Read(zone.Name, recordId, type, values)
+		let current = WithCurrentAddress(zone, record)
 		let others = zone.Records.Where(x => x.Id != recordId)
 		select zone with
 		{
@@ -316,9 +318,17 @@ public static class RecordForm
 				.. values[WholeSet] == Form.Ticked
 					? others.Select(x => InSet(x, record.Name, type) ? x with { Ttl = record.Ttl } : x)
 					: others,
-				record,
+				current,
 			],
 		};
+
+	// home's address may have changed since the form was opened, and what DDNS has put there counts
+	private static Record WithCurrentAddress(Zone zone, Record record) =>
+		record.Ddns is Some<string>
+			? zone.Records
+				.FirstOrNone(x => x.Id == record.Id && x.Ddns is Some<string>)
+				.Match(fNone: () => record, fSome: x => record with { Data = x.Data })
+			: record;
 
 	private static Result<Record> Read(DomainName zone, long recordId, string type, FormValues values)
 	{
