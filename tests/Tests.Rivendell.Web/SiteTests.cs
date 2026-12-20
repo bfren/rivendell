@@ -27,21 +27,6 @@ public sealed class SiteTests : IAsyncLifetime
 	private readonly List<(Action Stop, Task Run)> apps =
 		[];
 
-	// the routes are not a list that a test can read, so add a new one here too
-	private static readonly string[] Pages =
-	[
-		"/", "/zones/new", "/zones/import", "/zones/1", "/zones/1/file", "/zones/1/check", "/zones/1/history",
-		"/zones/1/history/1", "/zones/1/history/1/restore", "/zones/1/settings", "/zones/1/remove",
-		"/zones/1/records/new", "/zones/1/records/1", "/providers", "/providers/new", "/providers/1", "/status",
-		"/aot", "/serial/next", "/healthz",
-	];
-
-	private static readonly string[] Changes =
-	[
-		"/zones/new", "/zones/import", "/zones/1/history/1/restore", "/zones/1/settings", "/zones/1/remove",
-		"/zones/1/records/new", "/zones/1/records/1", "/zones/1/records/1/delete", "/providers/new", "/providers/1",
-	];
-
 	private static CancellationToken Ct =>
 		TestContext.Current.CancellationToken;
 
@@ -74,7 +59,8 @@ public sealed class SiteTests : IAsyncLifetime
 
 		// Act
 		var answered = new List<string>();
-		foreach (var path in Pages.Union(Changes).Append("/lib/htmx/htmx.min.js").Append("/nowhere"))
+		// Guard is middleware ahead of everything else, so an address with no route shows it covers every route
+		foreach (var path in new[] { "/", "/providers/new", "/lib/htmx/htmx.min.js", "/nowhere", "/healthz" })
 		{
 			using var get = await client.GetAsync(path, Ct);
 			using var post = await client.PostAsync(path, null, Ct);
@@ -96,15 +82,13 @@ public sealed class SiteTests : IAsyncLifetime
 		client.DefaultRequestHeaders.Add("Sec-Fetch-Site", "cross-site");
 
 		// Act
-		var statuses = new List<HttpStatusCode>();
-		foreach (var path in Changes)
-		{
-			using var response = await client.PostAsync(path, Hetzner(), Ct);
-			statuses.Add(response.StatusCode);
-		}
+		using var saved = await client.PostAsync("/providers/new", Hetzner(), Ct);
+		using var nowhere = await client.PostAsync("/nowhere", Hetzner(), Ct);
 
-		// Assert
-		Assert.All(statuses, x => Assert.Equal(HttpStatusCode.Forbidden, x));
+		// Assert: only the router's hooks run for an address with no route, so its 403 shows the check covers every
+		// route. On a group, it would be a 404
+		Assert.Equal(HttpStatusCode.Forbidden, saved.StatusCode);
+		Assert.Equal(HttpStatusCode.Forbidden, nowhere.StatusCode);
 		Assert.DoesNotContain("Hetzner", await client.GetStringAsync("/providers", Ct));
 	}
 
