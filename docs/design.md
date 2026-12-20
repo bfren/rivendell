@@ -556,7 +556,7 @@ The app started on ASP.NET Core minimal APIs and RazorSlices, and moved to [Merl
 2. **One route table** (`Routes`). Each ID in it has a type, such as `{zone:long}`, and Merlin checks when the app is built that the handler reads it as that type.
 3. **The adapter passes on the text of a form**, and the handler in `Rivendell.App` parses it, because each problem has to go back beside its field with what was typed.
 4. **Logic-free templates.** Views receive fully prepared view models (labels, CSS state, URLs already computed).
-5. **One error-mapping function** (`Respond.Fail`) turns a failure into a page and its status, in a hook around every route. It isn't left to Merlin, which hides the message of a 5xx from the client: here the client is the owner. Merlin's `Hook.ErrorPages` makes the page for an address that doesn't exist, and for an exception.
+5. **One hook handles every failure** (`Respond.Failures`). It logs the failure, because nothing else will once it is a reply ([#50](https://github.com/bfren/rivendell/issues/50)). Its status comes from Merlin, from its kind, and a failure with no kind is the server's fault (500). Merlin leaves the message of a 5xx out of the reply, but here the only user is the owner, so the hook puts it back. Merlin's `Hook.ErrorPages` then makes the page, as it does for an address that doesn't exist and for an exception. A client that doesn't ask for HTML gets the problem as JSON.
 6. **Background work** (publisher, status checks, DDNS) is plain `async` loops taking a `CancellationToken`, wrapped by a thin `IHostedService` in the adapter.
 
 ---
