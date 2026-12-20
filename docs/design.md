@@ -349,7 +349,7 @@ zone "example.com" {
 Notes:
 
 - **Port clash:** none. BIND listens only in its own container network, so Pi-hole on port 53 doesn't matter, whatever host this runs on.
-- **Transfer access** is by TSIG key only (§3.5). The app doesn't insist on a key yet: for a provider without one, it renders the transfer addresses instead.
+- **Transfer access** is by TSIG key only (§3.5). The app doesn't insist on a key yet ([#41](https://github.com/bfren/rivendell/issues/41)): for a provider without one, it renders the transfer addresses instead.
 - **App/BIND split.** The app owns the unsigned zone file and BIND only reads it. For a signed zone, BIND writes its signed copy and journals (`*.signed`, `*.jnl`, `*.jbk`) beside it. If it can't, it never signs the zone, but keeps serving it and only logs an error. For a zone with `dnssec-policy none` it writes nothing there. So the app creates `zones/` writable by its group, `www` (GID 1000), and BIND's user must be in that group. Compose's `group_add` is enough only if the container starts as that user: `named -u` takes its groups from `/etc/group` instead, so there the user must be added to a group 1000 in the image. BIND can write only in `zones/`, so it can't replace `zones.conf`, and the app can delete BIND's files because it owns the folder. A `zones/` folder that is already there keeps its mode: run `chmod g+w` on it once. Running BIND as the app's own user would be simpler, but would let it change all the app's files ([#28](https://github.com/bfren/rivendell/issues/28)).
 - **Shared tooling.** The app and BIND share `/var/lib/rivendell/bind`. The app image has BIND's tools but never runs `named`. Both must see the directory at the same path, because `zones.conf` holds full paths. The app's `rndc` uses the key in `/etc/bind/rndc.key`, which must be mounted there and readable by the app's user, `www` (UID 1000): the image has none. The folder belongs to `www` in the image. If it is mounted from the host, its owner must be set there: the app doesn't change it at start-up, because that would take BIND's own files too.
 - **The app never needs a DNS listener.** It controls BIND over rndc on loopback. It reads the served (signed) serial with a local SOA query to `10.99.0.2:5353`.
@@ -726,13 +726,13 @@ v1 runs on ASP.NET, but these rules hold from the first commit:
   - It listens only inside the tunnel, so WireGuard authenticates both ends and galadriel has no public web service.
   - The relay must run the command for each request, not keep a copy. The request itself arrives through the tunnel, so WireGuard has already seen home's current address by then.
   - An address that isn't public counts as a failed check. It would mean that Docker on galadriel had hidden the real one (§12).
-- **IPv6** has no source yet (§11). The tunnel uses IPv4, and the app's container can't see the home host's own IPv6 address (§3.2).
+- **IPv4 only.** No AAAA record needs DDNS, and neither the tunnel nor the app's container can see home's IPv6 address (§3.2). If one ever does, a script on the home host could send the address to the app instead ([#37](https://github.com/bfren/rivendell/issues/37)).
 - **Trust.** Galadriel still decides which address is published, so whoever controls it could send visitors elsewhere. §5.3 stops them getting certificates for those names.
 - **Debounce:** an address must be seen on two consecutive checks before it counts.
-- **Update:** every record with `ddns = 'home'` gets the new address: A records for IPv4, AAAA for IPv6. A single publish request is queued per affected zone.
+- **Update:** every record with `ddns = 'home'` gets the new address. A single publish request is queued per affected zone.
 - **Restoring an earlier version** (§4.9) also brings back the home address of that time. So each check must compare every DDNS record with the home IP, and not only act when the IP changes.
 - **TTL:** 300 s on DDNS records. End-to-end, a change usually reaches the providers within a minute, and resolvers within TTL + 1 minute.
-- If home's IPv6 address isn't known, AAAA DDNS records are left alone. They are not deleted.
+- AAAA records marked as DDNS are left alone. They are not deleted.
 - A home IP change doesn't affect publishing at all. The tunnel re-establishes from home (keepalive), and the providers only ever see galadriel's address.
 
 ### 5.2 Other clients (later, optional)
@@ -888,7 +888,7 @@ Hetzner Cloud API provisioning; editing TLSA, SSHFP, HTTPS and delegation NS/DS;
 | Relay | galadriel, single container, no DNS software (§3.3) |
 | Providers | Only those that support TSIG (§3.5) |
 | Home network | WireGuard, BIND and the app share one container network, and the tunnel reaches only BIND (§3.2) |
-| Home IP | Asked of the relay, inside the tunnel (§5.1) |
+| Home IP | Asked of the relay, inside the tunnel; IPv4 only (§5.1) |
 
 ### Still open (none blocks starting)
 
@@ -897,7 +897,6 @@ Hetzner Cloud API provisioning; editing TLSA, SSHFP, HTTPS and delegation NS/DS;
 3. **BIND image:** ISC's official image or a bfren BIND image (alpine-s6).
 4. **Hetzner provisioning:** manual in the Console for now; API later.
 5. **Second provider:** Hurricane Electric, LEDNS or another that supports TSIG (§3.5). Needed before a real domain moves.
-6. **Home's IPv6 address:** where to get it, if any AAAA record needs DDNS (§5.1).
 
 ---
 
