@@ -11,7 +11,7 @@ using Wrap.Extensions;
 namespace Rivendell.Web;
 
 /// <summary>
-/// Turns what a handler returned into a reply. <see cref="Fail"/> is the one place that does it for a failure
+/// Turns what a handler returned into a reply. <see cref="Failures"/> is the one place that does it for a failure
 /// (design §4.11, rule 5).
 /// </summary>
 internal static class Respond
@@ -29,34 +29,31 @@ internal static class Respond
 		};
 
 	/// <summary>
-	/// Makes a hook that shows a page for each failure.
+	/// Makes a hook that logs each failure and turns it into a problem with its message, which
+	/// <c>Hook.ErrorPages</c> shows as a page. Merlin hides the message of a 5xx, but the only user is the owner,
+	/// who needs to see it.
 	/// </summary>
 	public static Hook Failures() =>
-		next => async req => await next(req) switch
+		next => async req =>
 		{
-			Failure f => Fail(f),
-			Ok<Reply>(var reply) => reply,
+			var result = await next(req);
+
+			// nobody is there to read a page, and Merlin logs nothing for a client that has gone
+			if (result is not Failure f || req.Cancellation.IsCancellationRequested)
+			{
+				return result;
+			}
+
+			// nothing else logs a failure once this has turned it into a reply (#50)
+			req.Logger.TryLog(f);
+			return Reply.Error(f).Bind(reply => reply is ProblemReply p
+				? Reply.Problem(p.Content with { Detail = f.ToString() })
+				: R.Wrap(reply));
 		};
 
 	/// <summary>
-	/// Returns the page for a failure. Not left to Merlin, which hides the message of a 5xx: the only user is the owner,
-	/// who needs to see it.
+	/// Returns a page with a status other than 200.
 	/// </summary>
-	public static Result<Reply> Fail(Failure failure) =>
-		Page(Views.Error(StatusOf(failure).Value, failure.ToString()), StatusOf(failure));
-
-	private static Result<Reply> Page(Html page, Status status) =>
+	public static Result<Reply> Page(Html page, Status status) =>
 		Reply.Html(page).Map(reply => reply with { Status = status });
-
-	private static Status StatusOf(Failure failure) =>
-		failure.Kind switch
-		{
-			var x when x == FailureKind.Unauthenticated => Status.Unauthorised,
-			var x when x == FailureKind.Forbidden => Status.Forbidden,
-			var x when x == FailureKind.NotFound => Status.NotFound,
-			var x when x == FailureKind.Conflict => Status.Conflict,
-			var x when x == FailureKind.Unexpected => Status.InternalServerError,
-			var x when x == FailureKind.Unavailable || x == FailureKind.Timeout => Status.ServiceUnavailable,
-			_ => Status.BadRequest,
-		};
 }

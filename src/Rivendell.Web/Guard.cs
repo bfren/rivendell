@@ -2,7 +2,7 @@
 // Copyright (c) bfren - licensed under https://mit.bfren.dev/2026
 
 using System.Text.Json;
-using Wrap;
+using Merlin.Domain;
 using Wrap.Extensions;
 
 namespace Rivendell.Web;
@@ -39,6 +39,6 @@ internal static class Guard
 		|| !string.IsNullOrWhiteSpace(ctx.Request.Headers[access.UserHeader])
 			? next(ctx)
 			: Respond
-				.Fail(R.Fail("This request did not come through the proxy").WithKind(FailureKind.Unauthenticated))
+				.Page(Views.Error(401, "This request did not come through the proxy"), Status.Unauthorised)
 				.BindAsync(reply => reply.WriteAsync(ctx.Response, NoJson, ctx.RequestAborted));
 }
