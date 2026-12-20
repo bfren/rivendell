@@ -16,7 +16,7 @@
       - everything works again after WireGuard's container restarts, and after home does;
       - ntfy is told when home stops answering and when it answers again.
 
-    BIND's image is a stand-in until bfren/docker-bind exists. Docker must be able to run privileged containers.
+    Docker must be able to run privileged containers.
 
 .EXAMPLE
     ./scripts/deploy-check.ps1
@@ -33,7 +33,7 @@ if (-not (Get-Command docker -ErrorAction SilentlyContinue) -and (Get-Command ws
 }
 
 $registry = 'quay.io/bfren'
-$bind = 'rivendell-check-bind' # not the real image's name, which deploy/home would then use here
+$bind = (Select-String 'image: (.+/bind:.+)' deploy/home/compose.yml).Matches[0].Groups[1].Value # the one home will run
 $dind = 'docker:29-dind'
 $galadriel = '198.51.100.10'
 $homeIp = '198.51.100.20'
@@ -79,13 +79,8 @@ if (-not $NoBuild) {
     if ($LASTEXITCODE -ne 0) { throw 'The tunnel image could not be built.' }
     docker build -t "$registry/rivendell" .
     if ($LASTEXITCODE -ne 0) { throw 'The app image could not be built.' }
-    @'
-FROM quay.io/bfren/alpine-s6:alpine3.25-7.1
-RUN apk add --no-cache bind bind-tools && nu -c 'use bf ; bf user add www' && addgroup named www
-HEALTHCHECK NONE
-ENTRYPOINT ["sh", "-c", "mkdir -p /var/lib/bind/keys && chown -R named:named /var/lib/bind && exec named -g -u named"]
-'@ | docker build -t $bind -
-    if ($LASTEXITCODE -ne 0) { throw 'The stand-in for the BIND image could not be built.' }
+    docker pull --quiet $bind
+    if ($LASTEXITCODE -ne 0) { throw 'The BIND image could not be pulled.' }
     docker pull --quiet caddy:2
 }
 
@@ -159,12 +154,11 @@ docker compose up -d --no-build --wait
     Invoke-In 'check-home' @"
 cd /rivendell/deploy/home
 mkdir -p wg keys v/data v/bind v/named
-docker tag $bind $registry/bind
 sed -e 's|<home-private>|$($homeKey[0])|' -e 's|<galadriel-public>|$($relayKey[1])|' -e 's|<galadriel-ipv4>|$galadriel|' \
     -e 's|213.239.242.238/32.*|$provider/32|' ../wireguard/home.conf.example > wg/wg-rivendell.conf
 sed -i -e 's|213.239.242.238; .*193.47.99.3;|$provider;|' named.conf
 for key in hetzner-xfr rndc-key; do
-    docker run --rm --entrypoint tsig-keygen $registry/bind -a hmac-sha256 `$key > keys/`${key%-key}.key
+    docker run --rm --entrypoint tsig-keygen $bind -a hmac-sha256 `$key > keys/`${key%-key}.key
 done
 chown 1000:1000 v/data v/bind
 chown root:1000 keys/*
