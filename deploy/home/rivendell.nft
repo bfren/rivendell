@@ -1,7 +1,9 @@
 # Home's firewall (design §3.2). The only thing that the tunnel can reach is BIND.
 
-# not 'flush ruleset', which would remove the rules that Docker's own DNS needs
-destroy table inet rivendell
+# not 'flush ruleset', which would remove the rules that Docker's own DNS needs, or 'destroy table', which
+# needs Linux 6.3. Adding the table first means that there is always one to delete
+table inet rivendell
+delete table inet rivendell
 table inet rivendell {
     chain input {
         type filter hook input priority filter; policy drop;
