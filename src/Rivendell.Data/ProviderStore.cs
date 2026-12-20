@@ -65,7 +65,7 @@ public static class ProviderStore
 				("$ns_addresses", ToJson(provider.NsAddresses)),
 				("$transfer_ips", ToJson(provider.TransferIps)),
 				("$notify_ips", ToJson(provider.NotifyIps)),
-				("$tsig_key", provider.TsigKey.OrNull()),
+				("$tsig_key", provider.TsigKey),
 			];
 
 			if (provider.Id <= 0)
@@ -128,7 +128,7 @@ public static class ProviderStore
 			nsAddresses,
 			transferIps,
 			notifyIps,
-			row.GetText(6).ToMaybe());
+			row.GetString(6));
 
 	private static Result<IPAddress> Address(string text) =>
 		R.Try(() => IPAddress.Parse(text));

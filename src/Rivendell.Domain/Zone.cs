@@ -65,9 +65,11 @@ public sealed record Soa(DomainName Rname, uint Refresh, uint Retry, uint Expire
 /// <param name="Name">The name shown to people.</param>
 /// <param name="NsNames">The nameservers to publish as the zone's NS records.</param>
 /// <param name="NsAddresses">The addresses of those nameservers, for status checks.</param>
-/// <param name="TransferIps">The addresses it transfers from.</param>
+/// <param name="TransferIps">
+/// The addresses it transfers from. They are not in <c>zones.conf</c>, which allows transfers only by key.
+/// </param>
 /// <param name="NotifyIps">The addresses to notify of changes.</param>
-/// <param name="TsigKey">The name of its TSIG key. The secret is never stored here.</param>
+/// <param name="TsigKey">The name of its TSIG key, which it must have. The secret is never stored here.</param>
 public sealed record Provider(
 	long Id,
 	string Name,
@@ -75,7 +77,7 @@ public sealed record Provider(
 	ImmutableArray<IPAddress> NsAddresses,
 	ImmutableArray<IPAddress> TransferIps,
 	ImmutableArray<IPAddress> NotifyIps,
-	Maybe<string> TsigKey);
+	string TsigKey);
 
 /// <summary>
 /// Where a zone is in the DNSSEC lifecycle (design §6.2).
