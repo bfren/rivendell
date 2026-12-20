@@ -1,0 +1,17 @@
+# Home's firewall (design §3.2). The only thing that the tunnel can reach is BIND.
+
+# not 'flush ruleset', which would remove the rules that Docker's own DNS needs
+destroy table inet rivendell
+table inet rivendell {
+    chain input {
+        type filter hook input priority filter; policy drop;
+        iifname "lo" accept
+        ct state established,related accept
+        iifname "wg-rivendell" ip daddr 10.18.7.2 meta l4proto { tcp, udp } th dport 5353 accept
+        iifname "eth0" tcp dport 8080 accept # the app, from Caddy
+    }
+
+    chain forward {
+        type filter hook forward priority filter; policy drop;
+    }
+}

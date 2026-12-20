@@ -1,0 +1,60 @@
+# WireGuard, BIND and the app, at home (design §3.2). They share wg's network, where rivendell.nft decides what can be
+# reached. Nothing is published on the host.
+
+name: rivendell
+
+services:
+  wg:
+    image: quay.io/bfren/rivendell-tunnel
+    build:
+      context: ../..
+      dockerfile: deploy/relay/Dockerfile
+      target: tunnel
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_ADMIN
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      proxy:
+        aliases:
+          - rivendell # so Caddy finds the app at rivendell:8080
+    volumes:
+      - ./wg:/etc/wireguard:ro
+      - ./rivendell.nft:/etc/rivendell/rivendell.nft:ro
+    restart: unless-stopped
+
+  app:
+    image: quay.io/bfren/rivendell
+    build: ../..
+    network_mode: service:wg
+    depends_on:
+      wg:
+        condition: service_healthy
+        restart: true # its network is new each time, and the others would be left in the old one
+    volumes:
+      - ./v/data:/data
+      - ./v/bind:/var/lib/rivendell/bind
+      - ./keys/rndc.key:/etc/bind/rndc.key:ro
+    restart: unless-stopped
+
+  bind:
+    image: quay.io/bfren/bind
+    network_mode: service:wg
+    depends_on:
+      wg:
+        condition: service_healthy
+        restart: true
+      app: # writes zones.conf when it first starts, and BIND can't start without it
+        condition: service_healthy
+    volumes:
+      - ./named.conf:/etc/bind/named.conf:ro
+      - ./keys:/etc/bind/keys:ro
+      - ./v/named:/var/lib/bind
+      - ./v/bind:/var/lib/rivendell/bind
+    restart: unless-stopped
+
+networks:
+  proxy: # only Caddy may join this
+    name: rivendell
