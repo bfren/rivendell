@@ -52,6 +52,7 @@ public static class ZoneRules
 				.. NullMxErrors(zone.Records),
 				.. MixedTtlErrors(zone.Records),
 				.. DuplicateErrors(zone.Records),
+				.. DdnsErrors(zone.Records),
 			],
 			Warnings:
 			[
@@ -225,6 +226,12 @@ public static class ZoneRules
 		from set in records.GroupBy(r => (r.Name, r.Data))
 		from record in set.Skip(1)
 		select About(record, ProblemField.Data, "There is already an identical record");
+
+	// they would all get the same address, and the zone would then be refused at every update as having duplicates
+	private static IEnumerable<Problem> DdnsErrors(ImmutableArray<Record> records) =>
+		from set in records.Where(r => r.Data is A && r.Ddns is Some<string>).GroupBy(r => r.Name)
+		from record in set.Skip(1)
+		select About(record, ProblemField.Ddns, "Only one A record at a name can use DDNS");
 
 	private static IEnumerable<Problem> RecordWarnings(
 		Record record, string owner, ILookup<string, RData> names)
