@@ -33,6 +33,7 @@ if (-not (Get-Command docker -ErrorAction SilentlyContinue) -and (Get-Command ws
 }
 
 $registry = 'quay.io/bfren'
+$bind = 'rivendell-check-bind' # not the real image's name, which deploy/home would then use here
 $dind = 'docker:29-dind'
 $galadriel = '198.51.100.10'
 $homeIp = '198.51.100.20'
@@ -83,7 +84,7 @@ FROM quay.io/bfren/alpine-s6:alpine3.25-7.1
 RUN apk add --no-cache bind bind-tools && nu -c 'use bf ; bf user add www' && addgroup named www
 HEALTHCHECK NONE
 ENTRYPOINT ["sh", "-c", "mkdir -p /var/lib/bind/keys && chown -R named:named /var/lib/bind && exec named -g -u named"]
-'@ | docker build -t "$registry/bind" -
+'@ | docker build -t $bind -
     if ($LASTEXITCODE -ne 0) { throw 'The stand-in for the BIND image could not be built.' }
     docker pull --quiet caddy:2
 }
@@ -122,7 +123,7 @@ try {
     docker run -d --privileged --name check-home --network rivendell-check --ip $homeIp -p 127.0.0.1::80 $dind | Out-Null
     foreach ($name in 'provider', 'stranger') {
         docker run -d --name "check-$name" --network rivendell-check --ip (Get-Variable $name -ValueOnly) `
-            --entrypoint sleep "$registry/bind" infinity | Out-Null
+            --entrypoint sleep $bind infinity | Out-Null
     }
     if ($LASTEXITCODE -ne 0) { throw 'The containers could not be started.' }
 
@@ -132,7 +133,7 @@ try {
         docker cp --quiet deploy "check-${name}:/rivendell/deploy"
     }
     $images = @{ galadriel = "$registry/rivendell-relay"
-        home = "$registry/rivendell-tunnel $registry/rivendell $registry/bind caddy:2" }
+        home = "$registry/rivendell-tunnel $registry/rivendell $bind caddy:2" }
     foreach ($name in $images.Keys) {
         docker run --rm -v /var/run/docker.sock:/var/run/docker.sock --entrypoint sh $dind `
             -c "docker save $($images[$name]) | docker exec -i check-$name docker load"
@@ -158,6 +159,7 @@ docker compose up -d --no-build --wait
     Invoke-In 'check-home' @"
 cd /rivendell/deploy/home
 mkdir -p wg keys v/data v/bind v/named
+docker tag $bind $registry/bind
 sed -e 's|<home-private>|$($homeKey[0])|' -e 's|<galadriel-public>|$($relayKey[1])|' -e 's|<galadriel-ipv4>|$galadriel|' \
     -e 's|213.239.242.238/32.*|$provider/32|' ../wireguard/home.conf.example > wg/wg-rivendell.conf
 sed -i -e 's|213.239.242.238; .*193.47.99.3;|$provider;|' named.conf
