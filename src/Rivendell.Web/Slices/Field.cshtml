@@ -24,7 +24,7 @@
                 @foreach (var choice in Model.Choices)
                 {
                     <label class="form-check">
-                        <input class="form-check-input" type="checkbox" name="@Model.Key" value="@choice.Value" checked="@choice.Selected">
+                        <input class="form-check-input" type="checkbox" name="@Model.Key" value="@choice.Value" checked="@choice.Selected" hx-get="@reload" hx-include="closest form">
                         <span class="form-check-label">@choice.Label</span>
                     </label>
                 }

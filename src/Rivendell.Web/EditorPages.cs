@@ -100,7 +100,7 @@ internal static class EditorPages
 	public static async Task<IResult> EditRecord(HttpContext ctx, EditorDeps deps) =>
 		Respond.Page(
 			await WithRecord(ctx, (zone, record) => RecordForm.ViewAsync(
-				zone, record, FormValues.Empty, deps, ctx.RequestAborted)),
+				zone, record, Parse.Query(ctx), deps, ctx.RequestAborted)),
 			Slices.Zone.Create);
 
 	public static async Task<IResult> SaveRecord(HttpContext ctx, EditorDeps deps) =>
