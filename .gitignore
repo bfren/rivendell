@@ -22,3 +22,4 @@ launchSettings.json
 *.private
 deploy/**/keys/
 deploy/**/wg/
+deploy/**/*.env
