@@ -39,7 +39,7 @@ internal sealed class PublishFixture : IDisposable
 	internal PublishDeps Deps { get; set; }
 
 	private Settings Settings =>
-		new(Database, Paths.Directory, new(IPAddress.Loopback, 5353));
+		new(Database, Paths.Directory, new(IPAddress.Loopback, 5353), new("http://127.0.0.1:1"));
 
 	/// <summary>
 	/// Gets the dependencies of the zone, record and provider pages, with the same database, files and tools.

@@ -17,6 +17,10 @@ namespace Rivendell.Web.Tests;
 /// </summary>
 public sealed class SiteTests : IAsyncLifetime
 {
+	// nothing answers there, and the real one must not be asked
+	private static readonly Uri NoRelay =
+		new("http://127.0.0.1:1");
+
 	private readonly DirectoryInfo folder =
 		Directory.CreateTempSubdirectory("rivendell-tests-");
 
@@ -52,7 +56,7 @@ public sealed class SiteTests : IAsyncLifetime
 	{
 		// Arrange
 		using var client = await StartAsync(user: "");
-		var routes = Routes.All(new(new(Database, folder.FullName, new(IPAddress.Loopback, 5353))));
+		var routes = Routes.All(new(new(Database, folder.FullName, new(IPAddress.Loopback, 5353), NoRelay)));
 
 		// Act
 		var answered = new List<string>();
@@ -76,7 +80,7 @@ public sealed class SiteTests : IAsyncLifetime
 		// Arrange: a cookie but no token, which is what another site could make a browser send
 		using var client = await StartAsync();
 		await client.GetStringAsync("/", Ct);
-		var posts = Routes.All(new(new(Database, folder.FullName, new(IPAddress.Loopback, 5353))))
+		var posts = Routes.All(new(new(Database, folder.FullName, new(IPAddress.Loopback, 5353), NoRelay)))
 			.Where(x => x.Method != "GET")
 			.ToList();
 
@@ -237,6 +241,7 @@ public sealed class SiteTests : IAsyncLifetime
 			["Rivendell:Database"] = Database,
 			["Rivendell:BindDirectory"] = folder.FullName,
 			["Rivendell:DevUser"] = standIn,
+			["Rivendell:Relay"] = NoRelay.ToString(),
 		});
 
 		var settings = Config.ReadSettings(builder.Configuration);

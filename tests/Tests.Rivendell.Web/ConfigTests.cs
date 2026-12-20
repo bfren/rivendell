@@ -21,8 +21,21 @@ public class ConfigTests
 	public void A_Home_Server_That_Can_Not_Be_Read_Stops_The_App(string value) =>
 		Assert.Throws<InvalidOperationException>(() => Config.ReadSettings(With(value)));
 
-	private static IConfigurationRoot With(string? homeServer) =>
+	[Theory]
+	[InlineData(null, "http://10.18.7.1:8080/")]
+	[InlineData("http://192.0.2.1:81", "http://192.0.2.1:81/")]
+	public void The_Relay_Is_Read_Or_Has_A_Default(string? value, string expected) =>
+		Assert.Equal(expected, Config.ReadSettings(With(value, "Relay")).Relay.ToString());
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("10.18.7.1:8080")]
+	[InlineData("file:///etc/passwd")]
+	public void A_Relay_That_Can_Not_Be_Read_Stops_The_App(string value) =>
+		Assert.Throws<InvalidOperationException>(() => Config.ReadSettings(With(value, "Relay")));
+
+	private static IConfigurationRoot With(string? value, string key = "HomeServer") =>
 		new ConfigurationBuilder()
-			.AddInMemoryCollection(new Dictionary<string, string?> { ["Rivendell:HomeServer"] = homeServer })
+			.AddInMemoryCollection(new Dictionary<string, string?> { [$"Rivendell:{key}"] = value })
 			.Build();
 }

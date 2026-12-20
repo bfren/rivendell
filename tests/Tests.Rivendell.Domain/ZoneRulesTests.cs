@@ -229,6 +229,17 @@ public class ZoneRulesTests
 		AssertErrors(With(Rec(1, "www", "TXT", "x") with { Ddns = "home" }), (1, ProblemField.Ddns));
 	}
 
+	// they would become duplicates, and then no DDNS record in the zone could be updated
+	[Fact]
+	public void Only_One_A_Record_At_A_Name_Can_Use_Ddns() =>
+		AssertErrors(
+			With(
+				Rec(1, "www", "A", "192.0.2.1") with { Ddns = "home" },
+				Rec(2, "www", "A", "192.0.2.2"),
+				Rec(3, "other", "A", "192.0.2.1") with { Ddns = "home" },
+				Rec(4, "www", "A", "192.0.2.3") with { Ddns = "home" }),
+			(4, ProblemField.Ddns));
+
 	[Fact]
 	public void Apex_Ns_Comes_From_Providers()
 	{
