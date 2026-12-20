@@ -93,8 +93,16 @@ public static class ZoneRules
 				M.None, ProblemField.Nameservers, $"The name of each nameserver of {provider.Name} {HostNameRule}");
 		}
 
+		// an address alone can be forged by whoever controls the relay (design §3.5)
+		if (provider.TsigKey.Length == 0)
+		{
+			yield return new(
+				M.None,
+				ProblemField.TsigKey,
+				$"{provider.Name} needs a TSIG key, because without one its zones could be copied or replaced");
+		}
 		// the key name is written into zones.conf, so it must not be able to close the quotes around it
-		if (provider.TsigKey is Some<string>(var key) && !key.Split('.').All(Label.IsValid))
+		else if (!provider.TsigKey.Split('.').All(Label.IsValid))
 		{
 			yield return new(M.None, ProblemField.TsigKey, $"The TSIG key name for {provider.Name} is not valid");
 		}

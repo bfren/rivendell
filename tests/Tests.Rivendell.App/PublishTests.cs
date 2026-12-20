@@ -64,7 +64,7 @@ public class PublishTests
 
 		// Assert
 		result.AssertOk();
-		Assert.Contains("93.95.224.6;", fixture.ConfText());
+		Assert.Contains("key \"1984-xfr\";", fixture.ConfText());
 		Assert.Contains("IN NS ns0.1984.is.\n", fixture.ZoneText());
 		Assert.Contains("rndc reconfig", fixture.Calls);
 	}
@@ -175,8 +175,8 @@ public class PublishTests
 		var (zoneText, confText) = (fixture.ZoneText(), fixture.ConfText());
 		fixture.Broken.Add(tool);
 
-		// Act: removing the key changes zones.conf, so both checks run
-		var provider = zone.Providers[0] with { TsigKey = M.None };
+		// Act: a new key changes zones.conf, so both checks run
+		var provider = zone.Providers[0] with { TsigKey = "new-xfr" };
 		(await fixture.WriteAsync(tx => ProviderStore.SaveAsync(tx, provider, Ct))).AssertOk();
 		var result = await fixture.PublishAsync(SetAddress(zone, "192.0.2.2"));
 
@@ -193,7 +193,7 @@ public class PublishTests
 		using var fixture = await PublishFixture.CreateAsync();
 		var zone = await fixture.AddAsync();
 		var (zoneText, confText) = (fixture.ZoneText(), fixture.ConfText());
-		var provider = zone.Providers[0] with { TsigKey = M.None };
+		var provider = zone.Providers[0] with { TsigKey = "new-xfr" };
 		(await fixture.WriteAsync(tx => ProviderStore.SaveAsync(tx, provider, Ct))).AssertOk();
 		var swapped = "";
 		fixture.Deps = fixture.Deps with

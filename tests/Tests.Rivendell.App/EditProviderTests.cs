@@ -24,7 +24,7 @@ public class EditProviderTests
 		var otherText = fixture.ZoneText("example.net");
 
 		// Act
-		var result = await fixture.PublishAsync(new EditProvider(com.Providers[0].Id, NewNameserverAndNoKey));
+		var result = await fixture.PublishAsync(new EditProvider(com.Providers[0].Id, NewNameserverAndKey));
 
 		// Assert
 		var published = result.AssertOk();
@@ -41,6 +41,7 @@ public class EditProviderTests
 
 		Assert.Equal(other.Serial, (await fixture.LoadAsync(other.Id)).Serial);
 		Assert.Equal(otherText, fixture.ZoneText("example.net"));
+		Assert.Contains("new-xfr", fixture.ConfText());
 		Assert.DoesNotContain("hetzner-xfr", fixture.ConfText());
 		Assert.Equal(
 			[
@@ -83,7 +84,7 @@ public class EditProviderTests
 		};
 
 		// Act
-		var result = await fixture.PublishAsync(new EditProvider(zone.Providers[0].Id, NewNameserverAndNoKey));
+		var result = await fixture.PublishAsync(new EditProvider(zone.Providers[0].Id, NewNameserverAndKey));
 
 		// Assert
 		Assert.Equal("it is broken", result.AssertFailure().ToString());
@@ -129,7 +130,7 @@ public class EditProviderTests
 		};
 
 		// Act
-		var result = await fixture.PublishAsync(new EditProvider(zone.Providers[0].Id, NewNameserverAndNoKey));
+		var result = await fixture.PublishAsync(new EditProvider(zone.Providers[0].Id, NewNameserverAndKey));
 
 		// Assert
 		Assert.Equal("it is broken", result.AssertOk().NotReloaded.AssertSome().ToString());
@@ -175,8 +176,8 @@ public class EditProviderTests
 	}
 
 	// changes both the zone files and zones.conf
-	private static Result<Provider> NewNameserverAndNoKey(Provider provider) =>
-		provider with { NsNames = [Name("ns9.example.net")], TsigKey = M.None };
+	private static Result<Provider> NewNameserverAndKey(Provider provider) =>
+		provider with { NsNames = [Name("ns9.example.net")], TsigKey = "new-xfr" };
 
 	private static async Task<Provider> SaveAsync(PublishFixture fixture, Provider provider) =>
 		(await fixture.WriteAsync(tx => ProviderStore.SaveAsync(tx, provider with { Id = 0 }, Ct))).AssertOk();

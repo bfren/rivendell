@@ -680,7 +680,7 @@ public class EditorTests
 			var after = await fixture.LoadAsync(zone.Id);
 			var changed = await ProviderPages.SaveAsync(
 				id,
-				Filled(form, "nameservers=ns9.example.net|notify-ips=192.0.2.1, 2001:db8::1|tsig-key="),
+				Filled(form, "nameservers=ns9.example.net|notify-ips=192.0.2.1, 2001:db8::1|tsig-key=new-xfr"),
 				fixture.Editor,
 				Ct);
 
@@ -689,9 +689,9 @@ public class EditorTests
 			Assert.Equal(zone.Providers[0], after.Providers[0], SameDetails);
 			Assert.Equal("/providers", Url(changed));
 			Assert.Contains("IN NS ns9.example.net.\n", fixture.ZoneText());
-			Assert.Contains("also-notify { 192.0.2.1; 2001:db8::1; };", fixture.ConfText());
+			Assert.Contains("also-notify { 192.0.2.1 key \"new-xfr\"; 2001:db8::1 key \"new-xfr\"; };", fixture.ConfText());
 			var row = Assert.Single((await ProviderPages.ViewAsync(fixture.Editor, Ct)).AssertOk().Providers);
-			Assert.Equal(("Hetzner", "ns9.example.net", "", "example.com"),
+			Assert.Equal(("Hetzner", "ns9.example.net", "new-xfr", "example.com"),
 				(row.Name, row.Nameservers, row.TsigKey, row.Zones));
 		}
 
@@ -707,11 +707,14 @@ public class EditorTests
 				Values("name=|nameservers=a!|transfer-ips=1|notify-ips=fe80::1%eth0"), fixture.Editor);
 			var invalid = await ProviderPages.AddAsync(
 				Values("name=x|nameservers=my_host.example.net|tsig-key=a\"b"), fixture.Editor);
+			var noKey = await ProviderPages.AddAsync(
+				Values("name=x|nameservers=ns.example.net|tsig-key= "), fixture.Editor);
 			var inUse = await ProviderPages.AddAsync(ProviderValues("Hetzner", "ns.example.net"), fixture.Editor);
 
 			// Assert
 			Assert.Equal(["name", "nameservers", "transfer-ips", "notify-ips"], Wrong(unreadable));
 			Assert.Equal(["nameservers", "tsig-key"], Wrong(invalid));
+			Assert.Equal(["tsig-key"], Wrong(noKey));
 			Assert.Equal(["name"], Wrong(inUse));
 			Assert.Single((await fixture.Editor.Providers(Ct)).AssertOk());
 		}
@@ -908,7 +911,7 @@ public class EditorTests
 		new(fields.Split('|').Select(x => x.Split('=', 2)).ToImmutableDictionary(x => x[0], x => x[1]));
 
 	private static FormValues ProviderValues(string name, string nameserver) =>
-		Values($"name={name}|nameservers={nameserver}|transfer-ips=192.0.2.53");
+		Values($"name={name}|nameservers={nameserver}|transfer-ips=192.0.2.53|tsig-key=test-xfr");
 
 	// what a browser would send, with some fields changed
 	private static FormValues Filled(FormModel form, string changes = "")

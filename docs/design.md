@@ -189,7 +189,7 @@ zone "example.com" {
 Notes:
 
 - **Port clash:** none. BIND listens only in its own container network, so Pi-hole on port 53 doesn't matter, whatever host this runs on.
-- **Transfer access** is by TSIG key only (§3.5). The app doesn't insist on a key yet ([#41](https://github.com/bfren/rivendell/issues/41)): for a provider without one, it renders the transfer addresses instead.
+- **Transfer access** is by TSIG key only (§3.5). The app refuses a provider without one, and never renders the transfer addresses ([#41](https://github.com/bfren/rivendell/issues/41)).
 - **App/BIND split.** The app owns the unsigned zone file and BIND only reads it. For a signed zone, BIND writes its signed copy and journals (`*.signed`, `*.jnl`, `*.jbk`) beside it. If it can't, it never signs the zone, but keeps serving it and only logs an error. For a zone with `dnssec-policy none` it writes nothing there. So the app creates `zones/` writable by its group, `www` (GID 1000), and BIND's user must be in that group. Compose's `group_add` is enough only if the container starts as that user: `named -u` takes its groups from `/etc/group` instead, so there the user must be added to a group 1000 in the image. BIND can write only in `zones/`, so it can't replace `zones.conf`, and the app can delete BIND's files because it owns the folder. A `zones/` folder that is already there keeps its mode: run `chmod g+w` on it once. Running BIND as the app's own user would be simpler, but would let it change all the app's files ([#28](https://github.com/bfren/rivendell/issues/28)).
 - **Shared tooling.** The app and BIND share `/var/lib/rivendell/bind`. The app image has BIND's tools but never runs `named`. Both must see the directory at the same path, because `zones.conf` holds full paths. The app's `rndc` uses the key in `/etc/bind/rndc.key`, which must be mounted there and readable by the app's user, `www` (UID 1000): the image has none. The folder belongs to `www` in the image. If it is mounted from the host, its owner must be set there: the app doesn't change it at start-up, because that would take BIND's own files too.
 - **The app never needs a DNS listener.** It controls BIND over rndc on loopback. It reads the served (signed) serial with a local SOA query to `10.18.7.2:5353`.
@@ -314,9 +314,9 @@ CREATE TABLE provider (               -- an external secondary service
     name          TEXT NOT NULL UNIQUE, -- such as 'Hetzner'
     ns_names      TEXT NOT NULL,        -- JSON array of FQDNs (published as NS)
     ns_addresses  TEXT NOT NULL,        -- JSON array (status checks)
-    transfer_ips  TEXT NOT NULL,        -- JSON array (ACLs, AllowedIPs, nftables set)
+    transfer_ips  TEXT NOT NULL,        -- JSON array (for AllowedIPs, the nftables set and the BIND ACL; never in zones.conf)
     notify_ips    TEXT NOT NULL,        -- JSON array (also-notify)
-    tsig_key      TEXT NULL             -- key *name* only; secret lives in a key file
+    tsig_key      TEXT NOT NULL         -- key *name* only; secret lives in a key file
 );
 
 CREATE TABLE zone_provider (
@@ -446,6 +446,7 @@ Errors block publishing. Warnings are shown but allowed. `Validate` returns both
 - **Owner names:** the UI accepts `www`, `www.example.com` or `www.example.com.`, and an empty name for the zone itself. Labels of 1–63 octets; the whole name at most 253; letters, digits and hyphen, plus `_` for service labels; `*` only as the whole leftmost label.
 - **Host names:** the owners of A, AAAA and MX records, the targets of MX, SRV and NS, the providers' nameservers and the domain of the SOA contact can't have underscores, or a hyphen at either end of a label. BIND refuses to load the whole zone otherwise.
 - **Targets:** stored absolute. The UI accepts `host`, `host.example.com` or `host.example.com.` and normalises, which prevents the classic missing-dot bug. A name with no dot is relative to the zone; a name with a dot is already complete, so `a.b` in `example.com` is `a.b.`, not `a.b.example.com.`.
+- **TSIG key:** every provider must name one (§3.5), made of the same characters as a domain name, because it is written into `zones.conf`.
 - **CNAME:** not at the apex; nothing else may exist at the same name; at most one CNAME per name.
 - **Apex NS:** generated from providers and never user-editable. User NS records are allowed only *below* the apex (delegations). Warn when a delegation needs glue and has none.
 - **MX/SRV/NS targets:** must be names, not IP literals. Warn if the target is a CNAME inside this zone (RFC 2181 §10.3). Null MX `0 .` is allowed (RFC 7505).

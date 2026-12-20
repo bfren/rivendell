@@ -53,12 +53,24 @@ public class ZoneRulesTests
 		AssertErrors(With() with { Providers = [Hetzner with { NsNames = [] }] }, (0, ProblemField.Providers));
 	}
 
-	[Theory]
-	[InlineData("")]
-	[InlineData("a\"; }; include \"/etc/passwd")]
-	public void Tsig_Key_Name_Must_Be_Safe_In_Zones_Conf(string key)
+	[Fact]
+	public void Tsig_Key_Name_Must_Be_Safe_In_Zones_Conf()
 	{
-		AssertErrors(With() with { Providers = [Hetzner with { TsigKey = key }] }, (0, ProblemField.Providers));
+		var provider = Hetzner with { TsigKey = "a\"; }; include \"/etc/passwd" };
+
+		AssertErrors(With() with { Providers = [provider] }, (0, ProblemField.Providers));
+	}
+
+	// whoever controls the relay can forge an address, so a transfer must never depend on one alone (#41)
+	[Fact]
+	public void Every_Provider_Needs_A_Tsig_Key()
+	{
+		var zone = With() with { Providers = [Hetzner, FreeDns with { TsigKey = "" }] };
+
+		var error = Assert.Single(ZoneRules.Validate(zone).Errors);
+
+		Assert.Equal((0, ProblemField.Providers), Summary(error));
+		Assert.StartsWith("1984 needs a TSIG key", error.Message);
 	}
 
 	[Fact]

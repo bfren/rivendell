@@ -28,7 +28,7 @@ public class ProviderStoreTests
 		using var db = await TestDb.CreateAsync();
 		var saved = await SaveAsync(db, Hetzner with { Id = 0 });
 
-		var changed = saved with { Name = "Hetzner DNS", TransferIps = [], TsigKey = M.None };
+		var changed = saved with { Name = "Hetzner DNS", TransferIps = [], TsigKey = "new-xfr" };
 		await SaveAsync(db, changed);
 
 		var all = (await db.ReadAsync(tx => ProviderStore.AllAsync(tx, TestDb.Ct))).AssertOk();

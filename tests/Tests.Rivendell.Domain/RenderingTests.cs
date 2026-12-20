@@ -103,8 +103,8 @@ public class RenderingTests
                     file "/var/lib/rivendell/bind/zones/another.example.db";
                     inline-signing yes;
                     dnssec-policy "rivendell";
-                    allow-transfer { 93.95.224.6; };
-                    also-notify { 93.95.224.6; };
+                    allow-transfer { key "1984-xfr"; };
+                    also-notify { 93.95.224.6 key "1984-xfr"; };
                 };
 
                 zone "example.com" {
@@ -112,8 +112,8 @@ public class RenderingTests
                     file "/var/lib/rivendell/bind/zones/example.com.db";
                     inline-signing yes;
                     dnssec-policy none;
-                    allow-transfer { key "hetzner-xfr"; 93.95.224.6; };
-                    also-notify { 213.239.242.238 key "hetzner-xfr"; 213.133.100.103 key "hetzner-xfr"; 93.95.224.6; };
+                    allow-transfer { key "hetzner-xfr"; key "1984-xfr"; };
+                    also-notify { 213.239.242.238 key "hetzner-xfr"; 213.133.100.103 key "hetzner-xfr"; 93.95.224.6 key "1984-xfr"; };
                 };
 
                 """),
@@ -136,7 +136,7 @@ public class RenderingTests
 	}
 
 	[Fact]
-	public void ZonesConf_Allows_No_Transfers_When_There_Is_Nobody_To_Transfer_To()
+	public void ZonesConf_Needs_Only_A_Key_To_Allow_Transfers()
 	{
 		// Arrange
 		var zone = With() with { Providers = [FreeDns with { TransferIps = [], NotifyIps = [] }] };
@@ -145,8 +145,22 @@ public class RenderingTests
 		var result = ZonesConf.Render([zone], new("/bind"));
 
 		// Assert
-		Assert.Contains("allow-transfer { none; };\n", result);
+		Assert.Contains("allow-transfer { key \"1984-xfr\"; };\n", result);
 		Assert.Contains("also-notify {  };\n", result);
+	}
+
+	// BIND ignores case in key names, so named-checkconf refuses the second as a duplicate (#41)
+	[Fact]
+	public void RenderCheck_Defines_A_Key_Once_When_Its_Case_Differs()
+	{
+		// Arrange
+		var zone = With() with { Providers = [Hetzner, FreeDns with { TsigKey = "HETZNER-xfr" }] };
+
+		// Act
+		var result = ZonesConf.RenderCheck([zone], "/bind/zones.conf.tmp");
+
+		// Assert
+		Assert.Single(result.Split('\n'), x => x.StartsWith("key ", StringComparison.Ordinal));
 	}
 
 	[Fact]
@@ -159,6 +173,7 @@ public class RenderingTests
 		Assert.Equal(
 			Lf("""
                 key "hetzner-xfr" { algorithm hmac-sha256; secret "AAAA"; };
+                key "1984-xfr" { algorithm hmac-sha256; secret "AAAA"; };
                 dnssec-policy "rivendell" { keys { csk lifetime unlimited algorithm ecdsap256sha256; }; };
                 include "/bind/zones.conf.tmp";
 

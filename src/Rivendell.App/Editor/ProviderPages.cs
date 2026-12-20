@@ -22,7 +22,7 @@ public sealed record ProviderListModel(ImmutableArray<ProviderRow> Providers);
 /// <param name="Name">The name.</param>
 /// <param name="Url">The form that edits it.</param>
 /// <param name="Nameservers">The names of its nameservers.</param>
-/// <param name="TsigKey">The name of its TSIG key, or an empty string.</param>
+/// <param name="TsigKey">The name of its TSIG key.</param>
 /// <param name="Zones">The names of the zones that use it.</param>
 public sealed record ProviderRow(string Name, string Url, string Nameservers, string TsigKey, string Zones);
 
@@ -55,7 +55,7 @@ public static class ProviderPages
 					x.Name,
 					Links.Provider(x),
 					string.Join(", ", x.NsNames.Select(ZonePages.Display)),
-					x.TsigKey.UnwrapOr(""),
+					x.TsigKey,
 					string.Join(
 						", ",
 						zones.Where(z => z.Providers.Any(p => p.Id == x.Id)).Select(z => ZonePages.Display(z.Name))))),
@@ -160,13 +160,13 @@ public static class ProviderPages
 					TransferIps,
 					"Transfer addresses",
 					FieldKind.Lines,
-					"Where it copies zones from. Without a TSIG key, only these can."),
+					"Where it copies zones from. The relay, the tunnel and BIND must each list these."),
 				Field(NotifyIps, "Notify addresses", FieldKind.Lines, "Where to say that a zone has changed."),
 				Field(
 					ProblemField.TsigKey,
 					"TSIG key name",
 					FieldKind.Text,
-					"Only the name, or nothing. The secret stays in BIND's own configuration."),
+					"Only the name. The secret stays in BIND's own configuration."),
 			]);
 
 		FormField Field(string key, string label, FieldKind kind, string hint) =>
@@ -181,7 +181,7 @@ public static class ProviderPages
 			.Add(NsAddresses, Lines(provider.NsAddresses))
 			.Add(TransferIps, Lines(provider.TransferIps))
 			.Add(NotifyIps, Lines(provider.NotifyIps))
-			.Add(ProblemField.TsigKey, provider.TsigKey.UnwrapOr("")));
+			.Add(ProblemField.TsigKey, provider.TsigKey));
 
 		static string Lines<T>(ImmutableArray<T> items) =>
 			string.Join('\n', items);
@@ -217,7 +217,7 @@ public static class ProviderPages
 						addresses,
 						transfers,
 						notifies,
-						values[ProblemField.TsigKey].Trim() is { Length: > 0 } key ? key : M.None))
+						values[ProblemField.TsigKey].Trim()))
 			from valid in Form.All(ZoneRules.ValidateProvider(provider), () => R.Wrap(provider))
 			select valid;
 

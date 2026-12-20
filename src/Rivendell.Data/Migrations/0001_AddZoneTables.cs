@@ -43,7 +43,7 @@ internal static partial class Migrations
 			    ns_addresses  TEXT NOT NULL,
 			    transfer_ips  TEXT NOT NULL,
 			    notify_ips    TEXT NOT NULL,
-			    tsig_key      TEXT NULL
+			    tsig_key      TEXT NOT NULL
 			) STRICT;
 
 			CREATE TABLE zone_provider (

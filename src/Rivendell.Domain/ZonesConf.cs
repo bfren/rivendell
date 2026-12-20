@@ -1,9 +1,6 @@
 // Rivendell: DNS Zone Manager for BIND
 // Copyright (c) bfren - licensed under https://mit.bfren.dev/2026
 
-using Wrap;
-using Wrap.Extensions;
-
 namespace Rivendell.Domain;
 
 /// <summary>
@@ -56,8 +53,7 @@ public static class ZonesConf
 		var keys = zones
 			.SelectMany(z => z.Providers)
 			.Select(p => p.TsigKey)
-			.Values()
-			.Distinct()
+			.Distinct(StringComparer.OrdinalIgnoreCase) // as BIND compares them
 			.Select(key => $"key \"{key}\" {{ algorithm hmac-sha256; secret \"AAAA\"; }};\n");
 
 		return $$"""
@@ -70,8 +66,10 @@ public static class ZonesConf
 	private static string Block(Zone zone, BindPaths paths)
 	{
 		var name = zone.Name.Value.TrimEnd('.');
-		var transfers = zone.Providers.SelectMany(Transfers).Distinct().ToList();
-		var notifies = zone.Providers.SelectMany(Notifies).Distinct().ToList();
+		var transfers = zone.Providers.Select(p => $"key \"{p.TsigKey}\";").Distinct();
+		var notifies = zone.Providers
+			.SelectMany(p => p.NotifyIps.Select(ip => $"{ip} key \"{p.TsigKey}\";"))
+			.Distinct();
 
 		// inline-signing is harmless while the policy is none, so only the policy changes with the DNSSEC state
 		return $$"""
@@ -80,23 +78,12 @@ public static class ZonesConf
                 file "{{paths.ZonePath(zone.Name)}}";
                 inline-signing yes;
                 dnssec-policy {{Policy(zone.Dnssec)}};
-                allow-transfer { {{string.Join(' ', transfers.DefaultIfEmpty("none;"))}} };
+                allow-transfer { {{string.Join(' ', transfers)}} };
                 also-notify { {{string.Join(' ', notifies)}} };
             };
 
             """.ReplaceLineEndings("\n");
 	}
-
-	// a provider with a key must use it: its addresses alone are not enough
-	private static IEnumerable<string> Transfers(Provider provider) =>
-		provider.TsigKey is Some<string>(var key)
-			? [$"key \"{key}\";"]
-			: provider.TransferIps.Select(ip => $"{ip};");
-
-	private static IEnumerable<string> Notifies(Provider provider) =>
-		provider.TsigKey is Some<string>(var key)
-			? provider.NotifyIps.Select(ip => $"{ip} key \"{key}\";")
-			: provider.NotifyIps.Select(ip => $"{ip};");
 
 	// 'insecure' removes signatures gracefully. Going straight to 'none' would make the zone bogus (design §6.2)
 	private static string Policy(DnssecState state) =>
