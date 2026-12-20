@@ -2,10 +2,10 @@
 // Copyright (c) bfren - licensed under https://mit.bfren.dev/2026
 
 using System.Net;
-using System.Text.RegularExpressions;
-using Microsoft.AspNetCore.Builder;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.Extensions.Configuration;
+using Microsoft.AspNetCore.Hosting.Server.Features;
+using Microsoft.AspNetCore.Http.Features;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Rivendell.Data;
 using Rivendell.Domain;
@@ -24,8 +24,23 @@ public sealed class SiteTests : IAsyncLifetime
 	private readonly DirectoryInfo folder =
 		Directory.CreateTempSubdirectory("rivendell-tests-");
 
-	private readonly List<WebApplication> apps =
+	private readonly List<(Action Stop, Task Run)> apps =
 		[];
+
+	// the routes are not a list that a test can read, so add a new one here too
+	private static readonly string[] Pages =
+	[
+		"/", "/zones/new", "/zones/import", "/zones/1", "/zones/1/file", "/zones/1/check", "/zones/1/history",
+		"/zones/1/history/1", "/zones/1/history/1/restore", "/zones/1/settings", "/zones/1/remove",
+		"/zones/1/records/new", "/zones/1/records/1", "/providers", "/providers/new", "/providers/1", "/status",
+		"/aot", "/serial/next", "/healthz",
+	];
+
+	private static readonly string[] Changes =
+	[
+		"/zones/new", "/zones/import", "/zones/1/history/1/restore", "/zones/1/settings", "/zones/1/remove",
+		"/zones/1/records/new", "/zones/1/records/1", "/zones/1/records/1/delete", "/providers/new", "/providers/1",
+	];
 
 	private static CancellationToken Ct =>
 		TestContext.Current.CancellationToken;
@@ -41,10 +56,10 @@ public sealed class SiteTests : IAsyncLifetime
 
 	public async ValueTask DisposeAsync()
 	{
-		foreach (var app in apps)
+		foreach (var (stop, run) in apps)
 		{
-			await app.StopAsync(CancellationToken.None); // waits for the publisher, which may have the database open
-			await app.DisposeAsync();
+			stop();
+			await run; // waits for the publisher, which may have the database open
 		}
 
 		Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
@@ -56,11 +71,10 @@ public sealed class SiteTests : IAsyncLifetime
 	{
 		// Arrange
 		using var client = await StartAsync(user: "");
-		var routes = Routes.All(new(new(Database, folder.FullName, new(IPAddress.Loopback, 5353), NoRelay)));
 
 		// Act
 		var answered = new List<string>();
-		foreach (var path in routes.Select(x => Fill(x.Pattern)).Append("/lib/htmx/htmx.min.js").Append("/nowhere"))
+		foreach (var path in Pages.Union(Changes).Append("/lib/htmx/htmx.min.js").Append("/nowhere"))
 		{
 			using var get = await client.GetAsync(path, Ct);
 			using var post = await client.PostAsync(path, null, Ct);
@@ -75,35 +89,31 @@ public sealed class SiteTests : IAsyncLifetime
 	}
 
 	[Fact]
-	public async Task No_Change_Is_Accepted_Without_The_Token()
+	public async Task No_Change_Is_Accepted_From_Another_Site()
 	{
-		// Arrange: a cookie but no token, which is what another site could make a browser send
+		// Arrange: what a browser sends when another site makes it send a form, as it adds the user by itself
 		using var client = await StartAsync();
-		await client.GetStringAsync("/", Ct);
-		var posts = Routes.All(new(new(Database, folder.FullName, new(IPAddress.Loopback, 5353), NoRelay)))
-			.Where(x => x.Method != "GET")
-			.ToList();
+		client.DefaultRequestHeaders.Add("Sec-Fetch-Site", "cross-site");
 
 		// Act
 		var statuses = new List<HttpStatusCode>();
-		foreach (var route in posts)
+		foreach (var path in Changes)
 		{
-			using var response = await client.PostAsync(Fill(route.Pattern), Hetzner(), Ct);
+			using var response = await client.PostAsync(path, Hetzner(), Ct);
 			statuses.Add(response.StatusCode);
 		}
 
 		// Assert
-		Assert.NotEmpty(posts);
 		Assert.All(statuses, x => Assert.Equal(HttpStatusCode.Forbidden, x));
 		Assert.DoesNotContain("Hetzner", await client.GetStringAsync("/providers", Ct));
 	}
 
 	[Fact]
-	public async Task A_Form_Is_Saved_With_The_Token_From_The_Page_And_Its_Text_Is_Encoded()
+	public async Task A_Form_Is_Saved_From_Our_Own_Page_And_Its_Text_Is_Encoded()
 	{
 		// Arrange
 		using var client = await StartAsync();
-		await AddTokenAsync(client);
+		client.DefaultRequestHeaders.Add("Sec-Fetch-Site", "same-origin");
 
 		// Act
 		using var marked = await client.PostAsync(
@@ -127,7 +137,6 @@ public sealed class SiteTests : IAsyncLifetime
 	{
 		// Arrange
 		using var client = await StartAsync();
-		await AddTokenAsync(client);
 		using var broken = new StringContent("--x\r\nno end");
 		broken.Headers.ContentType = new("multipart/form-data") { Parameters = { new("boundary", "x") } };
 
@@ -136,23 +145,6 @@ public sealed class SiteTests : IAsyncLifetime
 
 		// Assert
 		Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-	}
-
-	[Fact]
-	public async Task A_Token_Still_Works_After_A_Restart()
-	{
-		// Arrange
-		var cookies = new CookieContainer();
-		using var before = await StartAsync(cookies: cookies);
-		var token = await AddTokenAsync(before);
-
-		// Act: cookies don't depend on the port
-		using var after = await StartAsync(cookies: cookies);
-		after.DefaultRequestHeaders.Add("RequestVerificationToken", token);
-		using var response = await after.PostAsync("/providers/new", Hetzner(), Ct);
-
-		// Assert
-		Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 	}
 
 	[Theory]
@@ -224,37 +216,70 @@ public sealed class SiteTests : IAsyncLifetime
 		Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
 	}
 
+	[Theory]
+	[InlineData("/nowhere", HttpStatusCode.NotFound, "Not Found")]
+	[InlineData("/zones/x", HttpStatusCode.NotFound, "Not Found")]
+	[InlineData("/zones/1", HttpStatusCode.NotFound, "There is no zone with ID 1")]
+	[InlineData("/zones/1/records/1/delete", HttpStatusCode.MethodNotAllowed, "Allowed methods: POST")]
+	public async Task A_Browser_Is_Shown_A_Page_When_Something_Is_Wrong(
+		string path,
+		HttpStatusCode status,
+		string message)
+	{
+		// Arrange: htmx asks for the same type
+		using var client = await StartAsync();
+		client.DefaultRequestHeaders.Add("Accept", "text/html");
+
+		// Act
+		using var response = await client.GetAsync(path, Ct);
+
+		// Assert
+		var page = await response.Content.ReadAsStringAsync(Ct);
+		Assert.Equal(status, response.StatusCode);
+		Assert.Contains("id=\"main\"", page);
+		Assert.Contains(message, page);
+	}
+
 	private async Task<HttpClient> StartAsync(
 		string user = "ben",
 		string environment = "Production",
-		string standIn = "",
-		CookieContainer? cookies = null)
+		string standIn = "")
 	{
-		var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions
-		{
-			EnvironmentName = environment,
-			ContentRootPath = folder.FullName,
-		});
-		builder.WebHost.UseUrls("http://127.0.0.1:0");
-		builder.Logging.ClearProviders();
-		builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
-		{
-			["Rivendell:Database"] = Database,
-			["Rivendell:BindDirectory"] = folder.FullName,
-			["Rivendell:DevUser"] = standIn,
-			["Rivendell:Relay"] = NoRelay.ToString(),
-		});
+		var app = new Merlin.App(
+		[
+			"--urls=http://127.0.0.1:0",
+			$"--environment={environment}",
+			$"--contentRoot={folder.FullName}",
+			$"--Rivendell:Database={Database}",
+			$"--Rivendell:BindDirectory={folder.FullName}",
+			$"--Rivendell:DevUser={standIn}",
+			$"--Rivendell:Relay={NoRelay}",
+		]);
+		app.Builder.Logging.ClearProviders();
 
-		var settings = Config.ReadSettings(builder.Configuration);
+		var settings = Config.ReadSettings(app.Builder.Configuration);
 		(await Migrator.MigrateAsync(settings.ConnectionString, Ct)).AssertOk();
-		var app = Site.Build(builder, new(settings));
-		apps.Add(app);
-		await app.StartAsync(Ct);
+		Site.Configure(app, new(settings));
 
-		var client = new HttpClient(new HttpClientHandler { CookieContainer = cookies ?? new() })
+		// Merlin has no way to wait for an app to start, or to stop it, so this asks ASP.NET Core
+		var started = new TaskCompletionSource<string>();
+		Action stop = () => { };
+		app.Use(b =>
 		{
-			BaseAddress = new(app.Urls.Single()),
-		};
+			var lifetime = b.ApplicationServices.GetRequiredService<IHostApplicationLifetime>();
+			var addresses = b.ServerFeatures.GetRequiredFeature<IServerAddressesFeature>();
+			stop = lifetime.StopApplication;
+			lifetime.ApplicationStarted.Register(() => started.SetResult(addresses.Addresses.Single()));
+		});
+		var run = app.RunAsync();
+		if (await Task.WhenAny(started.Task, run) == run)
+		{
+			await run; // it could not start, so show why
+		}
+
+		apps.Add((stop, run));
+
+		var client = new HttpClient { BaseAddress = new(await started.Task) };
 		if (user.Length > 0)
 		{
 			client.DefaultRequestHeaders.Add("X-authentik-username", user);
@@ -300,17 +325,6 @@ public sealed class SiteTests : IAsyncLifetime
 			},
 			Ct)).AssertOk();
 	}
-
-	private static async Task<string> AddTokenAsync(HttpClient client)
-	{
-		var page = WebUtility.HtmlDecode(await client.GetStringAsync("/", Ct));
-		var token = Regex.Match(page, "\"RequestVerificationToken\":\"([^\"]+)\"").Groups[1].Value;
-		client.DefaultRequestHeaders.Add("RequestVerificationToken", token);
-		return token;
-	}
-
-	private static string Fill(string pattern) =>
-		Regex.Replace(pattern, @"\{\w+\}", "1");
 
 	private static FormUrlEncodedContent Hetzner() =>
 		Form(("name", "Hetzner"), ("nameservers", "ns1.first-ns.de"), ("tsig-key", "hetzner-xfr"));
