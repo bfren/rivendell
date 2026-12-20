@@ -11,7 +11,7 @@ published to external secondary providers. See [docs/design.md](docs/design.md).
 | `Rivendell.Bind` | Effects: zone files, `named-checkzone`, `named-compilezone`, `named-checkconf`, `rndc`, `dig` |
 | `Rivendell.Data` | Effects: SQLite |
 | `Rivendell.App` | Host-agnostic handlers, view models, the background publisher and status checks, composition |
-| `Rivendell.Web` | ASP.NET adapter: route table, parsing, `Result` → response, RazorSlices views |
+| `Rivendell.Web` | [Merlin](https://github.com/bfren/merlin) adapter: route table, reading requests, `Result` → reply, templates |
 
 ## Build and test
 
@@ -52,7 +52,7 @@ proxy, set `Rivendell__DevUser` to any name, as the script does. This works only
 
 | Setting | Default | What it is |
 |---|---|---|
-| `Rivendell__Database` | `rivendell.db` | The database. The keys for antiforgery tokens go in `keys`, beside it |
+| `Rivendell__Database` | `rivendell.db` | The database |
 | `Rivendell__BindDirectory` | `bind` | The folder shared with BIND |
 | `Rivendell__HomeServer` | `10.18.7.2:5353` | Where home BIND answers DNS queries, as an address and port, for the status checks |
 | `Rivendell__Relay` | `http://10.18.7.1:8080` | Where the relay says which address home has, inside the tunnel, for DDNS |
