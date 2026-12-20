@@ -451,10 +451,10 @@ Errors block publishing. Warnings are shown but allowed. `Validate` returns both
 - **MX/SRV/NS targets:** must be names, not IP literals. Warn if the target is a CNAME inside this zone (RFC 2181 §10.3). Null MX `0 .` is allowed (RFC 7505).
 - **RRset TTL consistency:** every record in an RRset (same name and type) shares one TTL (RFC 2181 §5.2). A record whose TTL differs is refused, and the form then offers to change the whole set.
 - **Duplicates:** an identical name/type/rdata is rejected.
-- **DDNS:** only one A record at a name can use it. Two would get the same address, and the zone would then be refused at every update ([#37](https://github.com/bfren/rivendell/issues/37)).
+- **DDNS:** an A record that uses it must be the only A record at its name. Another could hold home's address, now or later, and the zone would then be refused at every update as having duplicates. So one name can't point at both home and another server ([#37](https://github.com/bfren/rivendell/issues/37)).
 - **TXT:** any length. It is split into ≤255-octet strings on render, with `"` and `\` escaped. Several strings are joined into one when parsed, as SPF and DKIM need. That changes a record that uses them as separate values, such as DNS-SD's `"a=1" "b=2"`, so the import preview warns about any record with several strings that total 255 octets or less ([#7](https://github.com/bfren/rivendell/pull/7)).
 - **CAA:** flags 0 or 128; tags `issue`, `issuewild` and `iodef` get guided fields; others go through `Raw`.
-- **TTL:** one of 60, 120, 300, 900, 1800, 3600, 10800, 21600 or 86400 (the choices 1984 offers, plus 60). Any other value is an error. Ticking DDNS on a record suggests 300, unless another was chosen first. Import rounds other values down to the nearest of these (or up to 60) and shows the change in the preview.
+- **TTL:** one of 60, 120, 300, 900, 1800, 3600, 10800, 21600 or 86400 (the choices 1984 offers, plus 60). Any other value is an error. Ticking DDNS on a record suggests 300, unless another was chosen first or it is shorter already. Import rounds other values down to the nearest of these (or up to 60) and shows the change in the preview.
 - **Data:** must be the same after being rendered and parsed again, so nothing typed into a record can change another line of the zone file.
 - **Generated types:** SOA and the records BIND adds when signing (DNSKEY, RRSIG, NSEC, NSEC3, NSEC3PARAM, CDS, CDNSKEY) are refused, and import drops them with a note, along with `TYPE65534`, where BIND keeps track of signing. A key left over from an old host would otherwise be served beside BIND's own.
 - **SOA timers:** refresh and retry at least 5 minutes each; negative-cache TTL from 1 minute to 1 day; expire longer than refresh and retry together, and at most 30 days, when signatures are renewed (§6.1).
@@ -575,6 +575,7 @@ v1 runs on ASP.NET, but these rules hold from the first commit:
 - **Update:** every record with `ddns = 'home'` gets the new address. A single publish request is queued per affected zone. One that can't be published is logged and tried again at the next check, and doesn't stop the others.
 - **Restoring an earlier version** (§4.9) also brings back the home address of that time. So each check must compare every DDNS record with the home IP, and not only act when the IP changes.
 - **TTL:** 300 s is suggested for DDNS records (§4.6). End-to-end, a change usually reaches the providers within two minutes, and resolvers within TTL + 1 minute.
+- **Editing a DDNS record** keeps the address it has in the database, not the one in the form, which may have been opened before home's address changed.
 - AAAA records marked as DDNS are left alone. They are not deleted, and the editor no longer offers DDNS for them.
 - A home IP change doesn't affect publishing at all. The tunnel re-establishes from home (keepalive), and the providers only ever see galadriel's address.
 
