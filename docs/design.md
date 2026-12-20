@@ -115,7 +115,7 @@ The providers believe their primary is galadriel. Every packet they send there i
 
 ### 3.2 WireGuard
 
-The tunnel's addresses are `10.18.7.1` (galadriel) and `10.18.7.2` (home). The configurations of both ends are in [`deploy/wireguard`](../deploy/wireguard). Home starts the tunnel, so galadriel's has no endpoint for it. Home sends only galadriel's tunnel address and the providers' transfer addresses through the tunnel: never galadriel's public address, which would make a routing loop, or everything.
+The tunnel's addresses are `10.18.7.1` (galadriel) and `10.18.7.2` (home). The configurations of both ends are in [`deploy/wireguard`](../deploy/wireguard). Home starts the tunnel, so galadriel's has no endpoint for it. Home sends only galadriel's tunnel address and the providers' addresses (for transfers and for NOTIFY, which can differ) through the tunnel: never galadriel's public address, which would make a routing loop, or everything.
 
 Both ends run `wg-quick` in a container, with nothing installed on either host. The files hold Hetzner's addresses, and the second provider's must be added (§3.5). Keep galadriel's `AllowedIPs` for home as narrow as it is here.
 
@@ -490,7 +490,7 @@ A background service checks every zone every 60 s, and 10 s after a publish. BIN
 |---|---|---|
 | Loaded | `rndc zonestatus <zone>` | loaded (unsigned) serial = DB serial |
 | Served | SOA query to `10.18.7.2:5353` | served serial known (the reference for providers) |
-| Each provider NS | SOA query to each NS address (v4 + v6) | serial = served serial |
+| Each provider NS | SOA query to each NS address. IPv4 only as deployed, because the app's container has no IPv6 (§3.2) | serial = served serial |
 | Registrar | NS at the parent, asking the parent's own servers | matches the zone's generated NS set |
 | DNSSEC (if on) | DNSKEY at home; DS via resolver; RRSIG expiry | DS matches the key; signatures valid > 7 days |
 

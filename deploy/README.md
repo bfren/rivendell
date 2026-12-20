@@ -11,8 +11,9 @@ Everything needed to run Rivendell on two machines. [docs/design.md](../docs/des
 Both machines need Docker with Compose, a Linux kernel with WireGuard (5.6 or later), and a checkout of this
 repository, because the images are built from it.
 
-The providers' transfer addresses are in three places, which must match: `SECONDARIES` in `relay/.env`, `AllowedIPs` in
-home's `wg-rivendell.conf`, and the `secondaries` ACL in `home/named.conf`.
+The addresses that the providers transfer from, and those that they take NOTIFY at if they are different, are in three
+places, which must match: `SECONDARIES` in `relay/.env`, `AllowedIPs` in home's `wg-rivendell.conf`, and the
+`secondaries` ACL in `home/named.conf`.
 
 ## 1. Images and WireGuard keys
 
@@ -36,7 +37,7 @@ In `relay/`:
    `chmod 600 wg/wg-rivendell.conf .env`. The container's root can read only its own files.
 4. `docker compose up -d`.
 
-In the Hetzner Cloud firewall, allow UDP 51820 from anywhere, TCP and UDP 53 from the providers' transfer addresses only,
+In the Hetzner Cloud firewall, allow UDP 51820 from anywhere, TCP and UDP 53 from those addresses only,
 and SSH as now. Allow nothing else over IPv6.
 
 ## 3. Home
@@ -61,6 +62,9 @@ In `home/`:
 
 Back up `v/data` (the database) and above all `v/named/keys` (the DNSSEC keys, which can't be made again). `v/bind` is
 written again from the database.
+
+In Rivendell, give each provider only the IPv4 addresses of its nameservers. The containers have no IPv6, so an IPv6
+address always shows as `?`.
 
 ### The BIND image
 

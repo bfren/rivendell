@@ -8,8 +8,9 @@ PrivateKey = <home-private>
 [Peer]
 PublicKey           = <galadriel-public>
 Endpoint            = <galadriel-ipv4>:51820
-# Only galadriel's tunnel address and the addresses the providers transfer from go through the tunnel. The same list is
-# in named.conf (the secondaries ACL) and the relay's .env (SECONDARIES). These are Hetzner's: add the second provider's.
+# Only galadriel's tunnel address and the providers' addresses, for transfers and for NOTIFY, go through the
+# tunnel. The same list is in named.conf (the secondaries ACL) and the relay's .env (SECONDARIES). These are Hetzner's:
+# add the second provider's.
 # Never add galadriel's public address (a routing loop) or 0.0.0.0/0.
 AllowedIPs          = 10.18.7.1/32, 213.239.242.238/32, 213.133.100.103/32, 193.47.99.3/32
 # Keeps the router's NAT open, and starts the tunnel again after home's address changes
