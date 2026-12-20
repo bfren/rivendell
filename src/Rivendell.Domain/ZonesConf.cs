@@ -53,7 +53,7 @@ public static class ZonesConf
 		var keys = zones
 			.SelectMany(z => z.Providers)
 			.Select(p => p.TsigKey)
-			.Distinct()
+			.Distinct(StringComparer.OrdinalIgnoreCase) // as BIND compares them
 			.Select(key => $"key \"{key}\" {{ algorithm hmac-sha256; secret \"AAAA\"; }};\n");
 
 		return $$"""

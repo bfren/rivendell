@@ -149,6 +149,20 @@ public class RenderingTests
 		Assert.Contains("also-notify {  };\n", result);
 	}
 
+	// BIND ignores case in key names, so named-checkconf refuses the second as a duplicate (#41)
+	[Fact]
+	public void RenderCheck_Defines_A_Key_Once_When_Its_Case_Differs()
+	{
+		// Arrange
+		var zone = With() with { Providers = [Hetzner, FreeDns with { TsigKey = "HETZNER-xfr" }] };
+
+		// Act
+		var result = ZonesConf.RenderCheck([zone], "/bind/zones.conf.tmp");
+
+		// Assert
+		Assert.Single(result.Split('\n'), x => x.StartsWith("key ", StringComparison.Ordinal));
+	}
+
 	[Fact]
 	public void RenderCheck_Defines_Each_Key_Once_And_Includes_The_File()
 	{
