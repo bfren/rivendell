@@ -100,7 +100,7 @@ try {
     # the token is in a header that htmx adds to every request
     if ([Net.WebUtility]::HtmlDecode($page.Content) -notmatch '"RequestVerificationToken":"([^"]+)"') { throw 'The page has no antiforgery token.' }
     $headers = $user + @{ 'RequestVerificationToken' = $Matches[1] }
-    $form = @{ name = 'Smoke test'; nameservers = 'ns1.example.net' }
+    $form = @{ name = 'Smoke test'; nameservers = 'ns1.example.net'; 'tsig-key' = 'smoke-xfr' }
     $forged = Invoke-WebRequest "$base/providers/new" -Method Post -Body $form -Headers $user -WebSession $session -SkipHttpErrorCheck
     if ($forged.StatusCode -ne 403) { throw "Expected 403 without a token, got $($forged.StatusCode)." }
     $saved = Invoke-WebRequest "$base/providers/new" -Method Post -Body $form -Headers $headers -WebSession $session

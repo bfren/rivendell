@@ -106,14 +106,15 @@ public sealed class SiteTests : IAsyncLifetime
 		await AddTokenAsync(client);
 
 		// Act
-		using var refused = await client.PostAsync("/providers/new", Form(("name", "<b>\"x\"</b>")), Ct);
-		using var alsoRefused = await client.PostAsync("/providers/new", Form(("nameservers", "</textarea><b>")), Ct);
+		using var marked = await client.PostAsync(
+			"/providers/new", Form(("name", "<b>\"x\"</b>"), ("tsig-key", "x-xfr")), Ct);
+		using var refused = await client.PostAsync("/providers/new", Form(("nameservers", "</textarea><b>")), Ct);
 		using var saved = await client.PostAsync("/providers/new", Hetzner(), Ct);
 
 		// Assert
-		Assert.Equal(HttpStatusCode.OK, refused.StatusCode); // valid: only the name is needed, and it can be anything
-		Assert.Equal(HttpStatusCode.UnprocessableEntity, alsoRefused.StatusCode);
-		Assert.DoesNotContain("<b>", await alsoRefused.Content.ReadAsStringAsync(Ct));
+		Assert.Equal(HttpStatusCode.OK, marked.StatusCode); // valid: the name can be anything
+		Assert.Equal(HttpStatusCode.UnprocessableEntity, refused.StatusCode);
+		Assert.DoesNotContain("<b>", await refused.Content.ReadAsStringAsync(Ct));
 		Assert.Equal("/providers", saved.RequestMessage?.RequestUri?.AbsolutePath);
 		var list = await saved.Content.ReadAsStringAsync(Ct);
 		Assert.Contains("ns1.first-ns.de", list);
@@ -272,7 +273,7 @@ public sealed class SiteTests : IAsyncLifetime
 			{
 				var provider = (await ProviderStore.SaveAsync(
 					tx,
-					new(0, "Hetzner", [DomainName.Parse("ns1.first-ns.de").AssertOk()], [], [], [], M.None),
+					new(0, "Hetzner", [DomainName.Parse("ns1.first-ns.de").AssertOk()], [], [], [], "test-xfr"),
 					Ct)).AssertOk();
 				(await PendingStore.MarkAsync(tx, name, Ct)).AssertOk();
 				var zone = (await ZoneStore.SaveAsync(
@@ -312,7 +313,7 @@ public sealed class SiteTests : IAsyncLifetime
 		Regex.Replace(pattern, @"\{\w+\}", "1");
 
 	private static FormUrlEncodedContent Hetzner() =>
-		Form(("name", "Hetzner"), ("nameservers", "ns1.first-ns.de"));
+		Form(("name", "Hetzner"), ("nameservers", "ns1.first-ns.de"), ("tsig-key", "hetzner-xfr"));
 
 	private static FormUrlEncodedContent Form(params (string Key, string Value)[] fields) =>
 		new(fields.Select(x => KeyValuePair.Create(x.Key, x.Value)));

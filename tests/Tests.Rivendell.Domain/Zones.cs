@@ -58,7 +58,7 @@ internal static class Zones
 		NsAddresses: [],
 		TransferIps: [IPAddress.Parse("93.95.224.6")],
 		NotifyIps: [IPAddress.Parse("93.95.224.6")],
-		TsigKey: M.None);
+		TsigKey: "1984-xfr");
 
 	internal static DomainName Name(string name) =>
 		DomainName.Parse(name).AssertOk();
