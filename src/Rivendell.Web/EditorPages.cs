@@ -1,9 +1,12 @@
 // Rivendell: DNS Zone Manager for BIND
 // Copyright (c) bfren - licensed under https://mit.bfren.dev/2026
 
+using Merlin;
+using Merlin.Domain;
+using Merlin.Replies;
 using Rivendell.App;
 using Wrap;
-using Wrap.Extensions;
+using Wrap.Linq;
 
 namespace Rivendell.Web;
 
@@ -11,136 +14,172 @@ namespace Rivendell.Web;
 /// Adapter handlers for the zone, record and provider pages. The address that shows a form is also where it is sent, so
 /// reloading the page after a form was refused shows the form again.
 /// </summary>
+/// <remarks>
+/// Each reads its own route values, and doesn't leave it to a helper, so that Merlin can check them against the route
+/// when the app is built.
+/// </remarks>
 internal static class EditorPages
 {
-	public static async Task<IResult> Zones(HttpContext ctx, EditorDeps deps) =>
-		Respond.Page(await ZoneList.ViewAsync(deps, ctx.RequestAborted), Slices.Zones.Create);
+	public static HandlerAsync Zones(EditorDeps deps) => req =>
+		from list in ZoneList.ViewAsync(deps, req.Cancellation)
+		from reply in Reply.Html(Views.Zones(list))
+		select reply;
 
-	public static async Task<IResult> NewZone(HttpContext ctx, EditorDeps deps) =>
-		Respond.Page(await ZoneForms.NewAsync(deps, ctx.RequestAborted), Slices.Form.Create);
+	public static HandlerAsync NewZone(EditorDeps deps) => req =>
+		from form in ZoneForms.NewAsync(deps, req.Cancellation)
+		from reply in Reply.Html(Views.Form(form))
+		select reply;
 
-	public static async Task<IResult> AddZone(HttpContext ctx, EditorDeps deps) =>
-		Respond.Submitted(
-			await Parse.FormAsync(ctx).BindAsync(form => ZoneForms.AddAsync(form, deps, ctx.RequestAborted)),
-			Slices.Form.Create);
+	public static HandlerAsync AddZone(EditorDeps deps) => req =>
+		from values in Parse.FormAsync(req)
+		from submitted in ZoneForms.AddAsync(values, deps, req.Cancellation)
+		from reply in Respond.Submitted(submitted, Views.Form)
+		select reply;
 
-	public static async Task<IResult> ImportZone(HttpContext ctx, EditorDeps deps) =>
-		Respond.Page(await ImportForm.ViewAsync(deps, ctx.RequestAborted), Slices.Import.Create);
+	public static HandlerAsync ImportZone(EditorDeps deps) => req =>
+		from page in ImportForm.ViewAsync(deps, req.Cancellation)
+		from reply in Reply.Html(Views.Import(page))
+		select reply;
 
-	public static async Task<IResult> SendImport(HttpContext ctx, EditorDeps deps) =>
-		Respond.Submitted(
-			await Parse.FormAsync(ctx).BindAsync(form => ImportForm.SendAsync(form, deps, ctx.RequestAborted)),
-			Slices.Import.Create);
+	public static HandlerAsync SendImport(EditorDeps deps) => req =>
+		from values in Parse.FormAsync(req)
+		from submitted in ImportForm.SendAsync(values, deps, req.Cancellation)
+		from reply in Respond.Submitted(submitted, Views.Import)
+		select reply;
 
-	public static async Task<IResult> Zone(HttpContext ctx, EditorDeps deps) =>
-		Respond.Page(await WithZone(ctx, id => ZonePages.ViewAsync(id, deps, ctx.RequestAborted)), Slices.Zone.Create);
+	public static HandlerAsync Zone(EditorDeps deps) => req =>
+		from zone in req.Route<long>("zone")
+		from page in ZonePages.ViewAsync(zone, deps, req.Cancellation)
+		from reply in Reply.Html(Views.Zone(page))
+		select reply;
 
-	public static async Task<IResult> ZoneFile(HttpContext ctx, EditorDeps deps) =>
-		Respond.Page(
-			await WithZone(ctx, id => ZonePages.FileAsync(id, deps, ctx.RequestAborted)), Slices.ZoneText.Create);
+	public static HandlerAsync ZoneFile(EditorDeps deps) => req =>
+		from zone in req.Route<long>("zone")
+		from page in ZonePages.FileAsync(zone, deps, req.Cancellation)
+		from reply in Reply.Html(Views.ZoneText(page))
+		select reply;
 
-	public static async Task<IResult> CheckZone(HttpContext ctx, EditorDeps deps) =>
-		Respond.Page(
-			await WithZone(ctx, id => ZonePages.CheckAsync(id, deps, ctx.RequestAborted)), Slices.ZoneText.Create);
+	public static HandlerAsync CheckZone(EditorDeps deps) => req =>
+		from zone in req.Route<long>("zone")
+		from page in ZonePages.CheckAsync(zone, deps, req.Cancellation)
+		from reply in Reply.Html(Views.ZoneText(page))
+		select reply;
 
-	public static async Task<IResult> History(HttpContext ctx, EditorDeps deps) =>
-		Respond.Page(
-			await WithZone(ctx, id => HistoryPages.ViewAsync(id, deps, ctx.RequestAborted)), Slices.History.Create);
+	public static HandlerAsync History(EditorDeps deps) => req =>
+		from zone in req.Route<long>("zone")
+		from page in HistoryPages.ViewAsync(zone, deps, req.Cancellation)
+		from reply in Reply.Html(Views.History(page))
+		select reply;
 
-	public static async Task<IResult> Snapshot(HttpContext ctx, EditorDeps deps) =>
-		Respond.Page(
-			await WithSnapshot(ctx, (zone, id) => HistoryPages.FileAsync(zone, id, deps, ctx.RequestAborted)),
-			Slices.ZoneText.Create);
+	public static HandlerAsync Snapshot(EditorDeps deps) => req =>
+		from zone in req.Route<long>("zone")
+		from snapshot in req.Route<long>("snapshot")
+		from page in HistoryPages.FileAsync(zone, snapshot, deps, req.Cancellation)
+		from reply in Reply.Html(Views.ZoneText(page))
+		select reply;
 
-	public static async Task<IResult> Restoration(HttpContext ctx, EditorDeps deps) =>
-		Respond.Page(
-			await WithSnapshot(ctx, (zone, id) => HistoryPages.RestorationAsync(zone, id, deps, ctx.RequestAborted)),
-			Slices.Form.Create);
+	public static HandlerAsync Restoration(EditorDeps deps) => req =>
+		from zone in req.Route<long>("zone")
+		from snapshot in req.Route<long>("snapshot")
+		from form in HistoryPages.RestorationAsync(zone, snapshot, deps, req.Cancellation)
+		from reply in Reply.Html(Views.Form(form))
+		select reply;
 
-	public static async Task<IResult> RestoreSnapshot(HttpContext ctx, EditorDeps deps) =>
-		Respond.Submitted(
-			await WithSnapshot(ctx, (zone, id) => HistoryPages.RestoreAsync(zone, id, deps, ctx.RequestAborted)),
-			Slices.Form.Create);
+	public static HandlerAsync RestoreSnapshot(EditorDeps deps) => req =>
+		from zone in req.Route<long>("zone")
+		from snapshot in req.Route<long>("snapshot")
+		from submitted in HistoryPages.RestoreAsync(zone, snapshot, deps, req.Cancellation)
+		from reply in Respond.Submitted(submitted, Views.Form)
+		select reply;
 
-	public static async Task<IResult> Settings(HttpContext ctx, EditorDeps deps) =>
-		Respond.Page(
-			await WithZone(ctx, id => ZoneForms.SettingsAsync(id, deps, ctx.RequestAborted)), Slices.Form.Create);
+	public static HandlerAsync Settings(EditorDeps deps) => req =>
+		from zone in req.Route<long>("zone")
+		from form in ZoneForms.SettingsAsync(zone, deps, req.Cancellation)
+		from reply in Reply.Html(Views.Form(form))
+		select reply;
 
-	public static async Task<IResult> SaveSettings(HttpContext ctx, EditorDeps deps) =>
-		Respond.Submitted(
-			await WithZone(ctx, id => Parse.FormAsync(ctx)
-				.BindAsync(form => ZoneForms.SaveSettingsAsync(id, form, deps, ctx.RequestAborted))),
-			Slices.Form.Create);
+	public static HandlerAsync SaveSettings(EditorDeps deps) => req =>
+		from zone in req.Route<long>("zone")
+		from values in Parse.FormAsync(req)
+		from submitted in ZoneForms.SaveSettingsAsync(zone, values, deps, req.Cancellation)
+		from reply in Respond.Submitted(submitted, Views.Form)
+		select reply;
 
-	public static async Task<IResult> Removal(HttpContext ctx, EditorDeps deps) =>
-		Respond.Page(
-			await WithZone(ctx, id => ZoneForms.RemovalAsync(id, deps, ctx.RequestAborted)), Slices.Form.Create);
+	public static HandlerAsync Removal(EditorDeps deps) => req =>
+		from zone in req.Route<long>("zone")
+		from form in ZoneForms.RemovalAsync(zone, deps, req.Cancellation)
+		from reply in Reply.Html(Views.Form(form))
+		select reply;
 
-	public static async Task<IResult> RemoveZone(HttpContext ctx, EditorDeps deps) =>
-		Respond.Submitted(
-			await WithZone(ctx, id => Parse.FormAsync(ctx)
-				.BindAsync(form => ZoneForms.RemoveAsync(id, form, deps, ctx.RequestAborted))),
-			Slices.Form.Create);
+	public static HandlerAsync RemoveZone(EditorDeps deps) => req =>
+		from zone in req.Route<long>("zone")
+		from values in Parse.FormAsync(req)
+		from submitted in ZoneForms.RemoveAsync(zone, values, deps, req.Cancellation)
+		from reply in Respond.Submitted(submitted, Views.Form)
+		select reply;
 
 	/// <summary>
 	/// The query holds what has been typed so far, when the form is loaded again for another type.
 	/// </summary>
-	public static async Task<IResult> NewRecord(HttpContext ctx, EditorDeps deps) =>
-		Respond.Page(
-			await WithZone(ctx, id => RecordForm.ViewAsync(
-				id, RecordForm.NewId, Parse.Query(ctx), deps, ctx.RequestAborted)),
-			Slices.Zone.Create);
+	public static HandlerAsync NewRecord(EditorDeps deps) => req =>
+		from zone in req.Route<long>("zone")
+		from page in RecordForm.ViewAsync(zone, RecordForm.NewId, Parse.Query(req), deps, req.Cancellation)
+		from reply in Reply.Html(Views.Zone(page))
+		select reply;
 
-	public static async Task<IResult> AddRecord(HttpContext ctx, EditorDeps deps) =>
-		Respond.Submitted(
-			await WithZone(ctx, id => Parse.FormAsync(ctx)
-				.BindAsync(form => RecordForm.SaveAsync(id, RecordForm.NewId, form, deps, ctx.RequestAborted))),
-			Slices.Zone.Create);
+	public static HandlerAsync AddRecord(EditorDeps deps) => req =>
+		from zone in req.Route<long>("zone")
+		from values in Parse.FormAsync(req)
+		from submitted in RecordForm.SaveAsync(zone, RecordForm.NewId, values, deps, req.Cancellation)
+		from reply in Respond.Submitted(submitted, Views.Zone)
+		select reply;
 
-	public static async Task<IResult> EditRecord(HttpContext ctx, EditorDeps deps) =>
-		Respond.Page(
-			await WithRecord(ctx, (zone, record) => RecordForm.ViewAsync(
-				zone, record, Parse.Query(ctx), deps, ctx.RequestAborted)),
-			Slices.Zone.Create);
+	public static HandlerAsync EditRecord(EditorDeps deps) => req =>
+		from zone in req.Route<long>("zone")
+		from record in req.Route<long>("record")
+		from page in RecordForm.ViewAsync(zone, record, Parse.Query(req), deps, req.Cancellation)
+		from reply in Reply.Html(Views.Zone(page))
+		select reply;
 
-	public static async Task<IResult> SaveRecord(HttpContext ctx, EditorDeps deps) =>
-		Respond.Submitted(
-			await WithRecord(ctx, (zone, record) => Parse.FormAsync(ctx)
-				.BindAsync(form => RecordForm.SaveAsync(zone, record, form, deps, ctx.RequestAborted))),
-			Slices.Zone.Create);
+	public static HandlerAsync SaveRecord(EditorDeps deps) => req =>
+		from zone in req.Route<long>("zone")
+		from record in req.Route<long>("record")
+		from values in Parse.FormAsync(req)
+		from submitted in RecordForm.SaveAsync(zone, record, values, deps, req.Cancellation)
+		from reply in Respond.Submitted(submitted, Views.Zone)
+		select reply;
 
-	public static async Task<IResult> DeleteRecord(HttpContext ctx, EditorDeps deps) =>
-		Respond.Submitted(
-			await WithRecord(ctx, (zone, record) => RecordForm.DeleteAsync(zone, record, deps)),
-			Slices.Zone.Create);
+	public static HandlerAsync DeleteRecord(EditorDeps deps) => req =>
+		from zone in req.Route<long>("zone")
+		from record in req.Route<long>("record")
+		from submitted in RecordForm.DeleteAsync(zone, record, deps)
+		from reply in Respond.Submitted(submitted, Views.Zone)
+		select reply;
 
-	public static async Task<IResult> Providers(HttpContext ctx, EditorDeps deps) =>
-		Respond.Page(await ProviderPages.ViewAsync(deps, ctx.RequestAborted), Slices.Providers.Create);
+	public static HandlerAsync Providers(EditorDeps deps) => req =>
+		from list in ProviderPages.ViewAsync(deps, req.Cancellation)
+		from reply in Reply.Html(Views.Providers(list))
+		select reply;
 
-	public static Task<IResult> NewProvider() =>
-		Task.FromResult<IResult>(Slices.Form.Create(ProviderPages.New()));
+	public static Result<Reply> NewProvider(Req _) =>
+		Reply.Html(Views.Form(ProviderPages.New()));
 
-	public static async Task<IResult> AddProvider(HttpContext ctx, EditorDeps deps) =>
-		Respond.Submitted(
-			await Parse.FormAsync(ctx).BindAsync(form => ProviderPages.AddAsync(form, deps)), Slices.Form.Create);
+	public static HandlerAsync AddProvider(EditorDeps deps) => req =>
+		from values in Parse.FormAsync(req)
+		from submitted in ProviderPages.AddAsync(values, deps)
+		from reply in Respond.Submitted(submitted, Views.Form)
+		select reply;
 
-	public static async Task<IResult> EditProvider(HttpContext ctx, EditorDeps deps) =>
-		Respond.Page(
-			await Parse.Id(ctx, "provider").BindAsync(id => ProviderPages.EditAsync(id, deps, ctx.RequestAborted)),
-			Slices.Form.Create);
+	public static HandlerAsync EditProvider(EditorDeps deps) => req =>
+		from provider in req.Route<long>("provider")
+		from form in ProviderPages.EditAsync(provider, deps, req.Cancellation)
+		from reply in Reply.Html(Views.Form(form))
+		select reply;
 
-	public static async Task<IResult> SaveProvider(HttpContext ctx, EditorDeps deps) =>
-		Respond.Submitted(
-			await Parse.Id(ctx, "provider").BindAsync(id => Parse.FormAsync(ctx)
-				.BindAsync(form => ProviderPages.SaveAsync(id, form, deps, ctx.RequestAborted))),
-			Slices.Form.Create);
-
-	private static Task<Result<T>> WithZone<T>(HttpContext ctx, Func<long, Task<Result<T>>> f) =>
-		Parse.Id(ctx, "zone").BindAsync(f);
-
-	private static Task<Result<T>> WithRecord<T>(HttpContext ctx, Func<long, long, Task<Result<T>>> f) =>
-		WithZone(ctx, zone => Parse.Id(ctx, "record").BindAsync(record => f(zone, record)));
-
-	private static Task<Result<T>> WithSnapshot<T>(HttpContext ctx, Func<long, long, Task<Result<T>>> f) =>
-		WithZone(ctx, zone => Parse.Id(ctx, "snapshot").BindAsync(snapshot => f(zone, snapshot)));
+	public static HandlerAsync SaveProvider(EditorDeps deps) => req =>
+		from provider in req.Route<long>("provider")
+		from values in Parse.FormAsync(req)
+		from submitted in ProviderPages.SaveAsync(provider, values, deps, req.Cancellation)
+		from reply in Respond.Submitted(submitted, Views.Form)
+		select reply;
 }

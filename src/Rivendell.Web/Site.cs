@@ -1,37 +1,42 @@
 // Rivendell: DNS Zone Manager for BIND
 // Copyright (c) bfren - licensed under https://mit.bfren.dev/2026
 
-using Microsoft.AspNetCore.DataProtection;
+using Merlin.Domain;
+using Merlin.Replies;
 using Rivendell.App;
 
 namespace Rivendell.Web;
 
 /// <summary>
-/// Builds the web app. Apart from <c>Program</c>, so that tests can run the real one.
+/// Sets up the web app. Apart from <c>Program</c>, so that tests can run the real one.
 /// </summary>
 internal static class Site
 {
-	public static WebApplication Build(WebApplicationBuilder builder, Composition composition)
+	public static void Configure(Merlin.App app, Composition composition)
 	{
-		// kept beside the database, so that a restart doesn't make every open page out of date
-		builder.Services.AddDataProtection().PersistKeysToFileSystem(Config.ReadKeys(builder.Configuration));
-		builder.Services.AddAntiforgery();
-		builder.Services.AddHostedService(services => new PublisherService(
+		var services = app.Builder.Services;
+		services.AddSingleton(composition.EditorDeps);
+		services.AddSingleton(composition.StatusDeps);
+		services.AddHostedService(x => new PublisherService(
 			composition.Publisher,
-			services.GetRequiredService<ILogger<PublisherService>>()));
-		builder.Services.AddHostedService(services => new CheckerService(
+			x.GetRequiredService<ILogger<PublisherService>>()));
+		services.AddHostedService(x => new CheckerService(
 			composition.Checker,
-			services.GetRequiredService<ILogger<CheckerService>>()));
-		builder.Services.AddHostedService(services => new DdnsService(
+			x.GetRequiredService<ILogger<CheckerService>>()));
+		services.AddHostedService(x => new DdnsService(
 			composition.DdnsDeps,
-			services.GetRequiredService<ILogger<DdnsService>>()));
+			x.GetRequiredService<ILogger<DdnsService>>()));
 
-		var access = Config.ReadAccess(builder.Configuration, builder.Environment);
-		var app = builder.Build();
-		app.Use(next => ctx => Guard.RunAsync(ctx, next, access));
-		app.UseStaticFiles(); // before the cookie, which would stop browsers from caching them
-		app.Use(next => ctx => Guard.SetCookieAsync(ctx, next));
-		Routes.Map(app, Routes.All(composition));
-		return app;
+		var access = Config.ReadAccess(app.Builder.Configuration, app.Builder.Environment);
+		app.Use(b => b.Use(next => ctx => Guard.RunAsync(ctx, next, access)));
+		app.Use(b => b.UseStaticFiles());
+
+		// on the router, so a new route can't be left out. ErrorPages is for what isn't a failure: an address that
+		// doesn't exist, and an exception
+		app.Router
+			.Use(Hook.ErrorPages(x => Reply.Html(Views.Error(x.Status, x.Detail ?? x.Title))))
+			.Use(Respond.Failures())
+			.Use(Hook.Csrf());
+		Routes.Map(app.Router);
 	}
 }

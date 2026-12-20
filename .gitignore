@@ -15,7 +15,6 @@ launchSettings.json
 *.db-wal
 /data/
 /src/Rivendell.Web/bind/
-/src/Rivendell.Web/keys/
 
 # secrets: TSIG, rndc, WireGuard and DNSSEC keys never go in git
 *.key

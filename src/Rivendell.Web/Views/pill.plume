@@ -1,0 +1,1 @@
+<span class="badge {~ pill.Css ~}" title="{~ pill.Meaning ~}">{~ pill.Text ~}<span class="visually-hidden"> {~ pill.Meaning ~}</span></span>

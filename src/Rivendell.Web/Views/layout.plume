@@ -1,4 +1,3 @@
-@inherits RazorLayoutSlice
 <!DOCTYPE html>
 <html lang="en-GB">
 <head>
@@ -7,23 +6,22 @@
     <title>Rivendell</title>
     <link rel="stylesheet" href="/lib/tabler/tabler.min.css">
 </head>
-<body hx-boost:inherited="true" hx-target:inherited="#main" hx-select:inherited="#main" hx-swap:inherited="outerHTML"
-      hx-headers:inherited="@Guard.Headers(HttpContext!)">
+<body hx-boost:inherited="true" hx-target:inherited="#main" hx-select:inherited="#main" hx-swap:inherited="outerHTML">
     <div class="page">
         <header class="navbar navbar-expand-md d-print-none">
             <div class="container-xl">
                 <span class="navbar-brand">Rivendell</span>
                 <nav class="navbar-nav flex-row">
-                    <a class="nav-link px-2" href="@Links.Zones">Zones</a>
-                    <a class="nav-link px-2" href="@Links.Providers">Providers</a>
-                    <a class="nav-link px-2" href="@Links.Status">Status</a>
+                    <a class="nav-link px-2" href="{~ Links.Zones ~}">Zones</a>
+                    <a class="nav-link px-2" href="{~ Links.Providers ~}">Providers</a>
+                    <a class="nav-link px-2" href="{~ Links.Status ~}">Status</a>
                 </nav>
             </div>
         </header>
         <div class="page-wrapper">
             <div class="page-body">
                 <div class="container-xl" id="main">
-                    @await RenderBodyAsync()
+                    {~ body ~}
                 </div>
             </div>
         </div>

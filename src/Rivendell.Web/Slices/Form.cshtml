@@ -1,8 +1,0 @@
-@inherits RazorSlice<FormModel>
-@implements IUsesLayout<MainLayout>
-
-<div class="card">
-    <div class="card-body">
-        @(await RenderPartialAsync<FormBody, FormModel>(Model))
-    </div>
-</div>

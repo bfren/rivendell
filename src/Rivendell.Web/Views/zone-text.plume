@@ -1,0 +1,14 @@
+<div class="card">
+    <div class="card-header">
+        <h1 class="card-title">{~ page.Title ~}</h1>
+        <div class="card-actions"><a class="btn" href="{~ page.BackUrl ~}">Back</a></div>
+    </div>
+    <div class="card-body">
+        {~@ if page.Passed is Some passed ~}
+        <div class="alert {~ passed ? "alert-success" : "alert-danger" ~}" role="alert">
+            {~ passed ? "BIND accepts this zone." : "BIND would refuse this zone." ~}
+        </div>
+        {~@ /if ~}
+        <pre>{~ page.Text ~}</pre>
+    </div>
+</div>

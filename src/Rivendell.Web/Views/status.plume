@@ -1,0 +1,15 @@
+<div class="card">
+    <div class="card-header">
+        <h3 class="card-title">Status</h3>
+    </div>
+    <table class="table card-table">
+        <tbody>
+            <tr><th>Runtime</th><td>{~ status.Runtime ~}</td></tr>
+            <tr><th>Native AOT</th><td>{~ status.IsAot ? "yes" : "no" ~}</td></tr>
+            <tr><th>SQLite</th><td>{~ status.Sqlite ~}</td></tr>
+            <tr><th>dig</th><td>{~ status.Dig ~}</td></tr>
+            <tr><th>Next serial after {~ GetStatus.ExampleSerial ~}</th><td>{~ status.ExampleNextSerial ~}</td></tr>
+            <tr><th>Rendered</th><td>{~ status.RenderedAt:u ~}</td></tr>
+        </tbody>
+    </table>
+</div>

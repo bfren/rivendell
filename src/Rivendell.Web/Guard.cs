@@ -1,8 +1,9 @@
 // Rivendell: DNS Zone Manager for BIND
 // Copyright (c) bfren - licensed under https://mit.bfren.dev/2026
 
-using Microsoft.AspNetCore.Antiforgery;
+using System.Text.Json;
 using Wrap;
+using Wrap.Extensions;
 
 namespace Rivendell.Web;
 
@@ -17,8 +18,8 @@ namespace Rivendell.Web;
 internal sealed record Access(string UserHeader, string StandIn);
 
 /// <summary>
-/// Refuses requests that didn't come through the proxy, and changes that didn't come from one of our own pages (design
-/// §4.10). It runs before everything else, so a new route can't be left out.
+/// Refuses requests that didn't come through the proxy (design §4.10). It is middleware and not a hook, because hooks
+/// don't run for static files. It runs before everything else, so a new route can't be left out.
 /// </summary>
 internal static class Guard
 {
@@ -28,48 +29,16 @@ internal static class Guard
 	public const string HealthPath =
 		"/healthz";
 
-	public static async Task RunAsync(HttpContext ctx, RequestDelegate next, Access access)
-	{
-		if (ctx.Request.Path == HealthPath)
-		{
-			await next(ctx);
-		}
-		else if (string.IsNullOrWhiteSpace(ctx.Request.Headers[access.UserHeader]) && access.StandIn.Length == 0)
-		{
-			await Respond.Fail(R
-				.Fail("This request did not come through the proxy")
-				.WithKind(FailureKind.Unauthenticated)).ExecuteAsync(ctx);
-		}
-		else if (!await ctx.RequestServices.GetRequiredService<IAntiforgery>().IsRequestValidAsync(ctx))
-		{
-			// always valid for GET and the other methods that change nothing
-			await Respond.Fail(R
-				.Fail("This page is out of date, so nothing was changed. Reload it and try again.")
-				.WithKind(FailureKind.Forbidden)).ExecuteAsync(ctx);
-		}
-		else
-		{
-			await next(ctx);
-		}
-	}
+	// a reply needs these to write itself, but a page has no JSON in it
+	private static readonly JsonSerializerOptions NoJson =
+		new();
 
-	/// <summary>
-	/// Sets the cookie that goes with the token in <see cref="Headers"/>. The views can't do it, because the response
-	/// has started by the time they run.
-	/// </summary>
-	public static Task SetCookieAsync(HttpContext ctx, RequestDelegate next)
-	{
-		ctx.RequestServices.GetRequiredService<IAntiforgery>().GetAndStoreTokens(ctx);
-		return next(ctx);
-	}
-
-	/// <summary>
-	/// Returns the headers that htmx adds to every request, as JSON.
-	/// </summary>
-	public static string Headers(HttpContext ctx)
-	{
-		// both are safe in JSON: the name is ours and the token is base64url
-		var tokens = ctx.RequestServices.GetRequiredService<IAntiforgery>().GetTokens(ctx);
-		return $$"""{"{{tokens.HeaderName}}":"{{tokens.RequestToken}}"}""";
-	}
+	public static Task RunAsync(HttpContext ctx, RequestDelegate next, Access access) =>
+		ctx.Request.Path == HealthPath
+		|| access.StandIn.Length > 0
+		|| !string.IsNullOrWhiteSpace(ctx.Request.Headers[access.UserHeader])
+			? next(ctx)
+			: Respond
+				.Fail(R.Fail("This request did not come through the proxy").WithKind(FailureKind.Unauthenticated))
+				.BindAsync(reply => reply.WriteAsync(ctx.Response, NoJson, ctx.RequestAborted));
 }
