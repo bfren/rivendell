@@ -2,10 +2,7 @@
 // Copyright (c) bfren - licensed under https://mit.bfren.dev/2026
 
 using System.Net;
-using Microsoft.AspNetCore.Hosting.Server.Features;
-using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Rivendell.Data;
 using Rivendell.Domain;
@@ -24,7 +21,7 @@ public sealed class SiteTests : IAsyncLifetime
 	private readonly DirectoryInfo folder =
 		Directory.CreateTempSubdirectory("rivendell-tests-");
 
-	private readonly List<(Action Stop, Task Run)> apps =
+	private readonly List<Merlin.App.Running> apps =
 		[];
 
 	private static CancellationToken Ct =>
@@ -41,10 +38,9 @@ public sealed class SiteTests : IAsyncLifetime
 
 	public async ValueTask DisposeAsync()
 	{
-		foreach (var (stop, run) in apps)
+		foreach (var app in apps)
 		{
-			stop();
-			await run; // waits for the publisher, which may have the database open
+			await app.DisposeAsync(); // waits for the publisher, which may have the database open
 		}
 
 		Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
@@ -245,25 +241,10 @@ public sealed class SiteTests : IAsyncLifetime
 		(await Migrator.MigrateAsync(settings.ConnectionString, Ct)).AssertOk();
 		Site.Configure(app, new(settings));
 
-		// Merlin has no way to wait for an app to start, or to stop it, so this asks ASP.NET Core
-		var started = new TaskCompletionSource<string>();
-		Action stop = () => { };
-		app.Use(b =>
-		{
-			var lifetime = b.ApplicationServices.GetRequiredService<IHostApplicationLifetime>();
-			var addresses = b.ServerFeatures.GetRequiredFeature<IServerAddressesFeature>();
-			stop = lifetime.StopApplication;
-			lifetime.ApplicationStarted.Register(() => started.SetResult(addresses.Addresses.Single()));
-		});
-		var run = app.RunAsync();
-		if (await Task.WhenAny(started.Task, run) == run)
-		{
-			await run; // it could not start, so show why
-		}
+		var running = await app.StartAsync();
+		apps.Add(running);
 
-		apps.Add((stop, run));
-
-		var client = new HttpClient { BaseAddress = new(await started.Task) };
+		var client = new HttpClient { BaseAddress = running.Address };
 		if (user.Length > 0)
 		{
 			client.DefaultRequestHeaders.Add("X-authentik-username", user);
