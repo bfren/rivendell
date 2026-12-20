@@ -39,6 +39,7 @@ and after a change run the script again in another terminal: it publishes the ap
 The data is kept between runs, in the Docker volumes `rivendell-dev-data` and `rivendell-dev-bind`.
 
 No BIND server runs beside the app, so every change stays "BIND has not been told yet" and the status of Home is "?".
+There is no relay either, so DDNS records aren't updated, and the log says so every minute.
 It is a normal build, not Native AOT, so run the [AOT check](#aot-check) before merging.
 
 `dotnet run` is enough to look at the pages, but saving or importing a zone needs BIND's tools, which Windows doesn't
@@ -54,6 +55,7 @@ proxy, set `Rivendell__DevUser` to any name, as the script does. This works only
 | `Rivendell__Database` | `rivendell.db` | The database. The keys for antiforgery tokens go in `keys`, beside it |
 | `Rivendell__BindDirectory` | `bind` | The folder shared with BIND |
 | `Rivendell__HomeServer` | `10.18.7.2:5353` | Where home BIND answers DNS queries, as an address and port, for the status checks |
+| `Rivendell__Relay` | `http://10.18.7.1:8080` | Where the relay says which address home has, inside the tunnel, for DDNS |
 | `Rivendell__UserHeader` | `X-authentik-username` | The header the proxy puts the user's name in |
 
 ## AOT check
