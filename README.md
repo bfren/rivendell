@@ -1,4 +1,4 @@
-# <picture><source media="(prefers-color-scheme: dark)" srcset="docs/logo/logo-dark.svg"><img src="docs/logo/logo-light.svg" alt="Rivendell" height="64"></picture>
+# <picture><img src="docs/logo/logo-dark.svg" alt="Rivendell" height="64"></picture>
 
 A small, self-hosted web interface for managing authoritative DNS zones on a hidden-primary BIND server,
 published to external secondary providers. See [docs/design.md](docs/design.md).
