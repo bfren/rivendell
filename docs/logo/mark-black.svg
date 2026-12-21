@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" role="img" aria-label="Rivendell">
+  <g fill="#111111">
+    <path d="M58 4C58 22 48.5 29 45.5 41C41.5 57 22 64 22 92A18 18 0 0 1 4 74V22A18 18 0 0 1 22 4Z"/>
+    <path d="M67 4C67 26 54 31 54 44C54 59 74 66 74 92A18 18 0 0 0 92 74V22A18 18 0 0 0 74 4Z"/>
+    <circle cx="48.5" cy="76" r="10.5"/>
+  </g>
+</svg>

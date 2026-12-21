@@ -2,6 +2,7 @@
 // Copyright (c) bfren - licensed under https://mit.bfren.dev/2026
 
 using System.Net;
+using System.Text.RegularExpressions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Rivendell.Data;
@@ -68,6 +69,40 @@ public sealed class SiteTests : IAsyncLifetime
 
 		// Assert
 		Assert.Equal(["/healthz"], answered);
+	}
+
+	[Fact]
+	public async Task Every_File_That_The_Layout_And_Its_Styles_Use_Is_Served()
+	{
+		// Arrange
+		using var client = await StartAsync();
+		var page = await client.GetStringAsync("/", Ct);
+		var styles = await client.GetStringAsync("/site.css", Ct);
+		var files = Regex.Matches(page, "(?:href|src)=\"(/[^\"]+\\.[a-z0-9]+)\"").Select(x => x.Groups[1].Value)
+			.Concat(Regex.Matches(styles, "url\\(\"([^\"]+)\"\\)").Select(x => "/" + x.Groups[1].Value))
+			.ToList();
+
+		// Act
+		var types = new Dictionary<string, string?>();
+		foreach (var file in files)
+		{
+			using var response = await client.GetAsync(file, Ct);
+			types[file] = response.IsSuccessStatusCode ? response.Content.Headers.ContentType?.MediaType : null;
+		}
+
+		// Assert
+		Assert.Equal(
+			new Dictionary<string, string?>
+			{
+				["/favicon.svg"] = "image/svg+xml",
+				["/lib/htmx/htmx.min.js"] = "text/javascript",
+				["/lib/inter/InterVariable.woff2"] = "font/woff2",
+				["/lib/outfit/Outfit-SemiBold.woff2"] = "font/woff2",
+				["/lib/tabler/tabler.min.css"] = "text/css",
+				["/logo.svg"] = "image/svg+xml",
+				["/site.css"] = "text/css",
+			},
+			types);
 	}
 
 	[Fact]
@@ -230,6 +265,7 @@ public sealed class SiteTests : IAsyncLifetime
 			"--urls=http://127.0.0.1:0",
 			$"--environment={environment}",
 			$"--contentRoot={folder.FullName}",
+			$"--webroot={Path.Combine(AppContext.BaseDirectory, "wwwroot")}",
 			$"--Rivendell:Database={Database}",
 			$"--Rivendell:BindDirectory={folder.FullName}",
 			$"--Rivendell:DevUser={standIn}",

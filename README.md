@@ -1,4 +1,4 @@
-# Rivendell
+# <picture><source media="(prefers-color-scheme: dark)" srcset="docs/logo/logo-dark.svg"><img src="docs/logo/logo-light.svg" alt="Rivendell" height="64"></picture>
 
 A small, self-hosted web interface for managing authoritative DNS zones on a hidden-primary BIND server,
 published to external secondary providers. See [docs/design.md](docs/design.md).
@@ -80,7 +80,7 @@ containers. `-NoBuild` uses the images that are already there.
 
 ## Vendored front-end files
 
-Pinned copies in `src/Rivendell.Web/wwwroot/lib/`, unmodified from the npm packages:
+Pinned copies in `src/Rivendell.Web/wwwroot/lib/`, unmodified. From npm packages:
 
 | File | npm package | Version | Licence |
 |---|---|---|---|
@@ -89,3 +89,12 @@ Pinned copies in `src/Rivendell.Web/wwwroot/lib/`, unmodified from the npm packa
 | `bootstrap-icons/bootstrap-icons.svg` | `bootstrap-icons` | 1.13.2 | MIT |
 
 htmx 4 is on npm's `next` tag; `latest` is still htmx 2.
+
+Fonts, from GitHub:
+
+| File | Repository | Version | Licence |
+|---|---|---|---|
+| `inter/InterVariable.woff2` | [rsms/inter](https://github.com/rsms/inter) | 4.1 | OFL-1.1 |
+| `outfit/Outfit-SemiBold.woff2` | [Outfitio/Outfit-Fonts](https://github.com/Outfitio/Outfit-Fonts) | commit `9027738` | OFL-1.1 |
+
+Google Fonts' copy of Inter won't do: it leaves out the letters that tell I from l.
