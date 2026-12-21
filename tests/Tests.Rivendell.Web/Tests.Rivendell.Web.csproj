@@ -5,4 +5,10 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Rivendell.Web\Rivendell.Web.csproj" />
   </ItemGroup>
+
+  <!-- The files the app serves, so that tests can ask for them. -->
+  <ItemGroup>
+    <None Include="..\..\src\Rivendell.Web\wwwroot\**" LinkBase="wwwroot" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>
