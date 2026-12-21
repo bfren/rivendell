@@ -515,7 +515,7 @@ An **ntfy** alert fires if any provider is stale for more than an hour, a reload
 
 ### 4.9 Screens
 
-- **Zones:** name, serial, status pills, DNSSEC badge; add zone; import.
+- **Zones:** name, serial, status pills, DNSSEC badge; add zone; import. With no zones, it shows what to do next instead of an empty table: add a provider if there are none, because every zone needs one, or else import or add a zone ([#56](https://github.com/bfren/rivendell/issues/56)). The providers page does the same.
 - **Zone:** modelled on the FreeDNS page:
   - Options bar: *View zone file*, *Check* (named-checkzone output), *History* (snapshot list → view, diff, restore), *Providers* (tick which secondaries serve this zone), *DNSSEC*.
   - New record form with fields that change by type (MX/SRV priority; SRV weight, port and target; CAA flags, tag and value; and so on).
