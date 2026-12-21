@@ -23,9 +23,9 @@ public static class Proc
 	/// </summary>
 	/// <param name="fileName">The program.</param>
 	/// <param name="args">Its arguments, which need no quoting.</param>
-	/// <param name="ct">Cancellation token. It stops the wait, not the process.</param>
+	/// <param name="ct">Cancellation token. It kills the process, and waits for it to end.</param>
 	/// <returns>
-	/// The output, whatever the exit code, or a failure if the process could not be run or the wait was cancelled.
+	/// The output, whatever the exit code, or a failure if the process could not be run or was cancelled.
 	/// </returns>
 	public static async Task<Result<ProcessOutput>> RunAsync(
 		string fileName, IReadOnlyList<string> args, CancellationToken ct)
@@ -51,7 +51,17 @@ public static class Proc
 
 			var stdOut = process.StandardOutput.ReadToEndAsync(ct);
 			var stdErr = process.StandardError.ReadToEndAsync(ct);
-			await Task.WhenAll(stdOut, stdErr, process.WaitForExitAsync(ct));
+			try
+			{
+				await Task.WhenAll(stdOut, stdErr, process.WaitForExitAsync(ct));
+			}
+			catch (OperationCanceledException)
+			{
+				// or it would still have its files open after this returns, and Windows would not let them be deleted
+				process.Kill();
+				await process.WaitForExitAsync(CancellationToken.None);
+				throw;
+			}
 
 			return new ProcessOutput(process.ExitCode, await stdOut, await stdErr);
 		}
