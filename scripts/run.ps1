@@ -29,20 +29,23 @@ if (-not (Get-Command docker -ErrorAction SilentlyContinue) -and (Get-Command ws
     $mount = wsl --exec wslpath -a $app.Replace('\', '/')
 }
 
-dotnet publish src/Rivendell.Web -c Debug -p:PublishAot=false --artifacts-path $artifacts --nologo -v quiet
+Write-Host '== Publishing the app' -ForegroundColor Cyan
+dotnet publish src/Rivendell.Web -c Debug -p:PublishAot=false --artifacts-path $artifacts --nologo
 if ($LASTEXITCODE -ne 0) { throw 'The app could not be published.' }
 
 docker container inspect $name *> $null # it is removed when it stops, so if it exists it is running
 if ($LASTEXITCODE -eq 0) {
+    Write-Host '== Restarting the app' -ForegroundColor Cyan
     docker exec $name aspnet-restart
     if ($LASTEXITCODE -ne 0) { throw 'The app could not be restarted.' }
     return
 }
 
-docker build --quiet -t $name -f Dockerfile.dev . | Out-Null
+Write-Host '== Building the image' -ForegroundColor Cyan
+docker build -t $name -f Dockerfile.dev .
 if ($LASTEXITCODE -ne 0) { throw 'The image could not be built.' }
 
-Write-Host "http://127.0.0.1:$Port (Ctrl+C to stop)" -ForegroundColor Cyan
+Write-Host "== Running at http://127.0.0.1:$Port (Ctrl+C to stop)" -ForegroundColor Cyan
 # not -i: Docker would send Ctrl+C in as a keystroke, which s6 never sees, and not as a signal (#49)
 docker run --rm -t --name $name -p "127.0.0.1:${Port}:5000" `
     -e "Rivendell__DevUser=$User" `
