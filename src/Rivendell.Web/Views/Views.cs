@@ -41,6 +41,9 @@ internal static partial class Views
 	[Template("layout")]
 	private static partial Html Layout(Html body);
 
+	[Template("empty")]
+	private static partial Html EmptyBody(EmptyList empty);
+
 	[Template("error")]
 	private static partial Html ErrorBody(int status, string message);
 

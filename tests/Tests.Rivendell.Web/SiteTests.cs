@@ -212,6 +212,34 @@ public sealed class SiteTests : IAsyncLifetime
 		Assert.Contains("Not checked yet", shown[$"/zones/{zone.Id}"]);
 	}
 
+	[Fact]
+	public async Task A_List_With_Nothing_In_It_Shows_What_To_Do_Next_And_No_Table()
+	{
+		// Arrange
+		using var client = await StartAsync();
+
+		// Act
+		var noProviders = new[] { await client.GetStringAsync("/", Ct), await client.GetStringAsync("/providers", Ct) };
+		using var added = await client.PostAsync("/providers/new", Hetzner(), Ct);
+		var noZones = await client.GetStringAsync("/", Ct);
+		var providers = await client.GetStringAsync("/providers", Ct);
+		await SaveZoneAsync("Other");
+		var zones = await client.GetStringAsync("/", Ct);
+
+		// Assert
+		Assert.All(noProviders, x => Assert.Equal((false, "/providers/new"), Shown(x)));
+		Assert.Equal((false, "/zones/import /zones/new"), Shown(noZones));
+		Assert.Equal((true, "/providers/new"), Shown(providers));
+		Assert.Equal((true, "/zones/import /zones/new"), Shown(zones));
+
+		// whether there is a table, and where the buttons go
+		static (bool Table, string Buttons) Shown(string page) =>
+			(page.Contains("<table"),
+				string.Join(
+					' ',
+					Regex.Matches(page, "class=\"btn[^\"]*\" href=\"([^\"]+)\"").Select(x => x.Groups[1].Value)));
+	}
+
 	[Theory]
 	[InlineData("/zones/1")]
 	[InlineData("/zones/x")]
@@ -290,7 +318,7 @@ public sealed class SiteTests : IAsyncLifetime
 	}
 
 	// straight into the database, because publishing needs BIND's tools, with an earlier version in its history
-	private async Task<Zone> SaveZoneAsync()
+	private async Task<Zone> SaveZoneAsync(string providerName = "Hetzner")
 	{
 		var name = DomainName.Parse("example.com").AssertOk();
 		return (await Db.WriteAsync(
@@ -299,7 +327,7 @@ public sealed class SiteTests : IAsyncLifetime
 			{
 				var provider = (await ProviderStore.SaveAsync(
 					tx,
-					new(0, "Hetzner", [DomainName.Parse("ns1.first-ns.de").AssertOk()], [], [], [], "test-xfr"),
+					new(0, providerName, [DomainName.Parse("ns1.first-ns.de").AssertOk()], [], [], [], "test-xfr"),
 					Ct)).AssertOk();
 				(await PendingStore.MarkAsync(tx, name, Ct)).AssertOk();
 				var zone = (await ZoneStore.SaveAsync(

@@ -1,0 +1,9 @@
+<div class="empty">
+    <p class="empty-title">{~ empty.Title ~}</p>
+    <p class="text-secondary">{~ empty.Text ~}</p>
+    <div class="empty-action btn-list justify-content-center">
+        {~@ each action in empty.Actions ~}
+        <a class="btn btn-primary" href="{~ action.Url ~}">{~ action.Label ~}</a>
+        {~@ /each ~}
+    </div>
+</div>
