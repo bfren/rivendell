@@ -452,6 +452,25 @@ public class EditorTests
 		}
 
 		[Fact]
+		public async Task With_No_Zones_The_List_Says_What_To_Do_Next()
+		{
+			// Arrange
+			using var fixture = await PublishFixture.CreateAsync();
+
+			// Act
+			var noProviders = (await ZoneList.ViewAsync(fixture.Editor, Ct)).AssertOk();
+			Url(await ProviderPages.AddAsync(ProviderValues("Hetzner", "ns1.first-ns.de"), fixture.Editor));
+			var noZones = (await ZoneList.ViewAsync(fixture.Editor, Ct)).AssertOk();
+			await fixture.AddAsync();
+			var one = (await ZoneList.ViewAsync(fixture.Editor, Ct)).AssertOk();
+
+			// Assert
+			Assert.Equal(["/providers/new"], noProviders.Empty.AssertSome().Actions.Select(x => x.Url));
+			Assert.Equal(["/zones/import", "/zones/new"], noZones.Empty.AssertSome().Actions.Select(x => x.Url));
+			one.Empty.AssertNone();
+		}
+
+		[Fact]
 		public async Task The_Page_Shows_Warnings_Beside_Their_Records()
 		{
 			// Arrange
@@ -666,6 +685,22 @@ public class EditorTests
 
 	public class ProvidersTests
 	{
+		[Fact]
+		public async Task With_No_Providers_The_List_Says_To_Add_One()
+		{
+			// Arrange
+			using var fixture = await PublishFixture.CreateAsync();
+
+			// Act
+			var none = (await ProviderPages.ViewAsync(fixture.Editor, Ct)).AssertOk();
+			Url(await ProviderPages.AddAsync(ProviderValues("Hetzner", "ns1.first-ns.de"), fixture.Editor));
+			var one = (await ProviderPages.ViewAsync(fixture.Editor, Ct)).AssertOk();
+
+			// Assert
+			Assert.Equal(["/providers/new"], none.Empty.AssertSome().Actions.Select(x => x.Url));
+			one.Empty.AssertNone();
+		}
+
 		[Fact]
 		public async Task Editing_A_Provider_Publishes_Its_Zones()
 		{
