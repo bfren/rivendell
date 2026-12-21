@@ -14,7 +14,8 @@ namespace Rivendell.App;
 /// View model for the list of providers.
 /// </summary>
 /// <param name="Providers">The providers, in order of name.</param>
-public sealed record ProviderListModel(ImmutableArray<ProviderRow> Providers);
+/// <param name="Empty">What to show in place of the list, if there are no providers.</param>
+public sealed record ProviderListModel(ImmutableArray<ProviderRow> Providers, Maybe<EmptyList> Empty);
 
 /// <summary>
 /// One provider in the list.
@@ -41,6 +42,15 @@ public static class ProviderPages
 		"notify-ips";
 
 	/// <summary>
+	/// What to show when there are no providers.
+	/// </summary>
+	internal static readonly EmptyList NoProviders =
+		new(
+			"Add a provider",
+			"Providers are external secondaries that copy zones from here and answer for them. Every zone needs one.",
+			[new("Add a provider", Links.NewProvider)]);
+
+	/// <summary>
 	/// Return the list.
 	/// </summary>
 	/// <param name="deps">Effects to call.</param>
@@ -59,7 +69,8 @@ public static class ProviderPages
 					string.Join(
 						", ",
 						zones.Where(z => z.Providers.Any(p => p.Id == x.Id)).Select(z => ZonePages.Display(z.Name))))),
-			]);
+			],
+			providers.IsEmpty ? NoProviders : M.None);
 
 	/// <summary>
 	/// Return the form that adds a provider.

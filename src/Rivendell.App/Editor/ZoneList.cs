@@ -2,6 +2,7 @@
 // Copyright (c) bfren - licensed under https://mit.bfren.dev/2026
 
 using System.Collections.Immutable;
+using Rivendell.Domain;
 using Wrap;
 using Wrap.Linq;
 
@@ -12,7 +13,11 @@ namespace Rivendell.App;
 /// </summary>
 /// <param name="Zones">The zones, in order of name.</param>
 /// <param name="Removed">The names of zones that have been removed, but that BIND still has.</param>
-public sealed record ZoneListModel(ImmutableArray<ZoneListRow> Zones, ImmutableArray<string> Removed);
+/// <param name="Empty">What to show in place of the list, if there are no zones.</param>
+public sealed record ZoneListModel(
+	ImmutableArray<ZoneListRow> Zones,
+	ImmutableArray<string> Removed,
+	Maybe<EmptyList> Empty);
 
 /// <summary>
 /// One zone in the list.
@@ -43,6 +48,7 @@ public static class ZoneList
 	public static Task<Result<ZoneListModel>> ViewAsync(EditorDeps deps, CancellationToken ct) =>
 		from zones in deps.Zones(ct)
 		from pending in deps.Pending(ct)
+		from providers in deps.Providers(ct)
 		select new ZoneListModel(
 			[
 				.. zones.Select(x => new ZoneListRow(
@@ -52,5 +58,18 @@ public static class ZoneList
 					StatusView.Pills(x, deps.Seen(x.Id)),
 					pending.Contains(x.Name))),
 			],
-			[.. pending.Except(zones.Select(x => x.Name)).Select(ZonePages.Display)]);
+			[.. pending.Except(zones.Select(x => x.Name)).Select(ZonePages.Display)],
+			Empty(zones, providers));
+
+	// every zone needs a provider, so there is nothing to do with zones until there is one
+	private static Maybe<EmptyList> Empty(ImmutableArray<Zone> zones, ImmutableArray<Provider> providers) =>
+		(zones, providers) switch
+		{
+			({ IsEmpty: false }, _) => M.None,
+			(_, { IsEmpty: true }) => ProviderPages.NoProviders,
+			_ => new EmptyList(
+				"Add your first zone",
+				"Import a zone that another server has now, with its records, or add a new one and fill it in here.",
+				[new("Import a zone", Links.ImportZone), new("Add a zone", Links.NewZone)]),
+		};
 }

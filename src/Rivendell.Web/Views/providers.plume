@@ -1,8 +1,13 @@
 <div class="card">
     <div class="card-header">
         <h1 class="card-title">Providers</h1>
+        {~@ if list.Empty is None ~}
         <div class="card-actions"><a class="btn btn-primary" href="{~ Links.NewProvider ~}">Add a provider</a></div>
+        {~@ /if ~}
     </div>
+    {~@ if list.Empty is Some empty ~}
+    {~ EmptyBody(empty) ~}
+    {~@ else ~}
     <div class="card-body text-secondary">
         The external secondaries that copy zones from here and answer for them.
     </div>
@@ -21,4 +26,5 @@
             </tbody>
         </table>
     </div>
+    {~@ /if ~}
 </div>
