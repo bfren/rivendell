@@ -1,0 +1,48 @@
+/* Rivendell's own styles, loaded after Tabler's. Inter is for text, and Outfit for headings, to match the logo. */
+
+@font-face {
+  font-family: "Inter";
+  src: url("lib/inter/InterVariable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Outfit";
+  src: url("lib/outfit/Outfit-SemiBold.woff2") format("woff2");
+  font-weight: 600;
+  font-display: swap;
+}
+
+:root {
+  --tblr-font-sans-serif: "Inter", system-ui, sans-serif;
+}
+
+/*
+  Letters that can't be confused, and record data shown as it is (#53): "ss02" tells I, l and 1 apart, and O and 0, and
+  without "calt" off, Inter draws -> as an arrow. Browsers don't pass this on to form controls, so they are named.
+*/
+body,
+button,
+input,
+optgroup,
+select,
+textarea {
+  font-feature-settings: "liga" 0, "calt" 0, "ss02";
+}
+
+h1,
+h2,
+h3,
+h4 {
+  font-family: "Outfit", var(--tblr-font-sans-serif);
+}
+
+.card-title {
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+
+h1.card-title {
+  font-size: 1.25rem;
+}
