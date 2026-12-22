@@ -47,20 +47,26 @@ cd rivendell/deploy
 ## Step 4 (home): make home's keys
 
 ```sh
-docker run --rm --entrypoint sh quay.io/bfren/rivendell-tunnel:0.1.0 -c 'k=$(wg genkey); echo "$k"; echo "$k" | wg pubkey'
+docker run --rm --entrypoint sh quay.io/bfren/rivendell-tunnel:0.1.0 -c '
+  k=$(wg genkey)
+  echo "home private key: $k"
+  echo "home public key:  $(echo "$k" | wg pubkey)"'
 ```
 
-The last two lines that it prints are the **home private key**, then the **home public key**.
+It prints the **home private key** and the **home public key**.
 
 ## Step 5 (remote): make the remote's keys
 
 Home needs the remote's public key before it can start, so make these now. The rest of the remote's set-up is in step 10.
 
 ```sh
-docker run --rm --entrypoint sh quay.io/bfren/rivendell-relay:0.1.0 -c 'k=$(wg genkey); echo "$k"; echo "$k" | wg pubkey'
+docker run --rm --entrypoint sh quay.io/bfren/rivendell-relay:0.1.0 -c '
+  k=$(wg genkey)
+  echo "remote private key: $k"
+  echo "remote public key:  $(echo "$k" | wg pubkey)"'
 ```
 
-The last two lines that it prints are the **remote private key**, then the **remote public key**.
+It prints the **remote private key** and the **remote public key**.
 
 ## Step 6 (home): fill in the tunnel's settings
 
