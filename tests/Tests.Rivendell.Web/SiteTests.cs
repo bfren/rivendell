@@ -307,7 +307,7 @@ public sealed class SiteTests : IAsyncLifetime
 		var script = await client.GetStringAsync("/site.js", Ct);
 
 		// Assert
-		string[] ids = ["done", "failed", "confirm", "confirm-title", "confirm-detail", "confirm-yes"];
+		string[] ids = ["done", "busy", "failed", "confirm", "confirm-title", "confirm-detail", "confirm-yes"];
 		Assert.All(ids, x => Assert.Contains($"id=\"{x}\"", page));
 		Assert.All(ids, x => Assert.Contains($"\"{x}\"", script));
 		Assert.Contains(Respond.DoneCookie + "=(", script);

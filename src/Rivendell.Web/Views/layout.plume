@@ -46,6 +46,12 @@
                 <span data-text></span>
             </div>
         </div>
+        <div class="toast w-auto mx-auto" id="busy" role="status" data-bs-autohide="false">
+            <div class="toast-body">
+                <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
+                <span data-text></span>
+            </div>
+        </div>
         <div class="toast" id="failed" role="alert" data-bs-autohide="false">
             <div class="toast-header">
                 <strong class="me-auto text-danger">Something went wrong</strong>

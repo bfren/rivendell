@@ -14,7 +14,7 @@ All notable changes to Rivendell are listed here. The format follows [Keep a Cha
 
 - The menu shows who is logged in, and folds behind a button on a narrow screen ([#72](https://github.com/bfren/rivendell/issues/72)).
 
-- A popup says when a change is saved, or why it wasn't ([#81](https://github.com/bfren/rivendell/issues/81)).
+- A popup says when a change is being saved, when it is saved, or why it wasn't. The page can't be changed while it is being saved ([#81](https://github.com/bfren/rivendell/issues/81)).
 
 ### Changed
 

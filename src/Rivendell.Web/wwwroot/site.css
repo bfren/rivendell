@@ -113,6 +113,12 @@ textarea {
   max-height: 60vh;
 }
 
+/* While a change is being sent (site.js), after a moment, so that it doesn't flash when the reply is quick */
+.page-body[inert] {
+  opacity: 0.5;
+  transition: opacity 0.15s 0.3s;
+}
+
 /* An error can be what a tool printed, which has lines of its own */
 #failed .toast-body {
   max-height: 50vh;

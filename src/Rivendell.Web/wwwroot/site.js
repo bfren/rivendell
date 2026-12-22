@@ -18,19 +18,54 @@ if (navigator.clipboard) {
   });
 }
 
-// The saves and deletes being sent. Not their forms, because one that loads again leaves the page while it is being sent.
-const sending = new Set();
+// While a change is being sent, nothing on the page can be clicked or typed in, or the reply would lose it, and the change
+// can't be sent twice. The menu still works. The popup waits a moment, so that it doesn't flash when the reply is quick.
+const content = document.querySelector(".page-body"); // htmx replaces what is in it, but not this
+let waiting = null;
+let focused = null;
+let limit = null;
+function block(text) {
+  focused = document.activeElement;
+  content.inert = true;
+  clearTimeout(waiting);
+  waiting = setTimeout(() => popup("busy", text), 300);
+}
+function unblock() {
+  if (!content.inert) return;
+  content.inert = false;
+  clearTimeout(waiting);
+  clearTimeout(limit);
+  tabler.Toast.getInstance(document.getElementById("busy"))?.hide();
+  if (document.activeElement === document.body && focused?.isConnected) focused.focus({ preventScroll: true });
+}
 document.addEventListener("htmx:before:request", (e) => {
-  if (e.detail.ctx.request.method === "POST") sending.add(e.detail.ctx);
+  const { request, sourceElement } = e.detail.ctx;
+  if (request.method === "POST") block(sourceElement.dataset.busy ?? "Saving…");
 });
-document.addEventListener("htmx:finally:request", (e) => sending.delete(e.detail.ctx));
+document.addEventListener("htmx:after:request", (e) => {
+  const { ctx } = e.detail;
+  if (ctx.request.method !== "POST") return;
+  unblock(); // before the swap, which moves the focus
+  // a page asked for earlier may have replaced it since, and htmx drops a reply that has nowhere to go
+  ctx.target = document.getElementById("main");
+});
+document.addEventListener("htmx:finally:request", (e) => {
+  if (e.detail.ctx.request.method === "POST") unblock(); // if there was no answer
+});
+
+// A form that the browser sends itself. It is unblocked after going back to it, or after a while in case loading was
+// stopped, which nothing reports.
+document.addEventListener("submit", (e) => {
+  if (e.defaultPrevented) return;
+  block("Please wait…");
+  limit = setTimeout(unblock, 30000);
+});
+window.addEventListener("pageshow", unblock);
 
 // Editing in place (#75). Opening a form closes any other, because saving one would lose what was typed in the rest.
 document.addEventListener("htmx:before:request", (e) => {
   const { ctx } = e.detail;
   if (!ctx.sourceElement.matches("[data-open], [data-close]")) return;
-  // the reply to a save or a delete replaces every record, so it would lose what was typed since
-  if (sending.size > 0) return e.preventDefault();
   // a refused save shows errors on other records too, which must go with its form, so load every record again
   if (document.querySelector("td .text-danger")) {
     ctx.target = document.getElementById("main");
@@ -83,18 +118,6 @@ document.addEventListener("htmx:finally:swap", () => {
   if (!field?.matches(".is-invalid")) field?.form.querySelector(".alert-danger")?.scrollIntoView({ block: "nearest" });
 });
 
-// The browser sends a form again if its button is clicked twice, and shows only the second reply: "There is already a
-// zone with this name", when the first click added it. Forms that htmx sends are not affected. It can be sent again
-// after a while, in case loading was stopped, or after going back to it.
-const sent = new Set();
-document.addEventListener("submit", (e) => {
-  if (e.defaultPrevented) return;
-  if (sent.has(e.target)) return e.preventDefault();
-  sent.add(e.target);
-  setTimeout(() => sent.delete(e.target), 5000);
-});
-window.addEventListener("pageshow", () => sent.clear());
-
 // A select that has the focus before Tabler puts its own list in its place passes it on only when it gets it (#82)
 function focusList() {
   if (document.activeElement?.matches(".combobox-native")) document.activeElement.nextElementSibling.focus();
@@ -116,7 +139,7 @@ document.addEventListener("keydown", (e) => {
 
 // Popups (#81), one at a time, because the other was about an earlier try
 function popup(id, text) {
-  tabler.Toast.getInstance(document.querySelector(`.toast:not(#${id})`))?.hide();
+  document.querySelectorAll(`.toast:not(#${id})`).forEach((x) => tabler.Toast.getInstance(x)?.hide());
   const toast = document.getElementById(id);
   toast.querySelector("[data-text]").textContent = text;
   tabler.Toast.getOrCreateInstance(toast).show();
@@ -147,7 +170,8 @@ document.addEventListener("htmx:after:request", (e) => {
   if (response.status < 400 || response.status === 422) return;
   e.preventDefault();
   const page = new DOMParser().parseFromString(text, "text/html");
-  failed(page.querySelector("#main .alert > div")?.textContent ?? `Error ${response.status}`);
+  // the page for a request with no user has no alert (no-user.plume)
+  failed(page.querySelector("#main .alert > div, #main > p")?.textContent.trim() ?? `Error ${response.status}`);
 });
 document.addEventListener("htmx:error", (e) => {
   const { ctx } = e.detail;
