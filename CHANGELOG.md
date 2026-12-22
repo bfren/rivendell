@@ -6,13 +6,16 @@ All notable changes to Rivendell are listed here. The format follows [Keep a Cha
 
 ### Added
 
-- `./rv`, a helper for each machine, from the new `rivendell-setup` image. It makes the keys and settings, sets up Hetzner or Hurricane Electric and shows what to enter where. `./rv check` says what is wrong with a running system, such as a blocked port or a wrong key, and what to do about it ([#65](https://github.com/bfren/rivendell/issues/65)).
+- `./rv`, a helper for each machine, from the new `rivendell-setup` image. It makes the keys and settings of each machine. `./rv check` says what is wrong with a running system, such as a blocked port or a wrong key, and what to do about it ([#65](https://github.com/bfren/rivendell/issues/65)).
+
+- Hetzner and Hurricane Electric can be chosen from a list, with nothing to fill in. A zone's page shows how to set it up at each of its providers, with what to paste there ([#69](https://github.com/bfren/rivendell/issues/69)).
 
 ### Changed
 
+- Rivendell makes a TSIG key for each zone at each provider, and gives it to BIND in `zones.conf`. The secrets are in the database, so keep its backups safe. Keys already in `v/keys` are read once and stay the same ([#69](https://github.com/bfren/rivendell/issues/69)).
 - The steps in [deploy/README.md](deploy/README.md) are in the order that they are done in, and put everything in `/data/rivendell`, with all that is mounted in `v`. `deploy/home/` is now `deploy/primary/`, and both `compose.yml` files are now `docker-compose.yml`. ([#65](https://github.com/bfren/rivendell/issues/65)).
 - The files in `deploy/` and the docs use generic names: the machine that runs the relay is "the remote", not galadriel, and the Caddy example uses `rivendell.example.com` ([#65](https://github.com/bfren/rivendell/issues/65)).
-- `named.conf` includes every key in `v/keys`, and the providers' addresses are only in `SECONDARIES` on the remote, not at home as well ([#65](https://github.com/bfren/rivendell/issues/65)).
+- The providers' addresses are only in `SECONDARIES` on the remote, not at home as well ([#65](https://github.com/bfren/rivendell/issues/65)).
 - The relay's check that home answers no longer needs a zone, so `CANARY_ZONE` is gone ([#65](https://github.com/bfren/rivendell/issues/65)).
 - The deploy steps use [bfren/caddy-proxy](https://github.com/bfren/docker-caddy-proxy) 2.1 with a password login. `deploy/proxy/` has what to add to use Authentik, or Caddy itself ([#65](https://github.com/bfren/rivendell/issues/65)).
 

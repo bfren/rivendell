@@ -165,20 +165,23 @@ The files are in [`deploy/relay`](../deploy/relay): the rules are in [`rivendell
 
 The configuration is [`deploy/primary/named.conf`](../deploy/primary/named.conf).
 
-Rendered `zones.conf`, one block per zone:
+Rendered `zones.conf`, with the keys first and then one block per zone:
 
 ```
+key "example.com.198.51.100.1" { algorithm hmac-sha256; secret "…"; };
+key "0f8fad5b-….example.com" { algorithm hmac-sha256; secret "…"; };
+
 zone "example.com" {
     type primary;
     file "/var/lib/rivendell/bind/zones/example.com.db";
     inline-signing yes;                         // always on; harmless while unsigned
     dnssec-policy none;                         // "rivendell" when DNSSEC is enabled (§6)
-    allow-transfer { key "hetzner-xfr"; key "second-xfr"; };
+    allow-transfer { key "example.com.198.51.100.1"; key "0f8fad5b-….example.com"; };
     also-notify {
-        213.239.242.238 key "hetzner-xfr";
-        213.133.100.103 key "hetzner-xfr";
-        193.47.99.3     key "hetzner-xfr";
-        192.0.2.53      key "second-xfr";
+        213.239.242.238 key "example.com.198.51.100.1";
+        213.133.100.103 key "example.com.198.51.100.1";
+        193.47.99.3     key "example.com.198.51.100.1";
+        216.218.130.2   key "0f8fad5b-….example.com";
     };
 };
 ```
@@ -186,7 +189,8 @@ zone "example.com" {
 Notes:
 
 - **Port clash:** none. BIND listens only in its own container network, so Pi-hole on port 53 doesn't matter, whatever host this runs on.
-- **Transfer access** is by TSIG key only (§3.5). The app refuses a provider without one, and never renders the transfer addresses ([#41](https://github.com/bfren/rivendell/issues/41)).
+- **Transfer access** is by TSIG key only (§3.5). A provider without one can't copy the zone, and the transfer addresses are never rendered ([#41](https://github.com/bfren/rivendell/issues/41)).
+- **The providers' keys are in `zones.conf`**, beside the zones that use them, so one `rndc reconfig` loads both, and a key can't be missing when its zone needs it. BIND refuses the whole configuration for a missing key, and `named-checkconf` doesn't notice one. The file can be read only by the app and BIND. `named.conf` includes only `rndc.key` ([#69](https://github.com/bfren/rivendell/issues/69)).
 - **App/BIND split.** The app owns the unsigned zone file and BIND only reads it. For a signed zone, BIND writes its signed copy and journals (`*.signed`, `*.jnl`, `*.jbk`) beside it. If it can't, it never signs the zone, but keeps serving it and only logs an error. For a zone with `dnssec-policy none` it writes nothing there. So the app creates `zones/` writable by its group, `www` (GID 1000), and BIND's user must be in that group, as it is in the `bfren/bind` image (§11). BIND can write only in `zones/`, so it can't replace `zones.conf`, and the app can delete BIND's files because it owns the folder. A `zones/` folder that is already there keeps its mode: run `chmod g+w` on it once. Running BIND as the app's own user would be simpler, but would let it change all the app's files ([#28](https://github.com/bfren/rivendell/issues/28)).
 - **Shared tooling.** The app and BIND share `/var/lib/rivendell/bind`. The app image has BIND's tools but never runs `named`. Both must see the directory at the same path, because `zones.conf` holds full paths. The app's `rndc` uses the key in `/etc/bind/rndc.key`, which must be mounted there and readable by the app's user, `www` (UID 1000): the image has none. The folder belongs to `www` in the image. If it is mounted from the host, its owner must be set there: the app doesn't change it at start-up, because that would take BIND's own files too.
 - **The app never needs a DNS listener.** It controls BIND over rndc on loopback. It reads the served (signed) serial with a local SOA query to `10.18.7.2:5353`.
@@ -199,11 +203,13 @@ Notes:
 - They could copy a zone from home.
 - They could send the provider a **false zone**, and so change any record, including the CAA and ACME records that protect certificates (§5.3). For an unsigned zone, nothing would show it.
 
+**Each zone has a key of its own at each provider**, which the app makes when the provider is ticked for the zone. Hetzner and Hurricane Electric both want a different name for each zone, and a secret that leaks then affects one zone at one provider. Removing the provider or the zone deletes the key at once. The app knows both providers' details (`KnownProviders`), and asks for them only for another one ([#69](https://github.com/bfren/rivendell/issues/69)).
+
 With a key, the remote can only delay or drop traffic. DNSSEC would also expose a false zone, but it comes later (v1.1), and it doesn't protect transfers.
 
 | | Hetzner DNS (Hetzner Console) |
 |---|---|
-| Set-up | Create a *secondary* zone. Primary = the remote's IPv4 address, port 53. TSIG hmac-sha256. Hetzner names the key itself, `<zone>.<remote IPv4>`, and home must use that name, so each zone has its own key. *Seen with a real zone on 22 December 2026* ([#65](https://github.com/bfren/rivendell/issues/65)). Scriptable via Cloud API (`mode: secondary`). |
+| Set-up | Create a *secondary* zone. Primary = the remote's IPv4 address, port 53. TSIG hmac-sha256. Hetzner names the key itself, `<zone>.<remote IPv4>`, and home must use that name. The app reads the address from `Rivendell__PrimaryAddress`. *Seen with a real zone on 22 December 2026* ([#65](https://github.com/bfren/rivendell/issues/65)). Scriptable via Cloud API (`mode: secondary`). |
 | Pulls from | Hetzner secondary NS addresses (confirm) |
 | Auth | TSIG + source IP (the remote's firewall) |
 | NS names to publish | ns1.first-ns.de, robotns2.second-ns.de, robotns3.second-ns.com ([docs](https://docs.hetzner.com/networking/dns/overview/), checked 22 December 2026; confirm with a real zone) |
@@ -215,7 +221,7 @@ The **second provider** isn't chosen yet (§11). It must also serve pre-signed D
 | | TSIG | For | Against |
 |---|---|---|---|
 | [Hurricane Electric](https://dns.he.net) | Yes, [since 2019](https://www.ctrl.blog/entry/he-2nd-dns-tsig) (hmac-sha256 works; it refused the key name `he-xfr`, and took `<random ID>.<zone>`) | Free. Large anycast network. | Was said in 2019 to ignore NOTIFY for a zone that changes every hour or more often, which would slow DDNS. |
-| [LEDNS](https://ledns.eu/secondary/) | Yes, hmac-sha256, one key per zone | Free. European. | Up to 5 zones. Two nameservers, IPv4 only as listed. Run by one person, with no warranty. Doesn't mention pre-signed zones. One key per zone doesn't fit the app, which has one per provider. |
+| [LEDNS](https://ledns.eu/secondary/) | Yes, hmac-sha256, one key per zone | Free. European. | Up to 5 zones. Two nameservers, IPv4 only as listed. Run by one person, with no warranty. Doesn't mention pre-signed zones. |
 | 1984 FreeDNS | Not mentioned in its product page or FAQ | Free. Has a "failover master", which keeps a zone alive beyond SOA expire. | Can't be used unless it supports TSIG. |
 
 ### 3.6 Registrar (Namecheap)
@@ -310,18 +316,20 @@ CREATE TABLE record (
 
 CREATE TABLE provider (               -- an external secondary service
     id            INTEGER PRIMARY KEY,
+    kind          TEXT NOT NULL,        -- hetzner | hurricane | other: decides the form of its keys' names
     name          TEXT NOT NULL UNIQUE, -- such as 'Hetzner'
     ns_names      TEXT NOT NULL,        -- JSON array of FQDNs (published as NS)
     ns_addresses  TEXT NOT NULL,        -- JSON array (status checks)
     transfer_ips  TEXT NOT NULL,        -- JSON array (for SECONDARIES on the remote; never in zones.conf)
-    notify_ips    TEXT NOT NULL,        -- JSON array (also-notify)
-    tsig_key      TEXT NOT NULL         -- key *name* only; secret lives in a key file
+    notify_ips    TEXT NOT NULL         -- JSON array (also-notify)
 );
 
 CREATE TABLE zone_provider (
     zone_id     INTEGER NOT NULL REFERENCES zone(id) ON DELETE CASCADE,
     provider_id INTEGER NOT NULL REFERENCES provider(id),
     position    INTEGER NOT NULL,   -- the first provider's first nameserver is the MNAME
+    tsig_key    TEXT    NOT NULL,   -- the name of this zone's key at this provider
+    tsig_secret TEXT    NULL,       -- NULL only for a key from before #69 whose file hasn't been found
     PRIMARY KEY (zone_id, provider_id),
     UNIQUE (zone_id, position)
 );
@@ -358,7 +366,9 @@ CREATE TABLE ddns_token (
 - **Saving a zone deletes its records and inserts them again**, keeping their IDs. Updating them one at a time would break the unique constraint when two records swap values. So the foreign key of `ddns_token` must be deferred, not cascade: cascading would delete the tokens on every save. A record's tokens must then be deleted before the record is.
 - **IDs of deleted zones and records are never used again**, so an old browser tab can't edit the wrong one.
 
-Secrets (TSIG, rndc, WireGuard and DNSSEC keys) are **never** stored in SQLite or git. They live in key files (mode 0600) mounted into the containers. The database refers to keys by name only.
+**The TSIG secrets are in the database**, because the app makes them, and one transaction then covers the zone and its key. This reverses an earlier rule that they lived only in key files, which would have needed the app to keep files and rows in step. The database file can be read only by the app's user (mode 0600), and its backups must be kept safe. The history doesn't hold them. The rndc, WireGuard and DNSSEC keys are never in the database, and no secret is ever in git ([#69](https://github.com/bfren/rivendell/issues/69)).
+
+**Keys made before that** are in files in `v/keys`. The migration moves each key's name to its zones, and at start-up the app reads the secret of any that has none, so nothing changes at the providers.
 
 ### 4.4 Domain types (sketch)
 
@@ -382,7 +392,9 @@ public sealed record Raw(string Type, string Text) : RData; // TLSA, SSHFP, HTTP
 // An unsaved record has its own negative Id, so a Problem can be traced to it.
 public sealed record Record(long Id, OwnerName Name, uint Ttl, RData Data, Maybe<string> Ddns, Maybe<string> Comment);
 public sealed record Zone(long Id, DomainName Name, uint Serial, uint DefaultTtl, Soa Soa, DnssecState Dnssec,
-                          ImmutableArray<Provider> Providers, ImmutableArray<Record> Records);
+                          ImmutableArray<ZoneProvider> Providers, ImmutableArray<Record> Records);
+public sealed record ZoneProvider(Provider Provider, TsigKey Key);          // a key for each zone at each provider (§3.5)
+public sealed record TsigKey(string Name, Maybe<string> Secret);
 
 // Not a Result, which carries a single Failure: the editor needs every problem at once, plus the warnings.
 public sealed record Validation(ImmutableArray<Problem> Errors, ImmutableArray<Problem> Warnings);
@@ -396,7 +408,7 @@ ImmutableArray<Problem> ZoneRules.ValidateProvider(Provider provider); // the sa
 uint           Serial.Next(uint current, DateOnly today);
 string         ZoneFile.Render(Zone zone);                  // §4.7
 string         ZonesConf.Render(IEnumerable<Zone> zones, BindPaths paths);
-ConfigSnippets RenderProviderSnippets(IEnumerable<Provider> providers); // SECONDARIES
+Result<string> TsigKey.NameFor(ProviderKind kind, DomainName zone, Maybe<IPAddress> primary, Guid id);
 ```
 
 `Ns` and `Raw` are in the domain from v1, although the v1 editor can't add or edit them (§10). Without them, importing a zone that holds a delegation, TLSA or SSHFP record would fail or lose that record ([#4](https://github.com/bfren/rivendell/issues/4)).
@@ -409,6 +421,7 @@ All writes, whether from UI edits, DDNS, restores or imports, go through **one**
 Publish(zoneId, change):
   1. BEGIN transaction
   2. Load zone + records; apply change in memory                 → Result<Zone>
+     Make a key for each provider that is new to the zone
   3. Validate                                                     (pure; any errors → one Failure, problems back to UI)
   4. serial = Serial.Next(zone.Serial, today)
   5. text   = ZoneFile.Render(zone with serial)                   (pure)
@@ -428,7 +441,7 @@ Using Wrap, steps 2–9 form one railway: each step returns a `Result`, and the 
 
 **`rndc reload` only queues the work**, so it succeeds even if BIND then refuses the file. Step 7 makes that unlikely, and the "Loaded" status check (§4.8) is what confirms it.
 
-**`zones.conf` can't be checked alone**, because the TSIG keys and DNSSEC policy it names are defined in `named.conf`. The app checks it through a temporary file that defines them with made-up values, so it never needs the secrets.
+**`zones.conf` can't be checked alone**, because the DNSSEC policy it names is defined in `named.conf`. The app checks it through a temporary file that defines the policy and includes it.
 
 **Zone-level changes** (add or remove a zone, change which providers serve it, toggle DNSSEC policy) go through the same steps, and change `zones.conf`. A removed zone's files are deleted once BIND has dropped it. Removing a zone is only allowed after the delegation has been removed at the registrar (the UI warns and checks).
 
@@ -436,7 +449,7 @@ Using Wrap, steps 2–9 form one railway: each step returns a `Result`, and the 
 
 **Adding a provider** also goes through the publisher, but publishes nothing, because no zone uses it yet. A zone's providers are read again when its change is made, so an old copy is never published.
 
-**Changing a provider's own details** (its nameservers, addresses or TSIG key) publishes every zone that uses it, because those details are in the zone files and `zones.conf`. It is one change: one transaction saves the provider and takes every zone through steps 3–7, saving them all before the first file is touched, and `zones.conf` is written once. If any zone fails, nothing is saved and every file is put back. In step 9, a zone that can't be reloaded stays pending and the others are still reloaded ([#13](https://github.com/bfren/rivendell/issues/13)).
+**Changing a provider's own details** (its nameservers or addresses) publishes every zone that uses it, because those details are in the zone files and `zones.conf`. It is one change: one transaction saves the provider and takes every zone through steps 3–7, saving them all before the first file is touched, and `zones.conf` is written once. If any zone fails, nothing is saved and every file is put back. In step 9, a zone that can't be reloaded stays pending and the others are still reloaded ([#13](https://github.com/bfren/rivendell/issues/13)).
 
 ### 4.6 Validation rules
 
@@ -445,7 +458,7 @@ Errors block publishing. Warnings are shown but allowed. `Validate` returns both
 - **Owner names:** the UI accepts `www`, `www.example.com` or `www.example.com.`, and an empty name for the zone itself. Labels of 1–63 octets; the whole name at most 253; letters, digits and hyphen, plus `_` for service labels; `*` only as the whole leftmost label.
 - **Host names:** the owners of A, AAAA and MX records, the targets of MX, SRV and NS, the providers' nameservers and the domain of the SOA contact can't have underscores, or a hyphen at either end of a label. BIND refuses to load the whole zone otherwise.
 - **Targets:** stored absolute. The UI accepts `host`, `host.example.com` or `host.example.com.` and normalises, which prevents the classic missing-dot bug. A name with no dot is relative to the zone; a name with a dot is already complete, so `a.b` in `example.com` is `a.b.`, not `a.b.example.com.`.
-- **TSIG key:** every provider must name one (§3.5), made of the same characters as a domain name, because it is written into `zones.conf`.
+- **TSIG key:** its name is made of the same characters as a domain name, because it is written into `zones.conf`. It can't be `rndc-key`, which controls BIND, and two different keys can't have one name.
 - **CNAME:** not at the apex; nothing else may exist at the same name; at most one CNAME per name.
 - **Apex NS:** generated from providers and never user-editable. User NS records are allowed only *below* the apex (delegations). Warn when a delegation needs glue and has none.
 - **MX/SRV/NS targets:** must be names, not IP literals. Warn if the target is a CNAME inside this zone (RFC 2181 §10.3). Null MX `0 .` is allowed (RFC 7505).
@@ -519,8 +532,9 @@ An **ntfy** alert fires if any provider is stale for more than an hour, a reload
   - Records grouped by type with inline edit/delete via htmx, and a DDNS toggle on A.
   - Status card: what the last check found about home, each provider address and the registrar (§4.8). The NS rows have no marks of their own, because a provider's names and addresses are separate lists.
   - NS rows read-only.
+  - A card for each provider with the steps to set the zone up there, in the order that works: let it in on the remote, check that home answers, what to paste, then check that it copied the zone. It is open until the provider serves the zone. A key's name can be changed there, for a provider that sets its own ([#69](https://github.com/bfren/rivendell/issues/69)).
   - DNSSEC card: state, DS values with copy buttons, and parent check.
-- **Providers:** NS names and addresses, transfer/notify IPs, TSIG key name, and a **config snippet** (`SECONDARIES`) to paste on the remote.
+- **Providers:** choose Hetzner or Hurricane Electric, or enter the NS names and addresses and transfer/notify IPs of another.
 - **Import:** paste a zone file or AXFR output (e.g. copied from FreeDNS's *axfr* view). It is canonicalised with `named-compilezone`, parsed, previewed and saved ([#17](https://github.com/bfren/rivendell/issues/17)).
   - It only adds new zones. Only the serial is kept from the old SOA record, and the other settings are the usual ones for a new zone.
   - The preview shows what will be published, what was left out or changed, and what BIND said about the file. It includes the final check that publishing does (§4.6). Importing sends exactly what was previewed, which is then read and checked again.
@@ -636,15 +650,15 @@ The UI enforces the order. The DS is never shown as "ready" until every provider
 
 | Item | Where | Backup |
 |---|---|---|
-| SQLite DB | home volume | restic (already in place) |
+| SQLite DB, with the TSIG secrets | home volume | restic (already in place), kept as safe as a password |
 | Rendered zone files / `zones.conf` | home volume | not needed (re-renderable from DB) |
 | DNSSEC keys (`key-directory`) | **home only** | **restic to Storage Box: essential** |
-| TSIG keys, one for each zone at each provider | home + the provider | password manager |
+| TSIG keys, one for each zone at each provider | the database, `zones.conf` + the provider | with the database |
 | ntfy access token | `.env` on the remote | regenerate if lost |
 | `rndc` key | home (app + BIND) | regenerate if lost |
 | WireGuard private keys | each host | regenerate if lost |
 
-The `rivendell-setup` image makes the TSIG, rndc and WireGuard keys, each on the machine that uses it, and never replaces one ([#65](https://github.com/bfren/rivendell/issues/65)). `.gitignore` leaves out `*.key`, everything mounted from `deploy/*/v/`, `deploy/**/keys/`, `deploy/**/wg/` and `deploy/**/*.env`.
+The app makes the TSIG keys (§3.5). The `rivendell-setup` image makes the rndc and WireGuard keys, each on the machine that uses it, and never replaces one ([#65](https://github.com/bfren/rivendell/issues/65)). `.gitignore` leaves out `*.key`, everything mounted from `deploy/*/v/`, `deploy/**/keys/`, `deploy/**/wg/` and `deploy/**/*.env`.
 
 ---
 
@@ -753,6 +767,7 @@ Phase 0 must confirm each of these.
 - [ ] 1984: whether slave zones support TSIG. If not, it can't be used (§3.5).
 - [ ] BIND 9.20 accepts the `rivendell` policy values (`signatures-refresh P30D` with `signatures-validity P60D`) and `inline-signing yes` with `dnssec-policy none`; policy changes via re-rendered config + `rndc reconfig` behave as expected. *`named-checkconf` 9.20.30 accepts the configuration (19 December 2026); the behaviour is still to be tested.*
 - [x] BIND: `also-notify { <ip> key "<name>"; }`, and `notify-source 10.18.7.2` with the tunnel route. *Confirmed 20 December 2026 with BIND 9.20.30 at both ends (`scripts/deploy-check.ps1`): NOTIFY arrives from the relay's address, signed with the key.*
+- [x] BIND loads a key that is new in `zones.conf` with `rndc reconfig` alone, uses a new secret for the same name, and refuses a key that is removed. *Confirmed 22 December 2026 with BIND 9.20.30; the first is tested in `Tests.Rivendell.Bind`.*
 - [ ] `rndc zonestatus` output fields for inline-signed zones (unsigned vs signed serial).
 - [x] `named-checkzone` flags that restrict integrity checks to in-zone data (no network). *`-i local`. The default, `full`, looks up the targets of MX, SRV and NS records outside the zone. Confirmed 19 December 2026 with BIND 9.20.30, and tested in `Tests.Rivendell.Bind`.*
 - [ ] Relay container: provider source IPs survive Docker's port publishing (iptables DNAT, not the userland proxy), so the `@secondaries` filter works inside the container. The same for UDP 51820, or the relay would report the wrong home address (§5.1). *Both hold between two local Docker hosts (20 December 2026, `scripts/deploy-check.ps1`); the remote itself is still to be checked.*

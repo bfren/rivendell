@@ -151,65 +151,18 @@ Do this in the folder of bfren/caddy-proxy, which holds its `docker-compose.yml`
 
 ## Step 6: add your domain and a DNS provider
 
-Do one of these, or both one after the other. Replace `example.com` with your domain. Each step starts with where to do
-it. One provider is enough to try Rivendell, but use two for a domain that matters, so that it still works if one fails.
+One provider is enough to try Rivendell, but use two for a domain that matters, so that it still works if one fails.
 
-### Hetzner
+**Rivendell, in your browser:**
 
-1. **Home, terminal:** make the key. This prints two lists, "In Rivendell" and "At Hetzner". Keep them on screen.
+1. Under **Providers**, add Hetzner, Hurricane Electric or both. There is nothing to fill in for them. For any other,
+   which must support TSIG, choose **Other** and enter its nameservers and addresses.
+2. Under **Zones**, add your domain, and tick the providers for it. If the domain is in use, use **Import a zone**
+   instead, to bring in its records.
+3. The zone's page now has steps for each provider, with what to paste at its website and a button to copy each value. Do
+   them in order. Rivendell has already made a key for this zone at that provider, and told BIND.
 
-   ```sh
-   ./rv provider hetzner example.com
-   ```
-
-2. **Rivendell, in your browser:** under **Providers**, add Hetzner from the first list.
-3. **Rivendell, in your browser:** under **Zones**, add your domain, and choose Hetzner for it. If the domain is in use,
-   use **Import a zone** instead, to bring in its records.
-4. **Remote, terminal:** wait a minute, then run this. Don't go on until it says `home answers for` your domain.
-
-   ```sh
-   ./rv check example.com
-   ```
-
-5. **Hetzner's website:** add your domain as a secondary zone, from the second list.
-6. **Home, terminal:** wait five minutes, then run this. It must say `a provider copied a zone with the key`, and the
-   key name from the first list.
-
-   ```sh
-   ./rv check
-   ```
-
-### Hurricane Electric
-
-1. **Remote, terminal:** let its servers in. Hetzner's are let in already, which is why it has no step like this.
-
-   ```sh
-   ./rv provider hurricane
-   ```
-
-2. **Home, terminal:** make the key. This prints two lists, "In Rivendell" and "At Hurricane Electric". Keep them on
-   screen.
-
-   ```sh
-   ./rv provider hurricane example.com
-   ```
-
-3. **Rivendell, in your browser:** under **Providers**, add Hurricane Electric from the first list.
-4. **Rivendell, in your browser:** under **Zones**, edit your domain, and choose Hurricane Electric as well as any
-   provider that it has. If your domain isn't there yet, add it or import it.
-5. **Remote, terminal:** wait a minute, then run this. Don't go on until it says `home answers for` your domain.
-
-   ```sh
-   ./rv check example.com
-   ```
-
-6. **Hurricane Electric's website:** add your domain as a slave, from the second list.
-7. **Home, terminal:** wait ten minutes, then run this. It must say `a provider copied a zone with the key`, and the key
-   name from the first list.
-
-   ```sh
-   ./rv check
-   ```
+Some of the steps are commands, to run in a **terminal** at home or on the remote, as each says.
 
 ## Step 7: change the nameservers
 
@@ -333,28 +286,13 @@ Do this in the folder of bfren/caddy-proxy.
 Back up `v/data` at home (the database) and above all `v/named/keys` (the DNSSEC keys, which can't be made again).
 `v/bind` is written again from the database.
 
+The database holds the secret of each provider's key, so keep its backups as safe as a password. Someone with a secret
+who also controls the remote could give that provider false records for the zone.
+
 ## Adding a zone or a provider
 
-**Another zone:** do steps 6 and 7 again for it. Hetzner and Hurricane Electric want a different key for each zone, and
-a provider in Rivendell has one key, so each zone gets its own entry under **Providers**, such as "Hetzner for
-example.com".
-
-**Another provider,** which must support TSIG:
-
-1. **Remote, terminal:** let it in, with every address that it transfers from or takes NOTIFY at:
-
-   ```sh
-   ./rv provider 192.0.2.1,192.0.2.2
-   ```
-
-2. **Home, terminal:** make its key. If the provider chooses the name, use that one:
-
-   ```sh
-   ./rv provider its-key-name
-   ```
-
-3. **Rivendell, in your browser:** add it under **Providers**, and choose it for the zone.
-4. **The provider's website:** add the zone as a secondary.
+Do steps 6 and 7 again. Each zone has a key of its own at each provider, which Rivendell makes when you tick the
+provider. If you untick it, or remove the zone, the key is deleted at once, and ticking it again makes a new one.
 
 ## The BIND image
 
@@ -382,6 +320,9 @@ docker compose up -d --wait
 
 It replaces every file but `.env`, and keeps your keys and settings. If a file was different, the old one is beside it
 as `*.old`.
+
+**From a version that kept the providers' keys in `v/keys`:** Rivendell reads them from there when it starts, so nothing
+changes at the providers. Once every zone's status is green, you can delete them, but keep `rndc.key`.
 
 ## Checking a change
 
