@@ -38,5 +38,13 @@ jobs:
       name: Checkout
       uses: actions/checkout@v7
     -
+      # Ubuntu's profiles for these go by path, so they also apply in the check's containers, which are privileged and so
+      # don't have Docker's own profile. wg-quick then can't run anything (#74)
+      name: Turn off AppArmor for WireGuard
+      run: |
+        for profile in /etc/apparmor.d/wg /etc/apparmor.d/wg-quick; do
+          if [ -f "$profile" ]; then sudo apparmor_parser --remove "$profile"; echo "removed $profile"; fi
+        done
+    -
       name: Build the images, run both ends of the tunnel and test them
       run: pwsh scripts/deploy-check.ps1
