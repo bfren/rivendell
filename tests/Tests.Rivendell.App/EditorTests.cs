@@ -339,6 +339,21 @@ public class EditorTests
 			Assert.Equal(saved.Serial, (await fixture.LoadAsync(zone.Id)).Serial);
 		}
 
+		// its box shows long text on several lines, so a browser no longer takes out the breaks in pasted text (#83)
+		[Fact]
+		public async Task Line_Breaks_In_Text_Are_Left_Out()
+		{
+			// Arrange
+			using var fixture = await PublishFixture.CreateAsync();
+			var zone = await fixture.AddAsync();
+
+			// Act
+			Url(await AddAsync(fixture, zone, "type=TXT|name=key|ttl=3600|data=v=DKIM1; \r\np=abc\ndef"));
+
+			// Assert
+			Assert.Equal(new Txt("v=DKIM1; p=abcdef"), (await fixture.LoadAsync(zone.Id)).Records[^1].Data);
+		}
+
 		[Fact]
 		public async Task A_Record_Can_Be_Deleted_Once()
 		{
@@ -355,6 +370,7 @@ public class EditorTests
 
 			// Assert
 			Url(first);
+			Assert.Equal("Deleted", Assert.IsType<Done<ZonePage>>(first.AssertOk()).Message); // what the popup says (#81)
 			second.AssertFailure().AssertKind(FailureKind.NotFound);
 			edited.AssertFailure().AssertKind(FailureKind.NotFound);
 			Assert.Empty((await fixture.LoadAsync(zone.Id)).Records);

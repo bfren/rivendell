@@ -132,7 +132,7 @@ public static class RecordForm
 				from record in Find(zone, recordId)
 				select zone with { Records = zone.Records.Remove(record) },
 			PublishReason.Edit))
-			.MapAsync(_ => (Submitted<ZonePage>)new Done<ZonePage>(Links.Zone(zoneId)));
+			.MapAsync(_ => (Submitted<ZonePage>)new Done<ZonePage>(Links.Zone(zoneId), "Deleted"));
 
 	/// <summary>
 	/// Check whether the form can edit a record.
@@ -275,7 +275,13 @@ public static class RecordForm
 			"AAAA" => [Data("IPv6 address")],
 			"CNAME" => [Target()],
 			"MX" => [Number(Priority, "Preference"), Target()],
-			"TXT" => [Data("Text", "Without quotes. Long text is split up when it is published.")],
+			"TXT" =>
+				[
+					Data("Text", "Without quotes. Long text is split up when it is published.") with
+					{
+						Kind = FieldKind.LongText,
+					},
+				],
 			"SRV" => [Number(Priority, "Priority"), Number(Weight, "Weight"), Number(Port, "Port"), Target()],
 			"CAA" =>
 				[
@@ -415,8 +421,8 @@ public static class RecordForm
 				Checked(
 					from f in values.Number<byte>(Flags)
 					select (RData)new Caa(f, values[Tag], values[ProblemField.Data].Trim())),
-			_ => // TXT: not trimmed, because space around it is part of the text
-				Checked(text.Map(_ => (RData)new Txt(values[ProblemField.Data]))),
+			_ => // TXT: not trimmed, because space around it is part of the text. A line break is only from pasting
+				Checked(text.Map(_ => (RData)new Txt(values[ProblemField.Data].ReplaceLineEndings("")))),
 		};
 
 		static (Result<RData>, IEnumerable<Problem>) Checked(Result<RData> data) =>

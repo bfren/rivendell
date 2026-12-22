@@ -8,7 +8,7 @@
     <link rel="stylesheet" href="/lib/tabler/tabler.min.css">
     <link rel="stylesheet" href="/site.css">
 </head>
-<body hx-target:inherited="#main" hx-select:inherited="#main" hx-swap:inherited="outerHTML" hx-status:4xx:inherited="{~ WholePage ~}" hx-status:5xx:inherited="{~ WholePage ~}">
+<body hx-target:inherited="#main" hx-select:inherited="#main" hx-swap:inherited="outerHTML" hx-status:422:inherited="replace:false">
     <div class="page">
         <header class="navbar navbar-expand-md d-print-none">
             <div class="container-xl">
@@ -33,6 +33,37 @@
             <div class="page-body">
                 <div class="container-xl" id="main">
                     {~ body ~}
+                </div>
+            </div>
+        </div>
+    </div>
+    {~# site.js fills these in and shows them (#81, #83). Popups are in the middle, because a record's buttons are on
+        the right and a form's are on the left ~}
+    <div class="toast-container position-fixed bottom-0 start-50 translate-middle-x p-3">
+        <div class="toast w-auto mx-auto" id="done" role="status" data-bs-delay="3000">
+            <div class="toast-body text-green">
+                <svg class="icon" aria-hidden="true"><use href="/lib/bootstrap-icons/bootstrap-icons.svg#check2"></use></svg>
+                <span data-text></span>
+            </div>
+        </div>
+        <div class="toast" id="failed" role="alert" data-bs-autohide="false">
+            <div class="toast-header">
+                <strong class="me-auto text-danger">That didn't work</strong>
+                <button class="btn-close" type="button" data-bs-dismiss="toast" aria-label="Close"></button>
+            </div>
+            <div class="toast-body text-break" data-text></div>
+        </div>
+    </div>
+    <div class="modal" id="confirm" tabindex="-1" role="alertdialog" aria-labelledby="confirm-title" aria-describedby="confirm-detail">
+        <div class="modal-dialog modal-sm modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-body">
+                    <h3 id="confirm-title"></h3>
+                    <div class="text-secondary text-break" id="confirm-detail"></div>
+                </div>
+                <div class="modal-footer">
+                    <button class="btn me-auto" type="button" data-bs-dismiss="modal">Cancel</button>
+                    <button class="btn btn-danger" type="button" id="confirm-yes">Delete</button>
                 </div>
             </div>
         </div>

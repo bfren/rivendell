@@ -78,6 +78,9 @@ public enum FieldKind
 	/// <summary>One line of text.</summary>
 	Text,
 
+	/// <summary>One line of text that can be long, so it is shown on as many lines as it needs.</summary>
+	LongText,
+
 	/// <summary>A whole number.</summary>
 	Number,
 
@@ -151,7 +154,8 @@ public closed record Submitted<TPage>;
 /// </summary>
 /// <typeparam name="TPage">The view model of the page the form is on.</typeparam>
 /// <param name="Url">The page to go to.</param>
-public sealed record Done<TPage>(string Url) : Submitted<TPage>;
+/// <param name="Message">What to say there has been done, in one word.</param>
+public sealed record Done<TPage>(string Url, string Message = "Saved") : Submitted<TPage>;
 
 /// <summary>
 /// The change was refused.

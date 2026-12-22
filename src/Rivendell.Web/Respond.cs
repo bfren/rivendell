@@ -17,13 +17,25 @@ namespace Rivendell.Web;
 internal static class Respond
 {
 	/// <summary>
+	/// The cookie that says what a form has done, for the next page to show once (#81). <c>site.js</c> reads it and
+	/// removes it, because a redirect has no page of its own to say it on.
+	/// </summary>
+	public const string DoneCookie =
+		"rivendell-done";
+
+	/// <summary>
 	/// Goes to the next page if a form was saved, or shows it again if it was refused or has to be confirmed. If it
 	/// was refused, the status is 422, which htmx 4 puts in the page like any other.
 	/// </summary>
 	public static Result<Reply> Submitted<T>(Submitted<T> submitted, Func<T, Html> view) =>
 		submitted switch
 		{
-			Done<T>(var url) => Reply.Redirect(url),
+			Done<T>(var url, var message) => Reply.Redirect(url).Map(reply => reply with
+			{
+				Headers = reply.Headers.SetItem(
+					"Set-Cookie",
+					$"{DoneCookie}={message}; Path=/; Max-Age=30; SameSite=Strict"),
+			}),
 			Again<T>(var page) => Page(view(page), Status.UnprocessableEntity),
 			Preview<T>(var page) => Reply.Html(view(page)),
 		};

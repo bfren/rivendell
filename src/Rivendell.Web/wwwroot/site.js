@@ -46,26 +46,37 @@ document.addEventListener("htmx:before:request", (e) => {
 // browser's own way of doing this, which would move the page as well.
 let clicked = null;
 document.addEventListener("click", (e) => {
-  if (e.isTrusted) clicked = e.target.closest("[id^=record-]:not(a)")?.id; // not the clicks above
+  // not the clicks above, nor those in what opens over the page: a list, a dialog or a popup
+  if (e.isTrusted && e.target.closest("#main")) clicked = e.target.closest("[id^=record-]:not(a)")?.id;
 });
 let swaps = 0; // one row can open while another closes, so measure only before the first
 let places = [];
+let chosen = null; // the select whose list had the focus
 document.addEventListener("htmx:before:swap", () => {
+  const list = document.activeElement?.closest(".combobox-toggle");
+  if (list) chosen = list.previousElementSibling.id;
   if (swaps++ > 0) return;
   const place = document.getElementById(clicked);
   places = [place, place?.nextElementSibling, place?.previousElementSibling]
     .filter((x) => x?.id)
     .map((x) => ({ id: x.id, top: x.getBoundingClientRect().top }));
+  tabler.dispose(document.getElementById("main")); // or a tooltip or an open list would be left behind
 });
 document.addEventListener("htmx:finally:swap", () => {
   swaps = Math.max(0, swaps - 1); // a reply that can't be read has no before:swap
+  tabler.init(); // before measuring, because a text box grows to fit its text
+  if (chosen && document.activeElement === document.body) document.getElementById(chosen)?.focus({ preventScroll: true });
+  chosen = null;
+  focusList();
   const old = places.find((x) => document.getElementById(x.id));
   if (!old) return;
   const top = document.getElementById(old.id).getBoundingClientRect().top;
   window.scrollBy({ top: top - old.top });
   // a form that has just opened, or come back with a mistake, must be on the screen: all of it if it fits, or else the
   // field to type in. One that only loaded again has no autofocus, and stays where it is
-  const field = document.activeElement?.closest("[id^=record-] [autofocus]");
+  const active = document.activeElement;
+  const field = (active?.matches(".combobox-toggle") ? active.previousElementSibling : active)
+    ?.closest("[id^=record-] [autofocus]");
   field?.closest("[id^=record-]").scrollIntoView({ block: "nearest" });
   field?.closest(".mb-3").scrollIntoView({ block: "nearest" });
   // what is wrong is at the top of the form if it isn't about a field
@@ -83,3 +94,85 @@ document.addEventListener("submit", (e) => {
   setTimeout(() => sent.delete(e.target), 5000);
 });
 window.addEventListener("pageshow", () => sent.clear());
+
+// A select that has the focus before Tabler puts its own list in its place passes it on only when it gets it (#82)
+function focusList() {
+  if (document.activeElement?.matches(".combobox-native")) document.activeElement.nextElementSibling.focus();
+}
+focusList();
+
+// Tabler leaves the focus on the button, where Escape does nothing and the arrow keys start from the top
+document.addEventListener("shown.bs.combobox", (e) => {
+  const list = document.getElementById(e.target.nextElementSibling.getAttribute("aria-controls"));
+  list.querySelector(".selected")?.focus({ preventScroll: true });
+});
+
+// Text that is one line, but is shown on as many as it needs: Enter sends the form, as in any other field (#83)
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Enter" || e.isComposing || !e.target.matches("[data-one-line]")) return;
+  e.preventDefault();
+  e.target.form.requestSubmit();
+});
+
+// Popups (#81), one at a time, because the other was about an earlier try
+function popup(id, text) {
+  tabler.Toast.getInstance(document.querySelector(`.toast:not(#${id})`))?.hide();
+  const toast = document.getElementById(id);
+  toast.querySelector("[data-text]").textContent = text;
+  tabler.Toast.getOrCreateInstance(toast).show();
+}
+
+// What a form has done is in a cookie, because the reply was a redirect to this page (Respond.DoneCookie)
+function showDone() {
+  const done = document.cookie.match(/(?:^|; )rivendell-done=(\w+)/)?.[1];
+  if (!done) return;
+  document.cookie = "rivendell-done=; Path=/; Max-Age=0; SameSite=Strict";
+  popup("done", done);
+}
+showDone();
+document.addEventListener("htmx:finally:request", showDone);
+
+// An error leaves the page as it is, so that what was typed isn't lost. A refused save (422) isn't an error: it is the
+// form again, with what is wrong with it
+document.addEventListener("htmx:after:request", (e) => {
+  const { response, text } = e.detail.ctx;
+  if (response.status < 400 || response.status === 422) return;
+  e.preventDefault();
+  const page = new DOMParser().parseFromString(text, "text/html");
+  popup("failed", page.querySelector("#main .alert > div")?.textContent ?? `Error ${response.status}`);
+});
+document.addEventListener("htmx:error", (e) => {
+  const { ctx } = e.detail;
+  if (!ctx) return;
+  popup(
+    "failed",
+    ctx.request.method === "POST"
+      ? "Rivendell didn't answer, so this may not have been saved. Load the page again to check."
+      : "Rivendell didn't answer. Try again, or load the page again in case you have been logged out.",
+  );
+});
+
+// Asking before a delete (#83)
+document.addEventListener("htmx:confirm", (e) => {
+  const { ctx, issueRequest, dropRequest } = e.detail;
+  e.preventDefault();
+  const dialog = document.getElementById("confirm");
+  const modal = tabler.Modal.getOrCreateInstance(dialog);
+  document.getElementById("confirm-title").textContent = ctx.confirm;
+  document.getElementById("confirm-detail").textContent = ctx.sourceElement.dataset.confirmDetail ?? "";
+  let yes = false;
+  document.getElementById("confirm-yes").onclick = () => {
+    yes = true;
+    modal.hide();
+  };
+  dialog.addEventListener(
+    "hidden.bs.modal",
+    () => {
+      ctx.sourceElement.querySelector("button")?.focus({ preventScroll: true });
+      if (yes) issueRequest();
+      else dropRequest();
+    },
+    { once: true },
+  );
+  modal.show();
+});

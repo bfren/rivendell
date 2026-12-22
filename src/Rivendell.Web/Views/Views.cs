@@ -40,10 +40,6 @@ internal static partial class Views
 	public static Html Zones(ZoneListModel list, string user) =>
 		Layout(ZonesBody(list), user);
 
-	// what htmx does with an error, even if what asked would only swap a row: the reply has no such row in it
-	private const string WholePage =
-		"target:#main select:#main replace:false";
-
 	// links and fields inside swap only the element, and leave the rest of the page as it is (#75)
 	private static Html InPlace(Maybe<string> place) =>
 		place is Some<string>(var id)

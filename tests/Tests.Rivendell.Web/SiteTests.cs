@@ -294,6 +294,41 @@ public sealed class SiteTests : IAsyncLifetime
 		Assert.Matches("<form[^>]+/delete\"[^>]+hx-post=[^>]+hx-confirm=\"Delete the A record at @", page);
 	}
 
+	// site.js finds these by name, and leaves the cookie or the dialog alone if one is missing (#81, #83)
+	[Fact]
+	public async Task The_Script_And_The_Page_Agree_On_What_It_Fills_In()
+	{
+		// Arrange
+		using var client = await StartAsync();
+		var zone = await SaveZoneAsync(text: "say \"<b>\" & go");
+
+		// Act
+		var page = await client.GetStringAsync($"/zones/{zone.Id}", Ct);
+		var script = await client.GetStringAsync("/site.js", Ct);
+
+		// Assert
+		string[] ids = ["done", "failed", "confirm", "confirm-title", "confirm-detail", "confirm-yes"];
+		Assert.All(ids, x => Assert.Contains($"id=\"{x}\"", page));
+		Assert.All(ids, x => Assert.Contains($"\"{x}\"", script));
+		Assert.Contains(Respond.DoneCookie + "=(", script);
+		Assert.Contains("data-confirm-detail=\"192.0.2.1\"", page);
+		Assert.DoesNotContain("<b>", page);
+	}
+
+	// a refused save keeps the address of the page that it was opened on, so reloading doesn't open the form (#75)
+	[Fact]
+	public async Task A_Refused_Save_Does_Not_Change_The_Address()
+	{
+		// Arrange
+		using var client = await StartAsync();
+
+		// Act
+		var page = await client.GetStringAsync("/", Ct);
+
+		// Assert
+		Assert.Contains("hx-status:422:inherited=\"replace:false\"", page);
+	}
+
 	// htmx takes one element out of the whole page that it is sent, so both pages must have the same one (#75)
 	[Fact]
 	public async Task A_Record_And_Its_Form_Are_In_The_Same_Place()
@@ -367,6 +402,7 @@ public sealed class SiteTests : IAsyncLifetime
 
 	[Theory]
 	[InlineData(FieldKind.Text)]
+	[InlineData(FieldKind.LongText)]
 	[InlineData(FieldKind.Number)]
 	[InlineData(FieldKind.Lines)]
 	[InlineData(FieldKind.Select)]
@@ -382,6 +418,23 @@ public sealed class SiteTests : IAsyncLifetime
 
 		// Assert
 		Assert.Matches("<(input|select|textarea)[^>]* autofocus", html);
+	}
+
+	// Tabler puts its own list over the select, and the list goes in the body because a table would cut it off (#82)
+	[Fact]
+	public async Task A_Choice_Is_A_Styled_List_Over_A_Real_Select()
+	{
+		// Arrange
+		using var client = await StartAsync();
+		var zone = await SaveZoneAsync();
+
+		// Act
+		var page = await client.GetStringAsync($"/zones/{zone.Id}/records/{zone.Records[0].Id}", Ct);
+
+		// Assert
+		var select = Assert.Single(Regex.Matches(page, "<select[^>]* name=\"ttl\"[^>]*>")).Value;
+		Assert.Contains("data-bs-toggle=\"combobox\"", select);
+		Assert.Contains("data-bs-container=\"body\"", select);
 	}
 
 	// with a queue each, two quick clicks open two forms, and saving one loses what was typed in the other (#75)
