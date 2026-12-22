@@ -12,6 +12,8 @@ services:
       - NET_ADMIN
     security_opt:
       - no-new-privileges:true
+    sysctls: # some systems drop packets that arrive by the tunnel from an address whose route is not through it
+      - net.ipv4.conf.all.rp_filter=2
     networks:
       proxy:
         aliases:
