@@ -44,6 +44,8 @@ git clone --branch v0.1.0 https://github.com/bfren/rivendell.git
 cd rivendell/deploy
 ```
 
+You are now in the `deploy` folder. `ls` should show `relay`, `rivendell` and `wireguard`.
+
 ## Step 4 (home): make home's keys
 
 ```sh
@@ -70,7 +72,8 @@ It prints the **remote private key** and the **remote public key**.
 
 ## Step 6 (home): fill in the tunnel's settings
 
-1. Make the settings file, which only root can read:
+1. From the `deploy` folder (step 3), go into the `rivendell` folder inside it, and make the settings file, which only
+   root can read:
 
    ```sh
    cd rivendell
@@ -132,7 +135,8 @@ It prints the **remote private key** and the **remote public key**.
 
 ## Step 10 (remote): fill in the relay's settings
 
-1. Make the two settings files, which only root can read:
+1. From the `deploy` folder (step 3), go into the `relay` folder inside it, and make the two settings files, which only
+   root can read:
 
    ```sh
    cd relay
