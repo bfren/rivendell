@@ -105,11 +105,15 @@ then says what to do. This command is only for the remote."
     print $"The relay lets these in: (secondaries | str join ', ')"
 }
 
-# The remote's public address, from the tunnel's settings
+# The remote's public address, from the tunnel's settings, or asked for if they have a name instead
 def remote_address []: nothing -> string {
-    let ip = open --raw $tunnel | parse --regex '(?m)^\s*Endpoint\s*=\s*(?<ip>[0-9.]+):' | get --optional 0.ip
-    if $ip == null { stop "v/wg/wg-rivendell.conf has no Endpoint yet. Run 'home' again." }
-    $ip
+    let host = open --raw $tunnel | parse --regex '(?m)^\s*Endpoint\s*=\s*(?<it>\S+):\d+' | get --optional 0.it
+    if $host == null or $host == "<remote-ipv4>" { stop "v/wg/wg-rivendell.conf has no Endpoint yet. Run 'home' again." }
+    if $host =~ (ip_pattern) { return $host }
+    # WireGuard takes a name as well, but a provider needs the address
+    let kept = open --raw $compose | parse --regex 'Rivendell__PrimaryAddress=(?<it>[0-9.]+)' | get --optional 0.it
+    if $kept != null { return $kept }
+    value null $"The public IPv4 address of ($host)" (ip_pattern)
 }
 
 # Look for mistakes in the files
@@ -129,9 +133,9 @@ def "main upgrade" [] {
     need_root
     let at_home = is_home
     let from = if $at_home { "primary" } else { "relay" }
+    let ip = if $at_home { remote_address } else { "" } # only home's files have the gap
     for file in (if $at_home { [docker-compose.yml named.conf rivendell.nft] } else { [docker-compose.yml] }) {
-        let text = open --raw $"/setup/($from)/($file)"
-        replace $file (if $at_home { $text | str replace "<remote-ipv4>" (remote_address) } else { $text })
+        replace $file (open --raw $"/setup/($from)/($file)" | str replace "<remote-ipv4>" $ip)
     }
     replace rv (open --raw /setup/rv)
 
