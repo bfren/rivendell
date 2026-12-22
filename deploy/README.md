@@ -13,8 +13,12 @@ On both machines, everything goes in `/data/rivendell`:
 | `.env` | remote | The relay's settings |
 | `v/` | home and remote | Everything else that is mounted in the containers: keys and data |
 
-Do steps 1 to 12 in order. Each heading says which machine the step is on: **home** or **remote**. Run every command as
-root, in `/data/rivendell`. The later sections are for when it is running.
+Do steps 1 to 12 in order. Each heading says which machine the step is on: **home** or **remote**. The later sections are
+for when it is running.
+
+Run every command in `/data/rivendell`, as your normal user. The commands that need root start with `sudo`: don't leave
+it out, because the containers can't read some files unless root owns them. If your user isn't in the `docker` group, put
+`sudo` before `docker` too.
 
 ## Step 1 (both): check what you need
 
@@ -45,7 +49,8 @@ You have the first five now. The steps that make the others say so.
    a version that isn't released yet:
 
    ```sh
-   mkdir -p /data/rivendell
+   sudo mkdir -p /data/rivendell
+   sudo chown "$(id -u):$(id -g)" /data/rivendell
    cd /data/rivendell
    git clone --branch v0.1.0 https://github.com/bfren/rivendell.git src
    ```
@@ -95,11 +100,12 @@ It prints the **remote private key** and the **remote public key**.
 1. Make the settings file, which only root can read:
 
    ```sh
-   install -d -m 700 v/wg
-   install -m 600 src/deploy/wireguard/home.conf.example v/wg/wg-rivendell.conf
+   mkdir -p v
+   sudo install -d -m 700 v/wg
+   sudo install -m 600 src/deploy/wireguard/home.conf.example v/wg/wg-rivendell.conf
    ```
 
-2. Edit `v/wg/wg-rivendell.conf`:
+2. Edit it with `sudo`, e.g. `sudo nano v/wg/wg-rivendell.conf`:
    - replace `<home-private>` with the **home private key** (step 4);
    - replace `<remote-public>` with the **remote public key** (step 5);
    - replace `<remote-ipv4>` with the **remote IP** (step 2).
@@ -110,7 +116,7 @@ It prints the **remote private key** and the **remote public key**.
 
    ```sh
    mkdir -p v/keys v/data v/bind v/named
-   chown 1000:1000 v/data v/bind
+   sudo chown 1000:1000 v/data v/bind
    ```
 
 2. Make Hetzner's key, and the key that the app controls BIND with:
@@ -119,11 +125,11 @@ It prints the **remote private key** and the **remote public key**.
    keygen="docker run --rm --entrypoint tsig-keygen quay.io/bfren/rivendell:0.1.0 -a hmac-sha256"
    $keygen hetzner-xfr > v/keys/hetzner-xfr.key
    $keygen rndc-key > v/keys/rndc.key
-   chown root:1000 v/keys/*.key
-   chmod 640 v/keys/*.key
+   sudo chown root:1000 v/keys/*.key
+   sudo chmod 640 v/keys/*.key
    ```
 
-3. Run `cat v/keys/hetzner-xfr.key`. The text in quotes after `secret` is the **TSIG secret**.
+3. Run `sudo cat v/keys/hetzner-xfr.key`. The text in quotes after `secret` is the **TSIG secret**.
 
 ## Step 8 (home): start BIND and the app
 
@@ -154,11 +160,12 @@ It prints the **remote private key** and the **remote public key**.
 1. Make the tunnel's settings file, which only root can read:
 
    ```sh
-   install -d -m 700 v/wg
-   install -m 600 src/deploy/wireguard/relay.conf.example v/wg/wg-rivendell.conf
+   mkdir -p v
+   sudo install -d -m 700 v/wg
+   sudo install -m 600 src/deploy/wireguard/relay.conf.example v/wg/wg-rivendell.conf
    ```
 
-2. Edit `v/wg/wg-rivendell.conf`:
+2. Edit it with `sudo`, e.g. `sudo nano v/wg/wg-rivendell.conf`:
    - replace `<remote-private>` with the **remote private key** (step 5);
    - replace `<home-public>` with the **home public key** (step 4).
 3. Edit `.env` (step 3):
@@ -256,8 +263,8 @@ Compose restarts them with it. A reboot needs nothing.
 4. On each machine, run `docker compose pull`, then `docker compose up -d`.
 
 0.1.0 ran inside the checkout, in `deploy/home` and `deploy/relay`. To move from it, run `docker compose down` there, do
-step 3, and move your files into `/data/rivendell`: `wg` and `keys` go in `v`, beside what was already in `v`, and `.env`
-and `named.conf` replace the new ones. Then run `docker compose up -d`.
+step 3, and move your files into `/data/rivendell` with `sudo mv`. `wg` and `keys` go in `v`, beside what was already in
+`v`, and `.env` and `named.conf` replace the new ones. Then run `docker compose up -d`.
 
 ## Checking a change
 
