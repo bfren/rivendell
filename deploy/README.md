@@ -139,7 +139,26 @@ It prints the **remote private key** and the **remote public key**.
    docker compose up -d --wait
    ```
 
-2. Join Caddy to the network `rivendell`. Nothing else may join it.
+2. Join Caddy to the network `rivendell`, as well as any that it is already on. In Caddy's own compose file, add these
+   lines, where `caddy` is the name of its service:
+
+   ```yaml
+   services:
+     caddy:
+       networks:
+         - rivendell
+
+   networks:
+     rivendell:
+       external: true
+   ```
+
+   If the service has no `networks` list yet, add `- default` to it as well, or Caddy leaves the network that it is on
+   now. Then run `docker compose up -d` in Caddy's folder.
+
+   Nothing else may join this network, so don't use one that Caddy shares with other containers. Rivendell has no login
+   of its own: it trusts the user name that Caddy sends once Authentik has let you in. Any other container on the
+   network could send a user name itself, and change your DNS.
 3. Add `Caddyfile.snippet` to Caddy's configuration, change `rivendell.example.com` to the host name that you want, and
    reload Caddy.
 4. Open that host name in a browser. Authentik asks you to log in, and then Rivendell opens.
