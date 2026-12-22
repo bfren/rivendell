@@ -5,9 +5,9 @@ cloud server. [docs/design.md](../docs/design.md) §3 says why it is like this.
 
 | Folder | Where | What |
 |---|---|---|
-| `relay/` | the remote | The relay: WireGuard, a firewall, the check that home answers, and home's current address |
+| `relay/` | remote | The relay: WireGuard, a firewall, the check that home answers, and home's current address |
 | `rivendell/` | home | WireGuard, BIND and the app, in one container network with a firewall |
-| `wireguard/` | | Example configurations for both ends of the tunnel |
+| `wireguard/` | home and remote | Example configurations for both ends of the tunnel |
 
 Do steps 1 to 12 in order. Each heading says which machine the step is on: **remote** or **home**. Run the commands as
 root, and stay in the folder that the last step left you in. The later sections are for when it is running.
