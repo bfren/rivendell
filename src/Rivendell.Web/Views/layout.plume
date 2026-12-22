@@ -13,12 +13,20 @@
         <header class="navbar navbar-expand-md d-print-none">
             <div class="container-xl">
                 <a class="navbar-brand me-3" href="{~ Links.Zones ~}"><img class="navbar-brand-image" src="/logo.svg" alt="Rivendell"></a>
-                <nav class="navbar-nav flex-row">
-                    <a class="nav-link px-2" href="{~ Links.Zones ~}">Zones</a>
-                    <a class="nav-link px-2" href="{~ Links.Providers ~}">Providers</a>
-                    <a class="nav-link px-2" href="{~ Links.Status ~}">Status</a>
-                </nav>
-                <div class="navbar-text ms-auto text-truncate"><span class="visually-hidden">Logged in as </span>{~ user ~}</div>
+                <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#menu" aria-controls="menu" aria-expanded="false" aria-label="Menu">
+                    <span class="navbar-toggler-icon"></span>
+                </button>
+                <div class="collapse navbar-collapse" id="menu">
+                    <nav class="navbar-nav">
+                        <a class="nav-link" href="{~ Links.Zones ~}">Zones</a>
+                        <a class="nav-link" href="{~ Links.Providers ~}">Providers</a>
+                        <a class="nav-link" href="{~ Links.Status ~}">Status</a>
+                    </nav>
+                    {~# a nav-link only to line up with the links ~}
+                    <div class="navbar-nav ms-md-auto">
+                        <span class="nav-link pe-none pe-md-0"><span class="visually-hidden">Logged in as </span>{~ user ~}</span>
+                    </div>
+                </div>
             </div>
         </header>
         <div class="page-wrapper">
@@ -29,6 +37,7 @@
             </div>
         </div>
     </div>
+    <script src="/lib/tabler/tabler.min.js"></script>
     <script src="/lib/htmx/htmx.min.js"></script>
     <script src="/site.js"></script>
 </body>

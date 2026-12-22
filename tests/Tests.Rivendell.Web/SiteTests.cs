@@ -121,6 +121,7 @@ public sealed class SiteTests : IAsyncLifetime
 				["/lib/inter/InterVariable.woff2"] = "font/woff2",
 				["/lib/outfit/Outfit-SemiBold.woff2"] = "font/woff2",
 				["/lib/tabler/tabler.min.css"] = "text/css",
+				["/lib/tabler/tabler.min.js"] = "text/javascript",
 				["/logo.svg"] = "image/svg+xml",
 				["/site.css"] = "text/css",
 				["/site.js"] = "text/javascript",
@@ -491,7 +492,7 @@ public sealed class SiteTests : IAsyncLifetime
 	}
 
 	private static string ShownUser(string page) =>
-		WebUtility.HtmlDecode(Regex.Match(page, "Logged in as </span>([^<]*)</div>").Groups[1].Value);
+		WebUtility.HtmlDecode(Regex.Match(page, "Logged in as </span>([^<]*)</span>").Groups[1].Value);
 
 	private async Task<HttpClient> StartAsync(
 		string user = "ben",
