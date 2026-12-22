@@ -4,6 +4,7 @@ on:
   pull_request: # only what the check is for, because it is slow; so main can't require it, as it does aot-smoke
     paths:
       - ".github/workflows/deploy-check.yml"
+      - ".dockerignore"
       - "Dockerfile"
       - "Version"
       - "deploy/**"
@@ -14,6 +15,7 @@ on:
     paths:
       - ".github/workflows/deploy-check.yml"
       - "Directory.Packages.props"
+      - ".dockerignore"
       - "Dockerfile"
       - "Version"
       - "deploy/**"
