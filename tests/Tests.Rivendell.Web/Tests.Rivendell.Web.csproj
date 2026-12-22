@@ -16,6 +16,7 @@
     <None Include="..\..\Version" Link="Version" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\deploy\README.md" Link="deploy\README.md" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\deploy\primary\docker-compose.yml" Link="deploy\primary\docker-compose.yml" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\deploy\setup\rivendell" Link="deploy\setup\rivendell" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\deploy\relay\docker-compose.yml" Link="deploy\relay\docker-compose.yml" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
