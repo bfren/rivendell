@@ -19,11 +19,17 @@
         Serial {~ page.Serial ~} · Default TTL {~ page.DefaultTtl ~} · Served by {~ page.Providers ~}
     </div>
 </div>
-<div class="card mb-3">
-    <div class="card-header">
+<details class="card mb-3"{~ H.Attr("open", !page.Status.UpToDate) ~}>
+    <summary class="card-header">
         <h2 class="card-title">Status</h2>
+        {~@ if page.Status.UpToDate ~}
+        <span class="text-green ms-2">
+            <svg class="icon" aria-hidden="true"><use href="/lib/bootstrap-icons/bootstrap-icons.svg#check2"></use></svg>
+            <span class="visually-hidden">everything is up to date</span>
+        </span>
+        {~@ /if ~}
         <div class="card-actions text-secondary">{~ page.Status.Checked ~}</div>
-    </div>
+    </summary>
     <div class="table-responsive">
         <table class="table card-table">
             <thead><tr><th>Where</th><th>Status</th><th class="w-50">Details</th></tr></thead>
@@ -38,16 +44,16 @@
             </tbody>
         </table>
     </div>
-</div>
+</details>
 {~@ each setup in page.Setups ~}
 {~ Setup(setup) ~}
 {~@ /each ~}
-<div class="card mb-3">
+<div class="card mb-3"{~ InPlace(RecordForm.NewPlace) ~}>
     <div class="card-body">
         {~@ if page.Add is Some add ~}
         {~ FormBody(add) ~}
         {~@ else ~}
-        <a class="btn btn-primary" href="{~ page.AddUrl ~}">Add a record</a>
+        {~ OpenLink("btn btn-primary", page.AddUrl, "Add a record", RecordForm.NewPlace) ~}
         {~@ /if ~}
     </div>
 </div>

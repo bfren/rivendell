@@ -121,6 +121,36 @@ public class StatusViewTests
 		Assert.Equal(["It did not answer"], row.Details);
 	}
 
+	// the page closes the table only if there is nothing in it to look at (#73)
+	[Theory]
+	[InlineData("same", true)]
+	[InlineData("one is behind", false)]
+	[InlineData("one did not answer", false)]
+	[InlineData("the registrar differs", false)]
+	[InlineData("changed since", false)]
+	[InlineData("not checked", false)]
+	public void It_Is_Up_To_Date_Only_If_Every_Row_Is_Green(string found, bool expected)
+	{
+		// Arrange
+		var zone = Example with { Providers = [Example.Providers[0]] };
+		var same = UpToDate with { Registrar = ZoneFile.Nameservers(zone) };
+		Maybe<Observation> seen = found switch
+		{
+			"one is behind" => same with { Nameservers = same.Nameservers.SetItem(Second, Serial(5)) },
+			"one did not answer" => same with { Nameservers = same.Nameservers.SetItem(Second, R.Fail("no")) },
+			"the registrar differs" => same with { Registrar = ImmutableArray.Create(Name("ns.old.example")) },
+			"changed since" => same with { Serial = zone.Serial - 1 },
+			"not checked" => M.None,
+			_ => same,
+		};
+
+		// Act
+		var card = StatusView.Card(zone, seen);
+
+		// Assert
+		Assert.Equal(expected, card.UpToDate);
+	}
+
 	private static Result<Maybe<uint>> Serial(uint serial) =>
 		R.Wrap(M.Wrap(serial));
 }

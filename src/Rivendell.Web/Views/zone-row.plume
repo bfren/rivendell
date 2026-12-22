@@ -1,30 +1,40 @@
 {~@ if row.Form is Some form ~}
-<tr>
+<tr{~ InPlace(form.Place) ~}>
     <td colspan="4">{~ FormBody(form) ~}</td>
 </tr>
 {~@ else ~}
-<tr>
-    <td>{~ row.Name ~}</td>
+<tr{~ InPlace(row.Actions.Map(x => x.Place)) ~}>
+    <td>
+        <div class="copy-first">
+            <span class="text-nowrap">{~ Copy(row.Name, "Copy the short name", "copy") ~}{~ Copy(row.FullName, "Copy the full name", "globe") ~}</span>
+            <div>{~ row.Name ~}</div>
+        </div>
+    </td>
     <td>{~ row.Ttl ~}</td>
     <td class="text-break">
-        {~ row.Data ~}
-        {~@ if row.Ddns ~}
-        <span class="badge bg-blue-lt">DDNS</span>
-        {~@ /if ~}
-        {~@ if row.Note.Length > 0 ~}
-        <div class="text-secondary">{~ row.Note ~}</div>
-        {~@ /if ~}
-        {~@ each error in row.Errors ~}
-        <div class="text-danger">{~ error ~}</div>
-        {~@ /each ~}
-        {~@ each warning in row.Warnings ~}
-        <div class="text-warning">{~ warning ~}</div>
-        {~@ /each ~}
+        <div class="copy-first">
+            <span>{~ Copy(row.Data, "Copy the data", "copy") ~}</span>
+            <div>
+                {~ row.Data ~}
+                {~@ if row.Ddns ~}
+                <span class="badge bg-blue-lt">DDNS</span>
+                {~@ /if ~}
+                {~@ if row.Note.Length > 0 ~}
+                <div class="text-secondary">{~ row.Note ~}</div>
+                {~@ /if ~}
+                {~@ each error in row.Errors ~}
+                <div class="text-danger">{~ error ~}</div>
+                {~@ /each ~}
+                {~@ each warning in row.Warnings ~}
+                <div class="text-warning">{~ warning ~}</div>
+                {~@ /each ~}
+            </div>
+        </div>
     </td>
     <td class="text-end">
         {~@ if row.Actions is Some actions ~}
-        <a class="btn btn-sm" href="{~ actions.EditUrl ~}">Edit</a>
-        <form class="d-inline" method="post" action="{~ actions.DeleteUrl ~}" hx-confirm="{~ actions.Confirm ~}">
+        {~ OpenLink("btn btn-sm", actions.EditUrl, "Edit", actions.Place) ~}
+        <form class="d-inline" method="post" action="{~ actions.DeleteUrl ~}" hx-post="{~ actions.DeleteUrl ~}" hx-target="#main" hx-select="#main" hx-replace-url="true" hx-confirm="{~ actions.Confirm ~}">
             <button class="btn btn-sm btn-ghost-danger" type="submit">Delete</button>
         </form>
         {~@ /if ~}

@@ -38,6 +38,23 @@ public sealed record FormModel(
 		[];
 
 	/// <summary>
+	/// Gets the ID of the element that the form opens and closes in, without the rest of the page changing, or
+	/// <c>None</c> if the form is a page of its own.
+	/// </summary>
+	public Maybe<string> Place { get; init; }
+
+	/// <summary>
+	/// Return the form with the cursor in the first field that has a problem, or in the first of all if none has.
+	/// </summary>
+	/// <returns>The form.</returns>
+	internal FormModel WithFocus()
+	{
+		var field = Fields.FirstOrDefault(x => !x.Problems.IsEmpty)
+			?? Fields.FirstOrDefault(x => x.Kind != FieldKind.Hidden);
+		return this with { Fields = [.. Fields.Select(x => x with { Focus = ReferenceEquals(x, field) })] };
+	}
+
+	/// <summary>
 	/// Return the form with each problem beside the field it is about, or at the top if it has no such field.
 	/// </summary>
 	/// <param name="problems">The problems.</param>
@@ -102,6 +119,11 @@ public sealed record FormField(string Key, string Label, FieldKind Kind, string 
 	/// Gets where to load the form from again when the field changes, because the other fields depend on it.
 	/// </summary>
 	public Maybe<string> ReloadUrl { get; init; }
+
+	/// <summary>
+	/// Gets whether the cursor starts in it.
+	/// </summary>
+	public bool Focus { get; init; }
 
 	/// <summary>
 	/// Gets what is wrong with it.

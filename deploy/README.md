@@ -147,7 +147,7 @@ Do this in the folder of bfren/caddy-proxy, which holds its `docker-compose.yml`
    If it prints `200`, anyone can get in. Remove Rivendell from `ssl/conf.json` and load the settings again, then look
    for what is missing.
 5. **In your browser:** open the address. It asks for the user name and password, and then Rivendell opens. If Rivendell
-   says "Error 401" instead, `userHeader` is missing, or bfren/caddy-proxy is older than 2.1.
+   says "You're not logged in" instead, `userHeader` is missing, or bfren/caddy-proxy is older than 2.1.
 
 ## Step 6: add your domain and a DNS provider
 

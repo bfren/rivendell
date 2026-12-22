@@ -47,6 +47,12 @@ h1.card-title {
   font-size: 1.25rem;
 }
 
+/* site.js keeps a record where it was when the page changes (#75), which a smooth scroll would carry on after */
+:root {
+  overflow-anchor: none;
+  scroll-behavior: auto;
+}
+
 /* What to paste at a provider (#69). site.js shows the buttons if the browser lets them work. */
 .setup-value {
   display: flex;
@@ -66,4 +72,37 @@ h1.card-title {
 
 .can-copy .copy {
   display: inline-flex;
+}
+
+/* Small enough to leave the line that they are on as it was */
+.copy-icon {
+  min-width: 0;
+  min-height: 0;
+  padding: 0.125rem;
+  border: 0;
+  vertical-align: middle;
+}
+
+.copy-icon .icon {
+  width: 1rem;
+  height: 1rem;
+  min-width: 0;
+  margin: 0;
+}
+
+.text-green .icon {
+  color: inherit;
+}
+
+/* Before the text, so that they line up down a table, and long text wraps beside them */
+.copy-first {
+  display: flex;
+  gap: 0.5rem;
+}
+
+/* In a table, they are faint until the row is pointed at or has the focus (#70) */
+@media (hover: hover) {
+  tr:not(:hover, :focus-within) .copy {
+    opacity: 0.25;
+  }
 }

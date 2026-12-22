@@ -10,8 +10,15 @@ All notable changes to Rivendell are listed here. The format follows [Keep a Cha
 
 - Hetzner and Hurricane Electric can be chosen from a list, with nothing to fill in. A zone's page shows how to set it up at each of its providers, with what to paste there ([#69](https://github.com/bfren/rivendell/issues/69)).
 
+- Buttons copy a record's short name, full name or data, and a whole zone file ([#70](https://github.com/bfren/rivendell/issues/70)).
+
 ### Changed
 
+- The browser loads each page itself, so it shows its own progress ([#68](https://github.com/bfren/rivendell/issues/68)).
+- Editing, saving or deleting a record no longer moves the page. The form opens in the record's own row, one at a time ([#75](https://github.com/bfren/rivendell/issues/75)).
+- A zone's status box closes to its header when everything is up to date ([#73](https://github.com/bfren/rivendell/issues/73)).
+- A request with no user gets a page that says what to do, without a menu that doesn't work ([#66](https://github.com/bfren/rivendell/issues/66)).
+- A provider's transfer and notify addresses can be left empty if they are the same as its nameserver addresses, and each list says to put one on each line ([#67](https://github.com/bfren/rivendell/issues/67)).
 - Rivendell makes a TSIG key for each zone at each provider, and gives it to BIND in `zones.conf`. The secrets are in the database, so keep its backups safe. Keys already in `v/keys` are read once and stay the same ([#69](https://github.com/bfren/rivendell/issues/69)).
 - The steps in [deploy/README.md](deploy/README.md) are in the order that they are done in, and put everything in `/data/rivendell`, with all that is mounted in `v`. `deploy/home/` is now `deploy/primary/`, and both `compose.yml` files are now `docker-compose.yml`. ([#65](https://github.com/bfren/rivendell/issues/65)).
 - The files in `deploy/` and the docs use generic names: the machine that runs the relay is "the remote", not galadriel, and the Caddy example uses `rivendell.example.com` ([#65](https://github.com/bfren/rivendell/issues/65)).

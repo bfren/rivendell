@@ -188,14 +188,24 @@ public static class ProviderPages
 					ProblemField.Nameservers,
 					"Nameserver names",
 					FieldKind.Lines,
-					"Published as each zone's NS records."),
-				Field(NsAddresses, "Nameserver addresses", FieldKind.Lines, "For checking that they are up to date."),
+					"One on each line. Published as each zone's NS records."),
+				Field(
+					NsAddresses,
+					"Nameserver addresses",
+					FieldKind.Lines,
+					"One on each line. For checking that they are up to date."),
 				Field(
 					TransferIps,
 					"Transfer addresses",
 					FieldKind.Lines,
-					"Where it copies zones from. The relay must let these in, as a zone's page says how to do."),
-				Field(NotifyIps, "Notify addresses", FieldKind.Lines, "Where to say that a zone has changed."),
+					"One on each line. Where it copies zones from. The relay must let these in, as a zone's page says how " +
+					"to do. Leave it empty if they are the same as the nameserver addresses."),
+				Field(
+					NotifyIps,
+					"Notify addresses",
+					FieldKind.Lines,
+					"One on each line. Where to say that a zone has changed. Leave it empty if they are the same as the " +
+					"nameserver addresses."),
 			]);
 
 		FormField Field(string key, string label, FieldKind kind, string hint) =>

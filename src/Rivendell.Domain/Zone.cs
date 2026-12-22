@@ -3,6 +3,7 @@
 
 using System.Collections.Immutable;
 using System.Net;
+using System.Net.Sockets;
 using Wrap;
 
 namespace Rivendell.Domain;
@@ -67,9 +68,12 @@ public sealed record Soa(DomainName Rname, uint Refresh, uint Retry, uint Expire
 /// <param name="NsNames">The nameservers to publish as the zone's NS records.</param>
 /// <param name="NsAddresses">The addresses of those nameservers, for status checks.</param>
 /// <param name="TransferIps">
-/// The addresses it transfers from. They are not in <c>zones.conf</c>, which allows transfers only by key.
+/// The addresses it transfers from, or none if they are the same as <paramref name="NsAddresses"/>. They are not in
+/// <c>zones.conf</c>, which allows transfers only by key.
 /// </param>
-/// <param name="NotifyIps">The addresses to notify of changes.</param>
+/// <param name="NotifyIps">
+/// The addresses to notify of changes, or none if they are the same as <paramref name="NsAddresses"/>.
+/// </param>
 public sealed record Provider(
 	long Id,
 	ProviderKind Kind,
@@ -77,7 +81,21 @@ public sealed record Provider(
 	ImmutableArray<DomainName> NsNames,
 	ImmutableArray<IPAddress> NsAddresses,
 	ImmutableArray<IPAddress> TransferIps,
-	ImmutableArray<IPAddress> NotifyIps);
+	ImmutableArray<IPAddress> NotifyIps)
+{
+	/// <summary>
+	/// Gets the addresses that it transfers from.
+	/// </summary>
+	public ImmutableArray<IPAddress> TransfersFrom =>
+		TransferIps.IsEmpty ? NsAddresses : TransferIps;
+
+	/// <summary>
+	/// Gets the addresses to notify of changes. An IPv6 address is used only if it was given for this, because home's
+	/// BIND listens on IPv4 alone (#67).
+	/// </summary>
+	public ImmutableArray<IPAddress> Notifies =>
+		NotifyIps.IsEmpty ? [.. NsAddresses.Where(x => x.AddressFamily == AddressFamily.InterNetwork)] : NotifyIps;
+}
 
 /// <summary>
 /// Which provider it is. It decides what a new key is called, and what the zone's page says to do there.

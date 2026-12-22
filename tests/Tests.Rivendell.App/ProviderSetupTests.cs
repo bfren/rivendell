@@ -59,6 +59,25 @@ public class ProviderSetupTests
 		Assert.Equal(command, setup.Steps[0].Values[0].Value);
 	}
 
+	// the relay would drop what it sends from an address that isn't let in (#67)
+	[Fact]
+	public async Task The_Remote_Lets_In_The_Nameservers_If_No_Other_Addresses_Are_Given()
+	{
+		// Arrange
+		using var fixture = await PublishFixture.CreateAsync();
+		await ProviderPages.AddAsync(
+			Values(
+				("kind", "Other"), ("name", "Mine"), ("nameservers", "ns.example.net"),
+				("ns-addresses", "192.0.2.53 2001:db8::1")),
+			fixture.Editor);
+
+		// Act
+		var setup = Assert.Single((await AddZoneAsync(fixture)).Setups);
+
+		// Assert
+		Assert.Equal("./rv provider 192.0.2.53", setup.Steps[0].Values[0].Value);
+	}
+
 	[Theory]
 	[InlineData("serves", false)]
 	[InlineData("out of date", false)] // it has been set up

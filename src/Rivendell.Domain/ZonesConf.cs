@@ -87,7 +87,7 @@ public static class ZonesConf
 		ImmutableArray<ZoneProvider> providers = [.. zone.Providers.Where(p => p.Key.Secret is Some<string>)];
 		var transfers = providers.Select(p => $"key \"{p.Key.Name}\";").Distinct();
 		var notifies = providers
-			.SelectMany(p => p.Provider.NotifyIps.Select(ip => $"{ip} key \"{p.Key.Name}\";"))
+			.SelectMany(p => p.Provider.Notifies.Select(ip => $"{ip} key \"{p.Key.Name}\";"))
 			.Distinct();
 
 		// inline-signing is harmless while the policy is none, so only the policy changes with the DNSSEC state

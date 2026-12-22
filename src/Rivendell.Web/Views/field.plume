@@ -3,7 +3,7 @@
     <label class="form-label" for="{~ field.Key ~}">{~ field.Label ~}</label>
     {~@ /if ~}
     {~@ if field.Kind == FieldKind.Select ~}
-    <select class="form-select{~ invalid ~}" id="{~ field.Key ~}" name="{~ field.Key ~}"{~ H.Attr("hx-get", field.ReloadUrl) ~} hx-include="closest form">
+    <select class="form-select{~ invalid ~}" id="{~ field.Key ~}" name="{~ field.Key ~}"{~ H.Attr("autofocus", field.Focus) ~}{~ H.Attr("hx-get", field.ReloadUrl) ~} hx-include="closest form" hx-sync="#main:replace">
         {~@ each choice in field.Choices ~}
         <option value="{~ choice.Value ~}"{~ H.Attr("selected", choice.Selected) ~}>{~ choice.Label ~}</option>
         {~@ /each ~}
@@ -12,17 +12,17 @@
     <div class="{~ invalid ~}" id="{~ field.Key ~}">
         {~@ each choice in field.Choices ~}
         <label class="form-check">
-            <input class="form-check-input" type="checkbox" name="{~ field.Key ~}" value="{~ choice.Value ~}"{~ H.Attr("checked", choice.Selected) ~}{~ H.Attr("hx-get", field.ReloadUrl) ~} hx-include="closest form">
+            <input class="form-check-input" type="checkbox" id="{~ field.Key ~}-{~ choice.Value ~}" name="{~ field.Key ~}" value="{~ choice.Value ~}"{~ H.Attr("autofocus", field.Focus) ~}{~ H.Attr("checked", choice.Selected) ~}{~ H.Attr("hx-get", field.ReloadUrl) ~} hx-include="closest form" hx-sync="#main:replace">
             <span class="form-check-label">{~ choice.Label ~}</span>
         </label>
         {~@ /each ~}
     </div>
     {~@ else if field.Kind == FieldKind.Lines ~}
     {~# a browser drops the first line break, so without this one it would drop one that was typed ~}
-    <textarea class="form-control{~ invalid ~}" id="{~ field.Key ~}" name="{~ field.Key ~}" rows="4">
+    <textarea class="form-control{~ invalid ~}" id="{~ field.Key ~}" name="{~ field.Key ~}"{~ H.Attr("autofocus", field.Focus) ~} rows="4">
 {~ field.Value ~}</textarea>
     {~@ else ~}
-    <input class="form-control{~ invalid ~}" type="{~ field.Kind == FieldKind.Number ? "number" : "text" ~}" id="{~ field.Key ~}" name="{~ field.Key ~}" value="{~ field.Value ~}">
+    <input class="form-control{~ invalid ~}" type="{~ field.Kind == FieldKind.Number ? "number" : "text" ~}" id="{~ field.Key ~}" name="{~ field.Key ~}" value="{~ field.Value ~}"{~ H.Attr("autofocus", field.Focus) ~}>
     {~@ /if ~}
     {~@ each problem in field.Problems ~}
     <div class="invalid-feedback d-block">{~ problem ~}</div>

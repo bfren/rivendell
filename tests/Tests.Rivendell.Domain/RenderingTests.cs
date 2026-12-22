@@ -3,6 +3,8 @@
 
 using static Rivendell.Domain.Tests.Zones;
 
+using System.Net;
+
 namespace Rivendell.Domain.Tests;
 
 public class RenderingTests
@@ -222,6 +224,27 @@ public class RenderingTests
 
 		// Assert
 		Assert.Equal(count, result.Split('\n').Count(x => x.StartsWith("key ", StringComparison.Ordinal)));
+	}
+
+	// BIND at home listens on IPv4 only, so an IPv6 nameserver is notified only if someone asks for it (#67)
+	[Theory]
+	[InlineData("", "192.0.2.1 key \"1984-xfr\";")]
+	[InlineData("192.0.2.9", "192.0.2.9 key \"1984-xfr\";")]
+	[InlineData("2001:db8::9", "2001:db8::9 key \"1984-xfr\";")]
+	public void Nameservers_Are_Notified_If_There_Are_No_Other_Addresses(string notify, string expected)
+	{
+		// Arrange
+		var provider = FreeDns with
+		{
+			NsAddresses = [IPAddress.Parse("192.0.2.1"), IPAddress.Parse("2001:db8::1")],
+			NotifyIps = notify.Length > 0 ? [IPAddress.Parse(notify)] : [],
+		};
+
+		// Act
+		var result = ZonesConf.Render([With() with { Providers = [Use(provider)] }], new("/bind"));
+
+		// Assert
+		Assert.Contains($"also-notify {{ {expected} }};\n", result);
 	}
 
 	[Fact]

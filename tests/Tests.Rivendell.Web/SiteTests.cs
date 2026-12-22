@@ -1,10 +1,13 @@
 // Rivendell: Unit Tests
 // Copyright (c) bfren - licensed under https://mit.bfren.dev/2026
 
+using System.Collections.Immutable;
 using System.Net;
 using System.Text.RegularExpressions;
+using Merlin.Replies;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Rivendell.App;
 using Rivendell.Data;
 using Rivendell.Domain;
 
@@ -69,6 +72,25 @@ public sealed class SiteTests : IAsyncLifetime
 
 		// Assert
 		Assert.Equal(["/healthz"], answered);
+	}
+
+	// Guard refuses every other file too, so a page that asked for one would look broken (#66)
+	[Fact]
+	public async Task The_Page_For_No_User_Says_What_To_Do_And_Needs_Nothing_Else()
+	{
+		// Arrange
+		using var client = await StartAsync(user: "");
+
+		// Act
+		using var response = await client.GetAsync("/", Ct);
+
+		// Assert
+		var page = await response.Content.ReadAsStringAsync(Ct);
+		Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+		Assert.Contains("You're not logged in", page);
+		Assert.Contains("aria-label=\"Rivendell\"", page);
+		Assert.DoesNotContain("<nav", page);
+		Assert.Equal(["href=\"data:,\""], Regex.Matches(page, "(?:href|src|url\\()[^ >]*").Select(x => x.Value));
 	}
 
 	[Fact]
@@ -218,6 +240,148 @@ public sealed class SiteTests : IAsyncLifetime
 		Assert.Contains("Not checked yet", shown[$"/zones/{zone.Id}"]);
 	}
 
+	// The browser shows its own progress for a page that it loads itself. Only htmx asks before deleting, so without it
+	// the form would delete at once (#68).
+	[Fact]
+	public async Task The_Browser_Loads_Each_Page_And_Htmx_Asks_Before_Deleting()
+	{
+		// Arrange
+		using var client = await StartAsync();
+		var zone = await SaveZoneAsync();
+
+		// Act
+		var page = await client.GetStringAsync($"/zones/{zone.Id}", Ct);
+
+		// Assert
+		Assert.DoesNotContain("hx-boost", page);
+		Assert.Matches("<form[^>]+/delete\"[^>]+hx-post=[^>]+hx-confirm=\"Delete the A record at @", page);
+	}
+
+	// htmx takes one element out of the whole page that it is sent, so both pages must have the same one (#75)
+	[Fact]
+	public async Task A_Record_And_Its_Form_Are_In_The_Same_Place()
+	{
+		// Arrange
+		using var client = await StartAsync();
+		var zone = await SaveZoneAsync();
+		var record = $"/zones/{zone.Id}/records/{zone.Records[0].Id}";
+
+		// Act
+		var page = await client.GetStringAsync($"/zones/{zone.Id}", Ct);
+		var editing = await client.GetStringAsync(record, Ct);
+		var adding = await client.GetStringAsync($"/zones/{zone.Id}/records/new", Ct);
+
+		// Assert
+		var row = $"<tr id=\"record-{zone.Records[0].Id}\" hx-target:inherited=\"#record-{zone.Records[0].Id}\"";
+		Assert.Contains(row, page);
+		Assert.Contains(row, editing);
+		Assert.Contains($"href=\"{record}\" hx-get=\"{record}\"", page);
+		Assert.Matches($"hx-get=\"/zones/{zone.Id}\"[^>]* data-close", editing);
+		Assert.Matches($"<form[^>]+hx-post=\"{record}\" hx-target=\"#main\"", editing);
+		Assert.Contains("id=\"record-new\"", page);
+		Assert.Contains("id=\"record-new\"", adding);
+	}
+
+	[Fact]
+	public async Task Each_Record_And_Zone_File_Can_Be_Copied()
+	{
+		// Arrange
+		using var client = await StartAsync();
+		var zone = await SaveZoneAsync(text: "say \"<b>\" & go");
+
+		// Act
+		var page = await client.GetStringAsync($"/zones/{zone.Id}", Ct);
+		var file = await client.GetStringAsync($"/zones/{zone.Id}/file", Ct);
+
+		// Assert: the text is encoded, so a quote in it can't end the attribute
+		var copied = Regex.Matches(page, "data-copy=\"([^\"]*)\"[^>]+aria-label=\"Copy the ([^\"]+)\"")
+			.Select(x => (x.Groups[2].Value, WebUtility.HtmlDecode(x.Groups[1].Value)));
+		Assert.Equal(
+			[
+				("short name", "@"), ("full name", "example.com."), ("data", "ns1.first-ns.de."),
+				("short name", "@"), ("full name", "example.com."), ("data", "192.0.2.1"),
+				("short name", "@"), ("full name", "example.com."), ("data", "say \"<b>\" & go"),
+			],
+			copied);
+		Assert.Contains("data-copy-from=\"zone-text\"", file);
+		Assert.Contains("<pre id=\"zone-text\">", file);
+	}
+
+	// their replies replace the same row, so the last click must win, or a form could open again after Cancel. The address
+	// is the form's own if it was opened as a page (#75)
+	[Fact]
+	public async Task Cancel_Shares_A_Queue_With_The_Fields_That_Load_The_Form_Again()
+	{
+		// Arrange
+		using var client = await StartAsync();
+		var zone = await SaveZoneAsync();
+
+		// Act
+		var page = await client.GetStringAsync($"/zones/{zone.Id}/records/new", Ct);
+
+		// Assert
+		var cancel = Assert.Single(Regex.Matches(page, "<a [^>]*data-close")).Value;
+		Assert.Contains("hx-sync=\"#main:replace\"", cancel);
+		Assert.Contains("hx-replace-url=\"true\"", cancel);
+		var reloads = Regex.Matches(page, "<(input|select)[^>]* hx-get=[^>]*").Select(x => x.Value).ToArray();
+		Assert.NotEmpty(reloads);
+		Assert.All(reloads, x => Assert.Contains("hx-sync=\"#main:replace\"", x));
+	}
+
+	[Theory]
+	[InlineData(FieldKind.Text)]
+	[InlineData(FieldKind.Number)]
+	[InlineData(FieldKind.Lines)]
+	[InlineData(FieldKind.Select)]
+	[InlineData(FieldKind.Ticks)]
+	public void The_Cursor_Can_Start_In_Every_Kind_Of_Field(FieldKind kind)
+	{
+		// Arrange
+		var field = new FormField("key", "Label", kind, "") { Focus = true, Choices = [new("yes", "Yes", false)] };
+
+		// Act
+		var html = Assert.IsType<HtmlReply>(
+			Reply.Html(Views.Form(new("Title", "/", "Save", "/", [field]))).AssertOk()).Content!;
+
+		// Assert
+		Assert.Matches("<(input|select|textarea)[^>]* autofocus", html);
+	}
+
+	// with a queue each, two quick clicks open two forms, and saving one loses what was typed in the other (#75)
+	[Fact]
+	public async Task Links_That_Open_A_Form_Share_One_Queue()
+	{
+		// Arrange
+		using var client = await StartAsync();
+		var zone = await SaveZoneAsync();
+
+		// Act
+		var page = await client.GetStringAsync($"/zones/{zone.Id}", Ct);
+
+		// Assert
+		var links = Regex.Matches(page, "<a [^>]*data-open").Select(x => x.Value).ToArray();
+		Assert.True(links.Length > 1);
+		Assert.All(links, x => Assert.Contains("hx-sync=\"body:replace\"", x));
+	}
+
+	[Theory]
+	[InlineData(true, false)]
+	[InlineData(false, true)]
+	public void The_Status_Is_Closed_With_A_Tick_Only_When_Everything_Is_Up_To_Date(bool upToDate, bool open)
+	{
+		// Arrange
+		var page = new ZonePage(
+			"example.com", "1", "1 hour", "Hetzner", Pending: false, new("Checked now", upToDate, []), [], [], [], "/new",
+			M.None, []);
+
+		// Act
+		var html = Assert.IsType<HtmlReply>(Reply.Html(Views.Zone(page)).AssertOk()).Content!;
+
+		// Assert
+		Assert.Equal(open, Regex.IsMatch(html, "<details[^>]* open>"));
+		Assert.Equal(!open, html.Contains("everything is up to date"));
+	}
+
 	[Fact]
 	public async Task A_List_With_Nothing_In_It_Shows_What_To_Do_Next_And_No_Table()
 	{
@@ -325,7 +489,7 @@ public sealed class SiteTests : IAsyncLifetime
 	}
 
 	// straight into the database, because publishing needs BIND's tools, with an earlier version in its history
-	private async Task<Zone> SaveZoneAsync(string providerName = "Hetzner")
+	private async Task<Zone> SaveZoneAsync(string providerName = "Hetzner", string text = "")
 	{
 		var name = DomainName.Parse("example.com").AssertOk();
 		return (await Db.WriteAsync(
@@ -347,7 +511,12 @@ public sealed class SiteTests : IAsyncLifetime
 						new(name, 3600, 600, 2419200, 300),
 						DnssecState.Off,
 						[new(provider, new("test-xfr", "a+b/c="))],
-						[new(-1, OwnerName.Apex, 3600, new A(IPAddress.Parse("192.0.2.1")), M.None, M.None)]),
+						[
+							new(-1, OwnerName.Apex, 3600, new A(IPAddress.Parse("192.0.2.1")), M.None, M.None),
+							.. text.Length > 0
+								? [new Domain.Record(-1, OwnerName.Apex, 3600, new Txt(text), M.None, M.None)]
+								: ImmutableArray<Domain.Record>.Empty,
+						]),
 					DateTimeOffset.UnixEpoch,
 					Ct)).AssertOk();
 				(await SnapshotStore.AddAsync(
