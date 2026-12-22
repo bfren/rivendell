@@ -209,7 +209,7 @@ public sealed class SiteTests : IAsyncLifetime
 		Assert.Contains($"href=\"/zones/{zone.Id}/history/1/restore\"", shown[$"/zones/{zone.Id}/history"]);
 		Assert.DoesNotContain("name=\"nameservers\"", shown["/providers/new"]);
 		Assert.Contains("name=\"nameservers\"", shown["/providers/new?kind=Other"]);
-		Assert.Contains("value=\"test-xfr\"", shown[$"/zones/{zone.Id}/providers/{zone.Providers[0].Provider.Id}/key"]);
+		Assert.Contains("name=\"tsig-key\"", shown[$"/zones/{zone.Id}/providers/{zone.Providers[0].Provider.Id}/key"]);
 		Assert.Matches("data-copy=\"a(\\+|&#43;|&#x2B;)b/c=\"", shown[$"/zones/{zone.Id}"]);
 		Assert.Contains("the old file", shown[$"/zones/{zone.Id}/history/1"]);
 		Assert.Contains("BIND not told yet", shown["/"]);

@@ -61,16 +61,6 @@ public class ZoneRulesTests
 		AssertErrors(With() with { Providers = [Use(Hetzner, name)] }, (0, ProblemField.Providers));
 	}
 
-	[Theory]
-	[InlineData("")]
-	[InlineData("not base64")]
-	[InlineData("YQ==\n")]
-	[InlineData("YQ==\"; }; include \"/etc/passwd")] // must be safe in zones.conf
-	public void A_Tsig_Secret_Must_Be_Base64(string secret)
-	{
-		AssertErrors(With() with { Providers = [Use(Hetzner, "a", secret)] }, (0, ProblemField.Providers));
-	}
-
 	// two entries for Hetzner, which always sets the same name for a zone
 	[Fact]
 	public void Two_Providers_Can_Not_Have_Different_Keys_With_One_Name()

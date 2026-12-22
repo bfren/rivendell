@@ -96,45 +96,75 @@ public class ProviderSetupTests
 		Assert.Equal(open, page.Setups[0].Open);
 	}
 
-	[Fact]
-	public async Task A_Key_Can_Be_Changed_Or_Its_Secret_Made_Again()
+	// a zone with one provider can't untick it, so this is the only way to replace a key that leaked
+	[Theory]
+	[InlineData("Hetzner", 0)]
+	[InlineData("HurricaneElectric", 0)]
+	[InlineData("Other", 1)] // only the name can ever be typed
+	public async Task A_New_Key_Replaces_The_Old_One(string kind, int fields)
 	{
 		// Arrange
 		using var fixture = await PublishFixture.CreateAsync();
-		var zone = await fixture.AddAsync();
-		var (provider, key) = zone.Providers[0];
+		var (zone, old) = await AddWithAsync(fixture, kind);
 
 		// Act
-		var form = (await ProviderSetups.KeyAsync(zone.Id, provider.Id, fixture.Editor, Ct)).AssertOk();
-		var saved = await SaveAsync("their-key", " b2xk ");
-		var after = await LoadKeyAsync();
-		var conf = fixture.ConfText();
-		var empty = await SaveAsync(" ", "b2xk");
-		var unsafeName = await SaveAsync("a\"b", "b2xk");
-		var unsafeSecret = await SaveAsync("their-key", "b2xk\"; };");
-		// a zone with one provider can't untick it, so this is the only way to a new key
-		var renewed = await SaveAsync("their-key", "");
-		var made = await LoadKeyAsync();
-		var missing = await ProviderSetups.KeyAsync(zone.Id, provider.Id + 1, fixture.Editor, Ct);
+		var form = (await ProviderSetups.KeyAsync(zone.Id, old.Provider.Id, fixture.Editor, Ct)).AssertOk();
+		var saved = await NewKeyAsync(fixture, zone, "");
+		var made = (await fixture.LoadAsync(zone.Id)).Providers[0].Key;
+		var missing = await ProviderSetups.KeyAsync(zone.Id, old.Provider.Id + 1, fixture.Editor, Ct);
 
 		// Assert
-		Assert.Equal([key.Name, key.Secret.AssertSome()], form.Fields.Select(x => x.Value));
+		Assert.Equal(fields, form.Fields.Length);
 		Assert.IsType<Done<FormModel>>(saved.AssertOk());
-		Assert.Equal(new("their-key", "b2xk"), after);
-		Assert.Contains("allow-transfer { key \"their-key\"; };", conf);
-		Assert.NotEmpty(Assert.IsType<Again<FormModel>>(empty.AssertOk()).Page.Fields[0].Problems);
-		Assert.NotEmpty(Assert.IsType<Again<FormModel>>(unsafeName.AssertOk()).Page.Problems);
-		Assert.NotEmpty(Assert.IsType<Again<FormModel>>(unsafeSecret.AssertOk()).Page.Problems);
-		Assert.IsType<Done<FormModel>>(renewed.AssertOk());
-		Assert.Equal("their-key", made.Name);
 		Assert.Equal(32, Convert.FromBase64String(made.Secret.AssertSome()).Length);
+		Assert.Contains($"key \"{made.Name}\" {{ algorithm hmac-sha256; secret \"{made.Secret.AssertSome()}\"; }};", fixture.ConfText());
 		missing.AssertFailure().AssertKind(FailureKind.NotFound);
 
-		Task<Result<Submitted<FormModel>>> SaveAsync(string name, string secret) =>
-			ProviderSetups.SaveKeyAsync(zone.Id, provider.Id, Values(("tsig-key", name), ("tsig-secret", secret)), fixture.Editor, Ct);
+		// it may have leaked, so it is nowhere on disk
+		Assert.All(
+			Directory.GetFiles(fixture.Paths.Directory, "*", SearchOption.AllDirectories),
+			x => Assert.DoesNotContain(old.Key.Secret.AssertSome(), File.ReadAllText(x)));
+	}
 
-		async Task<TsigKey> LoadKeyAsync() =>
-			(await fixture.LoadAsync(zone.Id)).Providers[0].Key;
+	[Fact]
+	public async Task Only_Another_Provider_Can_Choose_The_Name_And_It_Must_Be_Unused()
+	{
+		// Arrange
+		using var fixture = await PublishFixture.CreateAsync();
+		var (zone, _) = await AddWithAsync(fixture, "Other");
+		await ZoneForms.AddAsync(Values(("name", "example.org"), ("providers", "1")), fixture.Editor, Ct);
+		var other = (await fixture.Editor.Zones(Ct)).AssertOk().Single(x => x.Id != zone.Id);
+
+		// Act
+		var saved = await NewKeyAsync(fixture, zone, " their-key ");
+		var again = await NewKeyAsync(fixture, zone, "their-key");
+		var used = await NewKeyAsync(fixture, other, "THEIR-key");
+		var wrong = await NewKeyAsync(fixture, zone, "a\"b");
+
+		// Assert
+		Assert.IsType<Done<FormModel>>(saved.AssertOk());
+		Assert.IsType<Done<FormModel>>(again.AssertOk());
+		Assert.Equal("their-key", (await fixture.LoadAsync(zone.Id)).Providers[0].Key.Name);
+		Assert.NotEmpty(Assert.IsType<Again<FormModel>>(used.AssertOk()).Page.Fields[0].Problems);
+		Assert.NotEmpty(Assert.IsType<Again<FormModel>>(wrong.AssertOk()).Page.Problems);
+	}
+
+	[Fact]
+	public async Task A_Zone_At_Hetzner_Needs_A_New_Key_When_The_Remote_Moves()
+	{
+		// Arrange
+		using var fixture = await PublishFixture.CreateAsync();
+		var (zone, _) = await AddWithAsync(fixture, "Hetzner");
+		var moved = fixture.Editor with { PrimaryAddress = IPAddress.Parse("203.0.113.5") };
+
+		// Act
+		var before = (await ZonePages.ViewAsync(zone.Id, fixture.Editor, Ct)).AssertOk().Setups[0];
+		var after = (await ZonePages.ViewAsync(zone.Id, moved, Ct)).AssertOk().Setups[0];
+
+		// Assert
+		Assert.NotEmpty(before.Steps[0].Values);
+		Assert.True(after.Open);
+		Assert.Contains("example.com.198.51.100.1", Assert.Single(after.Steps).Text);
 	}
 
 	// the command must let in what the provider uses now, and not what it was made with
@@ -199,6 +229,19 @@ public class ProviderSetupTests
 		Assert.Empty(log);
 		Assert.Contains("key \"old-key\" { algorithm hmac-sha256; secret \"b2xk+/==\"; };", fixture.ConfText());
 	}
+
+	private static async Task<(Zone Zone, ZoneProvider Chosen)> AddWithAsync(PublishFixture fixture, string kind)
+	{
+		await ProviderPages.AddAsync(
+			Values(("kind", kind), ("name", "Mine"), ("nameservers", "ns.example.net")), fixture.Editor);
+		await AddZoneAsync(fixture);
+		var zone = Assert.Single((await fixture.Editor.Zones(Ct)).AssertOk());
+		return (zone, zone.Providers[0]);
+	}
+
+	private static Task<Result<Submitted<FormModel>>> NewKeyAsync(PublishFixture fixture, Zone zone, string name) =>
+		ProviderSetups.SaveKeyAsync(
+			zone.Id, zone.Providers[0].Provider.Id, Values(("tsig-key", name)), fixture.Editor, Ct);
 
 	private static async Task<ZonePage> AddZoneAsync(PublishFixture fixture)
 	{
