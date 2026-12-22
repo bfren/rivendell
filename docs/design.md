@@ -117,16 +117,11 @@ The providers believe their primary is the remote. Every packet they send there 
 
 ### 3.2 WireGuard
 
-The tunnel's addresses are `10.18.7.1` (the remote) and `10.18.7.2` (home). The configurations of both ends are in [`deploy/wireguard`](../deploy/wireguard). Home starts the tunnel, so the remote's has no endpoint for it. Home sends only the remote's tunnel address and the providers' addresses (for transfers and for NOTIFY, which can differ) through the tunnel: never the remote's public address, which would make a routing loop, or everything.
+The tunnel's addresses are `10.18.7.1` (the remote) and `10.18.7.2` (home). The configurations of both ends are in [`deploy/wireguard`](../deploy/wireguard). Home starts the tunnel, so the remote's has no endpoint for it. At home, whatever is sent from `10.18.7.2`, BIND's address, goes through the tunnel, and nothing else does (`Table = off`, with a rule of its own). So the tunnel's own packets can't loop back into it, and no provider's address is needed at home ([#65](https://github.com/bfren/rivendell/issues/65)).
 
-Both ends run `wg-quick` in a container, with nothing installed on either host. The files hold Hetzner's addresses, and the second provider's must be added (§3.5). Keep the remote's `AllowedIPs` for home as narrow as it is here.
+Both ends run `wg-quick` in a container, with nothing installed on either host. Keep the remote's `AllowedIPs` for home as narrow as it is here.
 
-Because the provider IPs are in home's `AllowedIPs`, two things follow:
-
-- **Replies to forwarded requests** go back through the tunnel, not out of the home connection.
-- **WireGuard accepts the forwarded packets** with their real provider source addresses.
-
-So home BIND sees each provider's real IP, which keeps ACLs meaningful.
+Home accepts any source address from the tunnel (`AllowedIPs = 0.0.0.0/0`), because the remote passes on each provider's own. Home BIND therefore sees each provider's real IP, which its rate limit needs. `rp_filter` is loose in that network, because the ordinary route to a provider isn't through the tunnel.
 
 #### Home's network and firewall
 
@@ -152,7 +147,7 @@ The files are in [`deploy/relay`](../deploy/relay): the rules are in [`rivendell
 - The table is `inet`, so its drop policies cover IPv6 as well. Nothing here uses IPv6.
 - The **masquerade** applies only to traffic home *starts*: NOTIFY, and the app's status checks of these addresses (§4.8). It makes NOTIFY come from the remote's IP, which is the address the providers transfer from. Replies to forwarded requests are un-NATed by conntrack automatically.
 - The **UDP limit** is there because a UDP source address can be forged, so anyone could send queries "from" a provider, and home would send the larger answers to it. TCP isn't limited, because its handshake proves the address. A flood can use up the allowance and delay the providers' SOA checks, but transfers use TCP. Home BIND limits its answers too (§3.4). The numbers are starting points.
-- **Hetzner Cloud firewall:** allow UDP 51820 from anywhere, TCP/UDP 53 from the `secondaries` addresses only, and SSH as now. Allow nothing to the relay's ports over IPv6.
+- **The cloud provider's firewall:** allow UDP 51820 and TCP/UDP 53 from anywhere, and SSH as now. The relay drops queries from any address that isn't in `SECONDARIES`. Behind NAT, as in Azure, forward the three ports to the machine's private address, which is what `RELAY_IP` must be. Allow nothing to the relay's ports over IPv6.
 - Inbound: provider → remote:53 → Docker publishes it into the container → container nftables DNAT → WireGuard → home. With Docker's iptables publishing, external source IPs are preserved, so filtering on `@secondaries` still works inside the container (verify, §12).
 - Outbound NOTIFY: home → WireGuard → container masquerade → Docker masquerade → leaves from the remote's IP.
 - **Start-up** happens in this order, and the container stops if any step fails, so it never forwards packets without its rules:
@@ -164,7 +159,7 @@ The files are in [`deploy/relay`](../deploy/relay): the rules are in [`rivendell
 - **The check is a loop and not a cron job:** with only `NET_ADMIN`, the base image's cron runs no jobs, and doesn't say so ([#36](https://github.com/bfren/rivendell/issues/36)).
 - **ntfy:** alerts are sent with an access token (`Authorization: Bearer …`), read from `.env`. The topic must refuse anonymous reading and writing. Otherwise anyone who learns its address could read the alerts, or send a false "recovered".
 
-The same provider IP list appears in the remote's nftables set, home's `AllowedIPs` and home BIND's ACLs. The app renders all three from its provider table on a *Providers → Config snippets* page, so they stay consistent. The remote's copy is pasted in by hand; it rarely changes.
+**`SECONDARIES` is the only list of the providers' addresses.** It used to be in home's `AllowedIPs` and BIND's ACLs as well, and the copies were hard to keep the same. Without them, someone who controls the remote could ask home for single records, which are public, but still couldn't copy a zone without its key ([#65](https://github.com/bfren/rivendell/issues/65)).
 
 ### 3.4 Home BIND (primary + signer)
 
@@ -208,7 +203,7 @@ With a key, the remote can only delay or drop traffic. DNSSEC would also expose 
 
 | | Hetzner DNS (Hetzner Console) |
 |---|---|
-| Set-up | Create a *secondary* zone. Primary = the remote's IPv4 address, port 53. TSIG `hetzner-xfr` (hmac-sha256). Scriptable via Cloud API (`mode: secondary`). |
+| Set-up | Create a *secondary* zone. Primary = the remote's IPv4 address, port 53. TSIG hmac-sha256. Hetzner names the key itself, `<zone>.<remote IPv4>`, and home must use that name, so each zone has its own key. *Seen with a real zone on 22 December 2026* ([#65](https://github.com/bfren/rivendell/issues/65)). Scriptable via Cloud API (`mode: secondary`). |
 | Pulls from | Hetzner secondary NS addresses (confirm) |
 | Auth | TSIG + source IP (the remote's firewall) |
 | NS names to publish | ns1.first-ns.de, robotns2.second-ns.de, robotns3.second-ns.com ([docs](https://docs.hetzner.com/networking/dns/overview/), checked 22 December 2026; confirm with a real zone) |
@@ -219,7 +214,7 @@ The **second provider** isn't chosen yet (§11). It must also serve pre-signed D
 
 | | TSIG | For | Against |
 |---|---|---|---|
-| [Hurricane Electric](https://dns.he.net) | Yes, [since 2019](https://www.ctrl.blog/entry/he-2nd-dns-tsig) (algorithms not stated) | Free. Large anycast network. | Was said in 2019 to ignore NOTIFY for a zone that changes every hour or more often, which would slow DDNS. |
+| [Hurricane Electric](https://dns.he.net) | Yes, [since 2019](https://www.ctrl.blog/entry/he-2nd-dns-tsig) (hmac-sha256 works; it refused the key name `he-xfr`, and took `<random ID>.<zone>`) | Free. Large anycast network. | Was said in 2019 to ignore NOTIFY for a zone that changes every hour or more often, which would slow DDNS. |
 | [LEDNS](https://ledns.eu/secondary/) | Yes, hmac-sha256, one key per zone | Free. European. | Up to 5 zones. Two nameservers, IPv4 only as listed. Run by one person, with no warranty. Doesn't mention pre-signed zones. One key per zone doesn't fit the app, which has one per provider. |
 | 1984 FreeDNS | Not mentioned in its product page or FAQ | Free. Has a "failover master", which keeps a zone alive beyond SOA expire. | Can't be used unless it supports TSIG. |
 
@@ -274,6 +269,7 @@ rivendell/
 └─ deploy/
    ├─ primary/     docker-compose.yml, named.conf, nftables rules
    ├─ proxy/       what to add to bfren/caddy-proxy to use Authentik, and to a Caddyfile for either login
+   ├─ setup/       the image that makes and checks the files on each machine
    ├─ relay/       Dockerfile for both ends of the tunnel, docker-compose.yml, nftables rules, health check
    └─ wireguard/   *.conf.example
 ```
@@ -317,7 +313,7 @@ CREATE TABLE provider (               -- an external secondary service
     name          TEXT NOT NULL UNIQUE, -- such as 'Hetzner'
     ns_names      TEXT NOT NULL,        -- JSON array of FQDNs (published as NS)
     ns_addresses  TEXT NOT NULL,        -- JSON array (status checks)
-    transfer_ips  TEXT NOT NULL,        -- JSON array (for AllowedIPs, the nftables set and the BIND ACL; never in zones.conf)
+    transfer_ips  TEXT NOT NULL,        -- JSON array (for SECONDARIES on the remote; never in zones.conf)
     notify_ips    TEXT NOT NULL,        -- JSON array (also-notify)
     tsig_key      TEXT NOT NULL         -- key *name* only; secret lives in a key file
 );
@@ -400,7 +396,7 @@ ImmutableArray<Problem> ZoneRules.ValidateProvider(Provider provider); // the sa
 uint           Serial.Next(uint current, DateOnly today);
 string         ZoneFile.Render(Zone zone);                  // §4.7
 string         ZonesConf.Render(IEnumerable<Zone> zones, BindPaths paths);
-ConfigSnippets RenderProviderSnippets(IEnumerable<Provider> providers); // ACL, AllowedIPs, nft set
+ConfigSnippets RenderProviderSnippets(IEnumerable<Provider> providers); // SECONDARIES
 ```
 
 `Ns` and `Raw` are in the domain from v1, although the v1 editor can't add or edit them (§10). Without them, importing a zone that holds a delegation, TLSA or SSHFP record would fail or lose that record ([#4](https://github.com/bfren/rivendell/issues/4)).
@@ -524,7 +520,7 @@ An **ntfy** alert fires if any provider is stale for more than an hour, a reload
   - Status card: what the last check found about home, each provider address and the registrar (§4.8). The NS rows have no marks of their own, because a provider's names and addresses are separate lists.
   - NS rows read-only.
   - DNSSEC card: state, DS values with copy buttons, and parent check.
-- **Providers:** NS names and addresses, transfer/notify IPs, TSIG key name, and **config snippets** (ACL, WireGuard `AllowedIPs`, nftables set) to paste where needed.
+- **Providers:** NS names and addresses, transfer/notify IPs, TSIG key name, and a **config snippet** (`SECONDARIES`) to paste on the remote.
 - **Import:** paste a zone file or AXFR output (e.g. copied from FreeDNS's *axfr* view). It is canonicalised with `named-compilezone`, parsed, previewed and saved ([#17](https://github.com/bfren/rivendell/issues/17)).
   - It only adds new zones. Only the serial is kept from the old SOA record, and the other settings are the usual ones for a new zone.
   - The preview shows what will be published, what was left out or changed, and what BIND said about the file. It includes the final check that publishing does (§4.6). Importing sends exactly what was previewed, which is then read and checked again.
@@ -643,12 +639,12 @@ The UI enforces the order. The DS is never shown as "ready" until every provider
 | SQLite DB | home volume | restic (already in place) |
 | Rendered zone files / `zones.conf` | home volume | not needed (re-renderable from DB) |
 | DNSSEC keys (`key-directory`) | **home only** | **restic to Storage Box: essential** |
-| TSIG keys, one per provider (`hetzner-xfr`, …) | home + the provider | password manager |
+| TSIG keys, one for each zone at each provider | home + the provider | password manager |
 | ntfy access token | `.env` on the remote | regenerate if lost |
 | `rndc` key | home (app + BIND) | regenerate if lost |
 | WireGuard private keys | each host | regenerate if lost |
 
-Generate TSIG and rndc keys with `tsig-keygen -a hmac-sha256 <name>`. `.gitignore` leaves out `*.key`, everything mounted from `deploy/*/v/`, `deploy/**/keys/`, `deploy/**/wg/` and `deploy/**/*.env`.
+The `rivendell-setup` image makes the TSIG, rndc and WireGuard keys, each on the machine that uses it, and never replaces one ([#65](https://github.com/bfren/rivendell/issues/65)). `.gitignore` leaves out `*.key`, everything mounted from `deploy/*/v/`, `deploy/**/keys/`, `deploy/**/wg/` and `deploy/**/*.env`.
 
 ---
 
@@ -662,7 +658,7 @@ Generate TSIG and rndc keys with `tsig-keygen -a hmac-sha256 <name>`. `.gitignor
 | The remote compromised | The attacker can stop updates reaching the providers, and choose the address of DDNS records. They can't reach anything at home except BIND (§3.2), change other records (§3.5) or get certificates (§5.3). | Rebuild the remote with new WireGuard keys; check the DDNS records |
 | Bad data published | `named-checkzone` blocks syntax and integrity errors; semantic mistakes fixed via History → Restore | Snapshots on every publish |
 | A provider stale or broken | Others keep answering; resolvers retry | Status pills + ntfy; remove its NS at the registrar if prolonged |
-| Provider changes its transfer IPs | Its transfers are dropped by the remote's firewall | Status shows it stale; update provider config, re-paste snippets |
+| Provider changes its transfer IPs | Its transfers are dropped by the remote's firewall | Status shows it stale; update the provider in Rivendell, and `SECONDARIES` on the remote |
 | DNSSEC keys lost | Zone bogus until the DS is replaced | Back up `key-directory`; documented emergency procedure |
 | DS at parent but zone unsigned | Zone bogus | Lifecycle state machine (§6.2) |
 | Outage longer than 28 days | Secondaries stop answering (SERVFAIL); still not bogus, as signatures outlive expire | Raise expire (and the signature timers) if long absences are expected |

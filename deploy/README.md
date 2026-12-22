@@ -3,154 +3,80 @@
 Everything needed to run Rivendell on two machines: one at home, and a remote one with a public IPv4 address, such as a
 cloud server. [docs/design.md](../docs/design.md) §3 says why it is like this.
 
-On both machines, everything goes in `/data/rivendell`:
+On both machines, everything goes in `/data/rivendell`, and a helper there, `./rivendell`, makes the files and checks
+them. It never replaces a key or a setting, so you can stop it with Ctrl+C and run it again.
 
-| In `/data/rivendell` | Where | What |
-|---|---|---|
-| `src/` | home and remote | A checkout of this repository, which the files below are copied from |
-| `docker-compose.yml` | home and remote | At home: WireGuard, BIND and the app. On the remote: the relay |
-| `named.conf`, `rivendell.nft` | home | BIND's configuration and the firewall |
-| `.env` | remote | The relay's settings |
-| `v/` | home and remote | Everything else that is mounted in the containers: keys and data |
+Do the steps in order. Each heading says which machine it is for: **home** or **remote**. If anything goes wrong, run
+`./rivendell check` on both machines: it says what is wrong and what to do about it.
 
-Do steps 1 to 13 in order. Each heading says which machine the step is on: **home** or **remote**. The later sections
-are for when it is running.
+If your user isn't in the `docker` group, put `sudo` before `docker` and `./rivendell`.
 
-Run every command in `/data/rivendell`, as your normal user. The commands that need root start with `sudo`: don't leave
-it out, because the containers can't read some files unless root owns them. If your user isn't in the `docker` group,
-put `sudo` before `docker` too.
+## Step 1: get these ready
 
-## Step 1 (both): check what you need
+- **Both machines:** Docker with Compose, and Linux 5.6 or later, on amd64 or arm64.
+- **Home:** [bfren/caddy-proxy](https://github.com/bfren/docker-caddy-proxy) 2.1 or later, running on the same machine.
+  If you run Caddy itself, see [Using Caddy directly](#using-caddy-directly) when you reach step 4.
+- **Remote:** its public IPv4 address, with these ports open to it:
 
-- Both machines: Docker with Compose, and a Linux kernel with WireGuard (5.6 or later), on amd64 or arm64.
-- Home: [bfren/caddy-proxy](https://github.com/bfren/docker-caddy-proxy) 2.1 or later, already running on the same
-  machine. The app can't be reached from any other machine, so a proxy elsewhere won't work. If you run Caddy itself,
-  see [Using Caddy directly](#using-caddy-directly) when you reach step 9.
+  | Port | From |
+  |---|---|
+  | UDP 51820 | anywhere |
+  | TCP 53 and UDP 53 | anywhere: the relay answers only your DNS providers |
 
-The files are set up for Hetzner as the only provider. Start with that, and [add another](#adding-a-provider) once it
-works.
+  Open them in the **cloud provider's** firewall. If the machine is behind NAT, as in Azure, forward all three to its
+  private address too. ufw makes no difference, because Docker opens its ports ahead of it. Nothing needs opening or
+  forwarding at home.
+- **Alerts:** an [ntfy](https://ntfy.sh) topic that refuses anyone without a token, and a token for it.
+- **A domain to start with.** Use a spare one. If it is in use, leave its nameservers alone at the registrar until step
+  6.
 
-## Step 2: write down these values
+## Step 2 (both): make the files
 
-You have the first seven now. The steps that make the others say so.
+Do this on both machines at once, because each asks for a key that the other prints.
 
-| Value | What it is | Made in | Used in |
-|---|---|---|---|
-| **remote IP** | The remote's public IPv4 address | | 6, 11, 13 |
-| **first zone** | The first domain you will add. The relay asks home for it, to check that home answers | | 10, 11, 12, 13 |
-| **ntfy URL** | An [ntfy](https://ntfy.sh) topic for alerts, which refuses anyone without a token | | 11 |
-| **ntfy token** | A token for that topic | | 11 |
-| **provider addresses** | Hetzner's DNS servers: `213.239.242.238`, `213.133.100.103` and `193.47.99.3` | | 10, 12 |
-| **host name** | Where you will open Rivendell, e.g. `rivendell.example.com` | | 9 |
-| **password** | What you will log in to Rivendell with. Make it long, and use it for nothing else | | 9 |
-| **home private key**, **home public key** | Home's WireGuard keys | 4 | 6, 11 |
-| **remote private key**, **remote public key** | The remote's WireGuard keys | 5 | 6, 11 |
-| **TSIG secret** | Proves to home that a request is from Hetzner | 7 | 13 |
-
-## Step 3 (both): get the files
-
-1. On each machine, make the folder and check out this repository into `src`. This is a release, because `main` may name
-   a version that isn't released yet:
-
-   ```sh
-   sudo mkdir -p /data/rivendell
-   sudo chown "$(id -u):$(id -g)" /data/rivendell
-   cd /data/rivendell
-   git clone --branch v0.1.0 https://github.com/bfren/rivendell.git src
-   ```
-
-2. At home, copy these files out of it:
-
-   ```sh
-   cp src/deploy/primary/* .
-   ```
-
-   You now have `docker-compose.yml`, `named.conf` (BIND's configuration) and `rivendell.nft` (the firewall). None of
-   them needs editing.
-
-3. On the remote, copy these:
-
-   ```sh
-   cp src/deploy/relay/docker-compose.yml .
-   install -m 600 src/deploy/relay/.env.example .env
-   ```
-
-## Step 4 (home): make home's keys
+**Home:**
 
 ```sh
-docker run --rm --entrypoint sh quay.io/bfren/rivendell-tunnel:0.1.0 -c '
-  k=$(wg genkey)
-  echo "home private key: $k"
-  echo "home public key:  $(echo "$k" | wg pubkey)"'
+sudo install -d -o "$(id -u)" -g "$(id -g)" /data/rivendell
+cd /data/rivendell
+docker run --rm -it --network host -v /data/rivendell:/rivendell \
+    quay.io/bfren/rivendell-setup:0.1.0 home
 ```
 
-It prints the **home private key** and the **home public key**.
-
-## Step 5 (remote): make the remote's keys
-
-Home needs the remote's public key before it can start, so make these now. The rest of the remote's set-up is in step
-10.
+**Remote:** the same, but with `remote` as the last word:
 
 ```sh
-docker run --rm --entrypoint sh quay.io/bfren/rivendell-relay:0.1.0 -c '
-  k=$(wg genkey)
-  echo "remote private key: $k"
-  echo "remote public key:  $(echo "$k" | wg pubkey)"'
+sudo install -d -o "$(id -u)" -g "$(id -g)" /data/rivendell
+cd /data/rivendell
+docker run --rm -it --network host -v /data/rivendell:/rivendell \
+    quay.io/bfren/rivendell-setup:0.1.0 remote
 ```
 
-It prints the **remote private key** and the **remote public key**.
+## Step 3 (both): start
 
-## Step 6 (home): fill in the tunnel's settings
-
-1. Make the settings file, which only root can read:
-
-   ```sh
-   mkdir -p v
-   sudo install -d -m 700 v/wg
-   sudo install -m 600 src/deploy/wireguard/home.conf.example v/wg/wg-rivendell.conf
-   ```
-
-2. Edit it with `sudo`, e.g. `sudo nano v/wg/wg-rivendell.conf`:
-   - replace `<home-private>` with the **home private key** (step 4);
-   - replace `<remote-public>` with the **remote public key** (step 5);
-   - replace `<remote-ipv4>` with the **remote IP** (step 2).
-
-## Step 7 (home): make the data folders and the DNS keys
-
-1. Make the folders, and let the app write to its own:
-
-   ```sh
-   mkdir -p v/keys v/data v/bind v/named
-   sudo chown 1000:1000 v/data v/bind
-   ```
-
-2. Make Hetzner's key, and the key that the app controls BIND with:
-
-   ```sh
-   keygen="docker run --rm --entrypoint tsig-keygen quay.io/bfren/rivendell:0.1.0 -a hmac-sha256"
-   $keygen hetzner-xfr > v/keys/hetzner-xfr.key
-   $keygen rndc-key > v/keys/rndc.key
-   sudo chown root:1000 v/keys/*.key
-   sudo chmod 640 v/keys/*.key
-   ```
-
-3. Run `sudo cat v/keys/hetzner-xfr.key`. The text in quotes after `secret` is the **TSIG secret**.
-
-## Step 8 (home): start BIND and the app
-
-This also makes the Docker network `rivendell`:
+On each machine:
 
 ```sh
 docker compose up -d --wait
 ```
 
-## Step 9 (home): add Rivendell to the proxy
+Then, at **home**:
+
+```sh
+./rivendell check
+```
+
+It must say `the tunnel is up`. If it doesn't, nothing after this will work, so do what it says first. This also made
+the Docker network `rivendell`, which the next step needs.
+
+## Step 4 (home): add Rivendell to the proxy
 
 The proxy asks for a user name and password, and tells Rivendell who you are. To log in with Authentik instead, see
 [Using Authentik](#using-authentik).
 
 Do this in the proxy's folder, which holds its `docker-compose.yml`, `ssl` and `sites`. In the commands and settings,
-replace `rivendell.example.com` with the **host name** (step 2), and `me` with the user name that you want.
+replace `rivendell.example.com` with the address that you want to open Rivendell at, which is the **host name** below,
+and `me` with the user name that you want.
 
 1. Join the proxy to the network `rivendell`, as well as any that it is already on. In its `docker-compose.yml`, add
    these lines, where `proxy` is the name of its service:
@@ -171,7 +97,7 @@ replace `rivendell.example.com` with the **host name** (step 2), and `me` with t
 
    Nothing else may join this network. Rivendell has no login of its own: it trusts the user name that the proxy sends.
    Any other container on the network could send a user name itself, and change your DNS.
-2. Make your user. Type the **password** (step 2) when it asks:
+2. Make your user. Type a long password, which you use for nothing else, when it asks:
 
    ```sh
    read -rsp 'Password: ' password; echo
@@ -200,7 +126,7 @@ replace `rivendell.example.com` with the **host name** (step 2), and `me` with t
    ```
 
 5. Check that nobody can get in by sending a user name. This must print `401`. If it prints `200`, remove Rivendell from
-   `ssl/conf.json` and do step 9.4 again, then look for what is missing:
+   `ssl/conf.json` and do step 4.4 again, then look for what is missing:
 
    ```sh
    curl -s -o /dev/null -w '%{http_code}\n' -H 'X-Authentik-Username: forged' https://rivendell.example.com/
@@ -209,79 +135,48 @@ replace `rivendell.example.com` with the **host name** (step 2), and `me` with t
 6. Open the **host name** in a browser. It asks for the user name and password, and then Rivendell opens. If Rivendell
    says "Error 401" instead, `userHeader` is missing, or the proxy is older than 2.1.
 
-## Step 10 (home): add Hetzner and the first zone to Rivendell
+## Step 5 (home): add a DNS provider and your domain
 
-1. Add a provider with these values, with one name or address on each line:
+For Hetzner, with your own domain:
 
-   | Field | Value |
-   |---|---|
-   | **Name** | `Hetzner` |
-   | **Nameserver names** | `ns1.first-ns.de`<br>`robotns2.second-ns.de`<br>`robotns3.second-ns.com` |
-   | **Nameserver addresses** | `213.239.242.238`<br>`213.133.100.103`<br>`193.47.99.3` |
-   | **Transfer addresses** | The same three addresses |
-   | **Notify addresses** | The same three addresses |
-   | **TSIG key name** | `hetzner-xfr`, the name of the key that you made in step 7 |
+```sh
+./rivendell provider hetzner example.com
+```
 
-   These are Hetzner's [secondary name servers](https://docs.hetzner.com/networking/dns/overview/). Leave out their IPv6
-   addresses: the containers have no IPv6, so those would always show as `?`.
-2. Add the **first zone** (step 2), and choose that provider for it. The list of zones soon shows a ✓ for home. Hetzner
-   has no copy until step 13.
+It makes a key, then prints two lists, which say what to enter in each box. Do them in this order:
 
-## Step 11 (remote): fill in the relay's settings
+1. **In Rivendell,** add the provider under **Providers**, from the first list. Then add the domain under **Zones**, and
+   choose that provider for it. If the domain is in use, add all its records as well: there is an import page for them.
+2. **On the remote,** wait a minute, then run `./rivendell check`. It must say `home answers for` your domain, or the
+   provider can't copy it.
+3. **At Hetzner,** add the domain as a secondary zone, from the second list.
+4. **At home,** wait five minutes, then run `./rivendell check`. It must say `a provider copied a zone`.
 
-1. Make the tunnel's settings file, which only root can read:
+For Hurricane Electric as well, which is free, let it in on the **remote** first:
 
-   ```sh
-   mkdir -p v
-   sudo install -d -m 700 v/wg
-   sudo install -m 600 src/deploy/wireguard/relay.conf.example v/wg/wg-rivendell.conf
-   ```
+```sh
+./rivendell provider hurricane
+```
 
-2. Edit it with `sudo`, e.g. `sudo nano v/wg/wg-rivendell.conf`:
-   - replace `<remote-private>` with the **remote private key** (step 5);
-   - replace `<home-public>` with the **home public key** (step 4).
-3. Edit `.env` (step 3):
-   - `RELAY_IP` is the **remote IP** (step 2);
-   - leave `SECONDARIES` as it is: it already has the **provider addresses** (step 2);
-   - `CANARY_ZONE` is the **first zone** (step 2);
-   - `NTFY_URL` is the **ntfy URL** and `NTFY_TOKEN` is the **ntfy token** (step 2).
+Then do the same for it at **home**, and choose it for the domain as well as Hetzner:
 
-## Step 12 (remote): open the firewall and start the relay
+```sh
+./rivendell provider hurricane example.com
+```
 
-1. In the firewall in front of the machine, such as Hetzner Cloud's:
-   - allow UDP 51820 from anywhere;
-   - allow TCP and UDP 53 only from the **provider addresses** (step 2);
-   - keep SSH as it is, and allow nothing else over IPv6.
-2. Start the relay:
+## Step 6: change the nameservers
 
-   ```sh
-   docker compose up -d --wait
-   ```
-
-3. After half a minute, check that home answers through the tunnel, with the **first zone** (step 2) in place of
-   `example.com`. It should print one line, the zone's SOA record:
-
-   ```sh
-   docker compose exec relay dig +short @10.18.7.2 -p 5353 SOA example.com
-   ```
-
-## Step 13: add the first zone to Hetzner
-
-1. In Hetzner's console, create a *secondary* zone for the **first zone** (step 2):
-   - its primary is the **remote IP** (step 2), port 53;
-   - its TSIG key is `hetzner-xfr`, hmac-sha256, with the **TSIG secret** (step 7).
-2. In Rivendell, the list of zones shows a ✓ for Hetzner as well once it has the latest version.
-
-Rivendell is now running. If the domain is already in use somewhere else, [docs/design.md](../docs/design.md) §9 has the
-steps to move it.
+At your registrar, list the nameservers of the providers that have copied the zone, and no others. If the domain is in
+use, check first that every record is in Rivendell. [docs/design.md](../docs/design.md) §9 has the full steps for moving
+one.
 
 ## Using Authentik
 
-This gives you single sign-on, and two-factor login if your Authentik asks for it. Do it in place of steps 9.2 to 9.6.
+This gives you single sign-on, and two-factor login if your Authentik asks for it. Do it in place of steps 4.2 to 4.6.
 
 1. In Authentik's admin interface:
    - create a *proxy provider*, in the mode "Forward auth (single application)", with `https://` and the **host name**
-     (step 2) as its external host;
+     as its external host;
    - create an *application* that uses that provider;
    - bind the application to your own user. Otherwise anyone with an account in your Authentik can change your DNS.
 2. The proxy asks an Authentik *outpost* whether you are logged in. Which one depends on where Authentik runs:
@@ -313,8 +208,8 @@ This gives you single sign-on, and two-factor login if your Authentik asks for i
 
    ```sh
    sudo install -d -o 1000 -g 1000 sites/rivendell.example.com.d
-   sudo install -m 644 /data/rivendell/src/deploy/proxy/caddy-proxy-authentik.json \
-       sites/rivendell.example.com.d/10-authentik.json
+   docker run --rm --entrypoint cat quay.io/bfren/rivendell-setup:0.1.0 /setup/proxy/caddy-proxy-authentik.json \
+       | sudo tee sites/rivendell.example.com.d/10-authentik.json > /dev/null
    ```
 
    If the **outpost address** isn't `authentik:9000`, change it in both places in the new file, e.g.:
@@ -323,95 +218,50 @@ This gives you single sign-on, and two-factor login if your Authentik asks for i
    sudo sed -i 's/authentik:9000/authentik-proxy:9000/' sites/rivendell.example.com.d/10-authentik.json
    ```
 
-4. Do step 9.3, but leave out `auth` and `userHeader`.
-5. Run `docker compose up -d`, then do steps 9.4 to 9.6. The check in step 9.5 should print `302`, which sends the
+4. Do step 4.3, but leave out `auth` and `userHeader`.
+5. Run `docker compose up -d`, then do steps 4.4 to 4.6. The check in step 4.5 should print `302`, which sends the
    browser to Authentik.
 
 ## Using Caddy directly
 
-If you run Caddy itself and not bfren/caddy-proxy, do this for step 9:
+If you run Caddy itself and not bfren/caddy-proxy, do this for step 4:
 
-1. Join Caddy's container to the network `rivendell`, as in step 9.1. Nothing else may join it.
-2. Add the lines in `src/deploy/proxy/Caddyfile` to your Caddyfile. Change `rivendell.example.com` to the **host name**
-   (step 2), `me` to the user name that you want, and `<hash>` to what `caddy hash-password` prints for the **password**
-   (step 2).
+1. Join Caddy's container to the network `rivendell`, as in step 4.1. Nothing else may join it.
+2. Add the lines in [`proxy/Caddyfile`](proxy/Caddyfile) to your Caddyfile. Change `rivendell.example.com` to the
+   address that you want to open Rivendell at, `me` to the user name that you want, and `<hash>` to what
+   `caddy hash-password` prints for a long password.
 
    To use Authentik, do steps 1 and 2 of [Using Authentik](#using-authentik), then add
-   `src/deploy/proxy/Caddyfile-authentik` instead. Change the host name, and `authentik:9000`, which is there twice, to
-   the **outpost address**.
-3. Reload Caddy, then do steps 9.5 and 9.6.
+   [`proxy/Caddyfile-authentik`](proxy/Caddyfile-authentik) instead. Change the host name, and `authentik:9000`, which
+   is there twice, to the **outpost address**.
+3. Reload Caddy, then do steps 4.5 and 4.6.
 
 ## Backups
 
 Back up `v/data` at home (the database) and above all `v/named/keys` (the DNSSEC keys, which can't be made again).
 `v/bind` is written again from the database.
 
-## Adding a provider
+## Adding a zone or a provider
 
-Get the first provider working up to step 13 before you add another. These steps add
-[Hurricane Electric](https://dns.he.net), which is free. For another provider, which must support TSIG, change the
-addresses, and `he-xfr`, the name of its key.
+**Another zone:** do steps 5 and 6 again for it. Hetzner and Hurricane Electric want a different key for each zone, and
+a provider in Rivendell has one key, so each zone gets its own entry under **Providers**, such as "Hetzner for
+example.com".
 
-Do them in order. If a zone uses the provider before BIND has its key, BIND refuses the new settings for every zone, and
-Rivendell shows ✗ for home.
+**Another provider,** which must support TSIG:
 
-1. Home, in `/data/rivendell`: make the key. The last command prints it, and the text in quotes after `secret` is the
-   **new TSIG secret**:
+1. Remote: let it in, with every address that it transfers from or takes NOTIFY at:
 
    ```sh
-   docker run --rm --entrypoint tsig-keygen quay.io/bfren/rivendell:0.1.0 -a hmac-sha256 he-xfr \
-       | sudo tee v/keys/he-xfr.key > /dev/null
-   sudo chown root:1000 v/keys/he-xfr.key
-   sudo chmod 640 v/keys/he-xfr.key
-   sudo cat v/keys/he-xfr.key
+   ./rivendell provider 192.0.2.1,192.0.2.2
    ```
 
-2. Home: edit `named.conf`:
-   - below the line for `hetzner-xfr.key`, add `include "/etc/bind/keys/he-xfr.key";`
-   - add `216.218.130.2; 216.218.133.2;` to the `secondaries` list near the top, before its `}`.
-3. Home: check `named.conf`. This must end with `OK`. If it says that a key is not defined, look at steps 1 and 2 again:
+2. Home: make its key. If the provider chooses the name, use that one:
 
    ```sh
-   docker compose run --rm --no-deps --entrypoint named-checkconf bind /etc/bind/named.conf && echo OK
+   ./rivendell provider its-key-name
    ```
 
-4. Home: edit `v/wg/wg-rivendell.conf` with `sudo`, and add `, 216.218.130.2/32, 216.218.133.2/32` to the end of the
-   `AllowedIPs` line. Then load both files:
-
-   ```sh
-   docker compose restart wg
-   ```
-
-5. Remote: allow TCP and UDP 53 from `216.218.130.2` and `216.218.133.2` in the firewall.
-6. Remote, in `/data/rivendell`: add `,216.218.130.2,216.218.133.2` to the end of the `SECONDARIES` line in `.env`. Then
-   load it:
-
-   ```sh
-   docker compose up -d
-   ```
-
-7. In Rivendell, add the provider, with one name or address on each line:
-
-   | Field | Value |
-   |---|---|
-   | **Name** | `Hurricane Electric` |
-   | **Nameserver names** | `ns1.he.net`<br>`ns2.he.net`<br>`ns3.he.net`<br>`ns4.he.net`<br>`ns5.he.net` |
-   | **Nameserver addresses** | `216.218.130.2`<br>`216.218.131.2`<br>`216.218.132.2`<br>`216.66.1.2`<br>`216.66.80.18` |
-   | **Transfer addresses** | `216.218.133.2` |
-   | **Notify addresses** | `216.218.130.2` |
-   | **TSIG key name** | `he-xfr` |
-
-8. Choose it for one zone. After a minute, the list of zones should still show a ✓ for home.
-9. Add that zone at the provider as a secondary, or "slave", zone. Its primary is the **remote IP** (step 2), and its
-   TSIG key is `he-xfr`, hmac-sha256, with the **new TSIG secret**.
-
-Nobody has tried Hurricane Electric with Rivendell yet, so use a spare domain first, and check that:
-
-- its page for adding a zone names the same two addresses, `ns1.he.net` for NOTIFY and `slave.dns.he.net` for transfers.
-  Which does which comes from [its forum](https://forums.he.net/?topic=4371), where the answers differ;
-- it accepts an hmac-sha256 key;
-- it takes the zone before the registrar lists its nameservers. Some users say that it doesn't;
-- it copies changes soon enough. It was said in 2019 to ignore NOTIFY for a zone that changes every hour or more.
+3. Add it to Rivendell and choose it for the zone, then add the zone at the provider.
 
 ## The BIND image
 
@@ -426,36 +276,27 @@ Compose restarts them with it. A reboot needs nothing.
 
 ## Upgrading
 
-1. On each machine, check out the new release, e.g. `v0.2.0`:
+Open this page in the new release, and run this on each machine. It has that release's version in it:
 
-   ```sh
-   git -C src fetch --tags
-   git -C src checkout v0.2.0
-   ```
+```sh
+cd /data/rivendell
+docker run --rm -it --network host -v /data/rivendell:/rivendell \
+    quay.io/bfren/rivendell-setup:0.1.0 upgrade
+docker compose pull
+docker compose up -d --wait
+./rivendell check
+```
 
-2. At home, copy the new files, and see whether `named.conf` has changed. If it has, make the same changes to yours:
+It replaces every file but `.env`, and keeps your keys and settings. If a file was different, the old one is beside it
+as `*.old`.
 
-   ```sh
-   cp src/deploy/primary/docker-compose.yml src/deploy/primary/rivendell.nft .
-   diff named.conf src/deploy/primary/named.conf
-   ```
-
-3. On the remote, copy the new file, and see whether there are new settings to add to `.env`:
-
-   ```sh
-   cp src/deploy/relay/docker-compose.yml .
-   diff .env src/deploy/relay/.env.example
-   ```
-
-4. On each machine, run `docker compose pull`, then `docker compose up -d`.
-
-0.1.0 ran inside the checkout, in `deploy/home` and `deploy/relay`. To move from it, run `docker compose down` there, do
-step 3, and move your files into `/data/rivendell` with `sudo mv`. `wg` and `keys` go in `v`, beside what was already in
-`v`, and `.env` and `named.conf` replace the new ones. Then run `docker compose up -d`.
+0.1.0 ran inside a checkout, in `deploy/home` and `deploy/relay`. To move from it, run `docker compose down` there and
+make `/data/rivendell` as in step 2. Move your files into it with `sudo mv`: `docker-compose.yml`, `named.conf` and
+`.env` at the top, and `wg` and `keys` in `v`, beside what was already in `v`. Then upgrade as above.
 
 ## Checking a change
 
 `./scripts/deploy-check.ps1` builds the images, runs both ends on one machine with a pretend provider, and tests them.
 
-When `Version` changes, change the image versions in both compose files and in this file too. A test fails if they
-differ.
+When `Version` changes, change the image versions in both compose files, `setup/rivendell` and this file too. A test
+fails if they differ.

@@ -4,10 +4,15 @@ All notable changes to Rivendell are listed here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+### Added
+
+- `./rivendell`, a helper for each machine, from the new `rivendell-setup` image. It makes the keys and settings, sets up Hetzner or Hurricane Electric and shows what to enter where, and upgrades the files. `./rivendell check` says what is wrong with a running system, such as a blocked port or a wrong key, and what to do about it ([#65](https://github.com/bfren/rivendell/issues/65)).
+
 ### Changed
 
-- The steps in [deploy/README.md](deploy/README.md) are in the order that they are done in, and put everything in `/data/rivendell`, with the checkout in `src` and all that is mounted in `v`. `deploy/home/` is now `deploy/primary/`, and both `compose.yml` files are now `docker-compose.yml`. See "Upgrading" there before updating from 0.1.0 ([#65](https://github.com/bfren/rivendell/issues/65)).
+- The steps in [deploy/README.md](deploy/README.md) are in the order that they are done in, and put everything in `/data/rivendell`, with all that is mounted in `v`. `deploy/home/` is now `deploy/primary/`, and both `compose.yml` files are now `docker-compose.yml`. See "Upgrading" there before updating from 0.1.0 ([#65](https://github.com/bfren/rivendell/issues/65)).
 - The files in `deploy/` and the docs use generic names: the machine that runs the relay is "the remote", not galadriel, and the Caddy example uses `rivendell.example.com` ([#65](https://github.com/bfren/rivendell/issues/65)).
+- `named.conf` includes every key in `v/keys`, and the providers' addresses are only in `SECONDARIES` on the remote, not at home as well ([#65](https://github.com/bfren/rivendell/issues/65)).
 - The deploy steps use [bfren/caddy-proxy](https://github.com/bfren/docker-caddy-proxy) 2.1 with a password login. `deploy/proxy/` has what to add to use Authentik, or Caddy itself ([#65](https://github.com/bfren/rivendell/issues/65)).
 
 ## [0.1.0] - 2026-12-22
