@@ -3,7 +3,7 @@
     <label class="form-label" for="{~ field.Key ~}">{~ field.Label ~}</label>
     {~@ /if ~}
     {~@ if field.Kind == FieldKind.Select ~}
-    <select class="form-select{~ invalid ~}" id="{~ field.Key ~}" name="{~ field.Key ~}"{~ H.Attr("autofocus", field.Focus) ~}{~ H.Attr("hx-get", field.ReloadUrl) ~} hx-include="closest form">
+    <select class="form-select{~ invalid ~}" id="{~ field.Key ~}" name="{~ field.Key ~}"{~ H.Attr("autofocus", field.Focus) ~}{~ H.Attr("hx-get", field.ReloadUrl) ~} hx-include="closest form" hx-sync="#main:replace">
         {~@ each choice in field.Choices ~}
         <option value="{~ choice.Value ~}"{~ H.Attr("selected", choice.Selected) ~}>{~ choice.Label ~}</option>
         {~@ /each ~}
@@ -12,7 +12,7 @@
     <div class="{~ invalid ~}" id="{~ field.Key ~}">
         {~@ each choice in field.Choices ~}
         <label class="form-check">
-            <input class="form-check-input" type="checkbox" id="{~ field.Key ~}-{~ choice.Value ~}" name="{~ field.Key ~}" value="{~ choice.Value ~}"{~ H.Attr("autofocus", field.Focus) ~}{~ H.Attr("checked", choice.Selected) ~}{~ H.Attr("hx-get", field.ReloadUrl) ~} hx-include="closest form">
+            <input class="form-check-input" type="checkbox" id="{~ field.Key ~}-{~ choice.Value ~}" name="{~ field.Key ~}" value="{~ choice.Value ~}"{~ H.Attr("autofocus", field.Focus) ~}{~ H.Attr("checked", choice.Selected) ~}{~ H.Attr("hx-get", field.ReloadUrl) ~} hx-include="closest form" hx-sync="#main:replace">
             <span class="form-check-label">{~ choice.Label ~}</span>
         </label>
         {~@ /each ~}

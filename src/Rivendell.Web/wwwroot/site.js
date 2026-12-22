@@ -20,7 +20,18 @@ if (navigator.clipboard) {
 
 // Editing in place (#75). Opening a form closes any other, because saving one would lose what was typed in the rest.
 document.addEventListener("htmx:before:request", (e) => {
-  if (!e.detail.ctx.sourceElement.matches("[data-open]")) return;
+  const { ctx } = e.detail;
+  if (!ctx.sourceElement.matches("[data-open], [data-close]")) return;
+  const opens = ctx.sourceElement.matches("[data-open]");
+  // the reply to a save or a delete replaces every record, so it would lose what was typed since
+  if (opens && document.querySelector("form.htmx-request")) return e.preventDefault();
+  // a refused save shows errors on other records too, which must go with its form, so load every record again
+  if (document.querySelector("td .text-danger")) {
+    ctx.target = document.getElementById("main");
+    ctx.select = "#main";
+    return;
+  }
+  if (!opens) return;
   document.querySelectorAll("[data-close]").forEach((x) => x.click());
 });
 
@@ -51,6 +62,8 @@ document.addEventListener("htmx:finally:swap", () => {
   const field = document.activeElement?.closest("[id^=record-] [autofocus]");
   field?.closest("[id^=record-]").scrollIntoView({ block: "nearest" });
   field?.closest(".mb-3").scrollIntoView({ block: "nearest" });
+  // what is wrong is at the top of the form if it isn't about a field
+  if (!field?.matches(".is-invalid")) field?.form.querySelector(".alert-danger")?.scrollIntoView({ block: "nearest" });
 });
 
 // The browser sends a form again if its button is clicked twice, and shows only the second reply: "There is already a
