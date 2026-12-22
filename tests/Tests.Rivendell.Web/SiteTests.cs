@@ -276,7 +276,7 @@ public sealed class SiteTests : IAsyncLifetime
 		Assert.Contains(row, page);
 		Assert.Contains(row, editing);
 		Assert.Contains($"href=\"{record}\" hx-get=\"{record}\"", page);
-		Assert.Contains($"hx-get=\"/zones/{zone.Id}\" data-close", editing);
+		Assert.Matches($"hx-get=\"/zones/{zone.Id}\"[^>]* data-close", editing);
 		Assert.Matches($"<form[^>]+hx-post=\"{record}\" hx-target=\"#main\"", editing);
 		Assert.Contains("id=\"record-new\"", page);
 		Assert.Contains("id=\"record-new\"", adding);
@@ -305,6 +305,27 @@ public sealed class SiteTests : IAsyncLifetime
 			copied);
 		Assert.Contains("data-copy-from=\"zone-text\"", file);
 		Assert.Contains("<pre id=\"zone-text\">", file);
+	}
+
+	// their replies replace the same row, so the last click must win, or a form could open again after Cancel. The address
+	// is the form's own if it was opened as a page (#75)
+	[Fact]
+	public async Task Cancel_Shares_A_Queue_With_The_Fields_That_Load_The_Form_Again()
+	{
+		// Arrange
+		using var client = await StartAsync();
+		var zone = await SaveZoneAsync();
+
+		// Act
+		var page = await client.GetStringAsync($"/zones/{zone.Id}/records/new", Ct);
+
+		// Assert
+		var cancel = Assert.Single(Regex.Matches(page, "<a [^>]*data-close")).Value;
+		Assert.Contains("hx-sync=\"#main:replace\"", cancel);
+		Assert.Contains("hx-replace-url=\"true\"", cancel);
+		var reloads = Regex.Matches(page, "<(input|select)[^>]* hx-get=[^>]*").Select(x => x.Value).ToArray();
+		Assert.NotEmpty(reloads);
+		Assert.All(reloads, x => Assert.Contains("hx-sync=\"#main:replace\"", x));
 	}
 
 	[Theory]
