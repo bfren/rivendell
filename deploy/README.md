@@ -6,7 +6,7 @@ cloud server. [docs/design.md](../docs/design.md) §3 says why it is like this.
 | Folder | Where | What |
 |---|---|---|
 | `relay/` | remote | The relay: WireGuard, a firewall, the check that home answers, and home's current address |
-| `rivendell/` | home | WireGuard, BIND and the app, in one container network with a firewall |
+| `primary/` | home | WireGuard, BIND and the app, in one container network with a firewall |
 | `wireguard/` | home and remote | Example configurations for both ends of the tunnel |
 
 Do steps 1 to 12 in order. Each heading says which machine the step is on: **remote** or **home**. Run the commands as
@@ -44,7 +44,7 @@ git clone --branch v0.1.0 https://github.com/bfren/rivendell.git
 cd rivendell/deploy
 ```
 
-You are now in the `deploy` folder. `ls` should show `relay`, `rivendell` and `wireguard`.
+You are now in the `deploy` folder. `ls` should show `primary`, `relay` and `wireguard`.
 
 ## Step 4 (home): make home's keys
 
@@ -72,11 +72,11 @@ It prints the **remote private key** and the **remote public key**.
 
 ## Step 6 (home): fill in the tunnel's settings
 
-1. From the `deploy` folder (step 3), go into the `rivendell` folder inside it, and make the settings file, which only
+1. From the `deploy` folder (step 3), go into the `primary` folder inside it, and make the settings file, which only
    root can read:
 
    ```sh
-   cd rivendell
+   cd primary
    install -d -m 700 v/wg
    install -m 600 ../wireguard/home.conf.example v/wg/wg-rivendell.conf
    ```
@@ -185,8 +185,8 @@ steps to move it.
 
 ## Backups
 
-Back up `rivendell/v/data` (the database) and above all `rivendell/v/named/keys` (the DNSSEC keys, which can't be made
-again). `rivendell/v/bind` is written again from the database.
+Back up `primary/v/data` (the database) and above all `primary/v/named/keys` (the DNSSEC keys, which can't be made
+again). `primary/v/bind` is written again from the database.
 
 ## Adding a provider
 
@@ -195,21 +195,21 @@ in three places, which must match:
 
 - `SECONDARIES` in `relay/.env`, on the remote;
 - `AllowedIPs` in `v/wg/wg-rivendell.conf`, at home;
-- the `secondaries` ACL in `rivendell/named.conf`.
+- the `secondaries` ACL in `primary/named.conf`.
 
 Then, using a key name of its own in place of `hetzner-xfr`:
 
 1. Allow the addresses in the remote's firewall, as in step 11.
-2. Make its key, as in step 7, and add an `include` line for it to `rivendell/named.conf`.
+2. Make its key, as in step 7, and add an `include` line for it to `primary/named.conf`.
 3. On the remote, in `relay/`, run `docker compose up -d`.
-4. At home, in `rivendell/`, run `docker compose restart wg`.
+4. At home, in `primary/`, run `docker compose restart wg`.
 5. Add the provider to Rivendell, as in step 9, and choose it for each zone that it should serve.
 6. Add those zones at the provider, as in step 12.
 
 ## The BIND image
 
 BIND runs from `quay.io/bfren/bind`. [Its README](https://github.com/bfren/docker-bind#readme) says how it treats the
-files that it is given, and what to do if it doesn't start. At each start it gives everything in `rivendell/v/named` to
+files that it is given, and what to do if it doesn't start. At each start it gives everything in `primary/v/named` to
 its own user, so keep nothing else there.
 
 ## Restarting
@@ -220,10 +220,10 @@ Compose restarts them with it. A reboot needs nothing.
 ## Upgrading
 
 On each machine, check out the new release's tag, then run `docker compose pull` and `docker compose up -d`.
-If you have edited `rivendell/named.conf`, run `git stash` before the checkout and `git stash pop` after it, to keep
+If you have edited `primary/named.conf`, run `git stash` before the checkout and `git stash pop` after it, to keep
 your changes.
 
-From 0.1.0, the folders must also be moved, because `rivendell/` was called `home/`, and `wg` and `keys` weren't in `v`.
+From 0.1.0, the folders must also be moved, because `primary/` was called `home/`, and `wg` and `keys` weren't in `v`.
 Run `docker compose down` in `relay/` and in `home/` before the checkout. After it, and before `docker compose up -d`,
 run these in `deploy/`:
 
@@ -233,9 +233,9 @@ mkdir -p relay/v
 mv relay/wg relay/v/wg
 
 # at home
-mv home/v rivendell/v
-mv home/wg rivendell/v/wg
-mv home/keys rivendell/v/keys
+mv home/v primary/v
+mv home/wg primary/v/wg
+mv home/keys primary/v/keys
 ```
 
 ## Checking a change

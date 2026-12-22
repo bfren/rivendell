@@ -6,7 +6,7 @@ All notable changes to Rivendell are listed here. The format follows [Keep a Cha
 
 ### Changed
 
-- The steps in [deploy/README.md](deploy/README.md) are in the order that they are done in, `deploy/home/` is now `deploy/rivendell/`, and `wg` and `keys` are now in `v`: see "Upgrading" there before updating from 0.1.0 ([#65](https://github.com/bfren/rivendell/issues/65)).
+- The steps in [deploy/README.md](deploy/README.md) are in the order that they are done in, `deploy/home/` is now `deploy/primary/`, and `wg` and `keys` are now in `v`: see "Upgrading" there before updating from 0.1.0 ([#65](https://github.com/bfren/rivendell/issues/65)).
 - The files in `deploy/` and the docs use generic names: the machine that runs the relay is "the remote", not galadriel, and the Caddy example uses `rivendell.example.com` ([#65](https://github.com/bfren/rivendell/issues/65)).
 
 ## [0.1.0] - 2026-12-22

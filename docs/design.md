@@ -134,7 +134,7 @@ The tunnel is a way into home from a public machine. Whoever controls the remote
 
 WireGuard, BIND and the app share one container's network (`network_mode: service:wg`). BIND can then listen on `10.18.7.2`, and the app can use rndc on loopback. No ports are published on the home host, so the tunnel can't reach the host or the LAN, and the LAN can't reach BIND or the app. Only Caddy reaches the app, over a Docker network that holds nothing else (§4.10).
 
-The rules loaded in that network are in [`deploy/rivendell/rivendell.nft`](../deploy/rivendell/rivendell.nft).
+The rules loaded in that network are in [`deploy/primary/rivendell.nft`](../deploy/primary/rivendell.nft).
 
 - **The filter is needed even though nothing else is published**, because the app listens in the same network and the tunnel could otherwise reach it.
 - **Load the rules before the tunnel starts**, and stop the container if they fail to load, as on the relay (§3.3).
@@ -168,7 +168,7 @@ The same provider IP list appears in the remote's nftables set, home's `AllowedI
 
 ### 3.4 Home BIND (primary + signer)
 
-The configuration is [`deploy/rivendell/named.conf`](../deploy/rivendell/named.conf).
+The configuration is [`deploy/primary/named.conf`](../deploy/primary/named.conf).
 
 Rendered `zones.conf`, one block per zone:
 

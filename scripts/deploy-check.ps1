@@ -38,7 +38,7 @@ $version = (Get-Content Version -Raw).Trim()
 $relayImage = "$registry/rivendell-relay:$version"
 $tunnelImage = "$registry/rivendell-tunnel:$version"
 $appImage = "$registry/rivendell:$version"
-$bind = (Select-String 'image: (.+/bind:.+)' deploy/rivendell/compose.yml).Matches[0].Groups[1].Value # the one home will run
+$bind = (Select-String 'image: (.+/bind:.+)' deploy/primary/compose.yml).Matches[0].Groups[1].Value # the one home will run
 $dind = 'docker:29-dind'
 $remote = '198.51.100.10'
 $homeIp = '198.51.100.20'
@@ -148,7 +148,7 @@ try {
     $relayKey = & $key
     $homeKey = & $key
     Invoke-In 'check-home' @"
-cd /rivendell/deploy/rivendell
+cd /rivendell/deploy/primary
 install -d -m 700 v/wg
 install -m 600 ../wireguard/home.conf.example v/wg/wg-rivendell.conf
 sed -i -e 's|<home-private>|$($homeKey[0])|' -e 's|<remote-public>|$($relayKey[1])|' -e 's|<remote-ipv4>|$remote|' \
@@ -209,7 +209,7 @@ docker compose up -d --no-build --wait
     Assert-That 'BIND loads a new zone' ($saved -match 'example.com' -and $saved -notmatch 'BIND has not been told yet') $saved
 
     Write-Host '== The provider' -ForegroundColor Cyan
-    $tsig = Invoke-In 'check-home' 'cat /rivendell/deploy/rivendell/v/keys/hetzner-xfr.key'
+    $tsig = Invoke-In 'check-home' 'cat /rivendell/deploy/primary/v/keys/hetzner-xfr.key'
     $secret = [regex]::Match($tsig, 'secret "([^"]+)"').Groups[1].Value
     Invoke-In 'check-provider' @"
 mkdir -p /zones /www/cgi-bin
@@ -279,7 +279,7 @@ httpd -p 80 -h /www
 
     Write-Host '== Restarts' -ForegroundColor Cyan
     $soa = "dig +short +tries=1 +time=2 @$remote SOA example.com"
-    Invoke-In 'check-home' 'cd /rivendell/deploy/rivendell && docker compose restart wg' | Out-Null
+    Invoke-In 'check-home' 'cd /rivendell/deploy/primary && docker compose restart wg' | Out-Null
     Wait-For 'the provider gets answers after WireGuard restarts' 'check-provider' $soa 'ns1.example.net'
     Wait-For 'and so does the app' 'check-home' 'wget -S -qO- http://127.0.0.1/ 2>&1' '401'
 
