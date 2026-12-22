@@ -74,6 +74,25 @@ public sealed class SiteTests : IAsyncLifetime
 		Assert.Equal(["/healthz"], answered);
 	}
 
+	// Guard refuses every other file too, so a page that asked for one would look broken (#66)
+	[Fact]
+	public async Task The_Page_For_No_User_Says_What_To_Do_And_Needs_Nothing_Else()
+	{
+		// Arrange
+		using var client = await StartAsync(user: "");
+
+		// Act
+		using var response = await client.GetAsync("/", Ct);
+
+		// Assert
+		var page = await response.Content.ReadAsStringAsync(Ct);
+		Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+		Assert.Contains("You're not logged in", page);
+		Assert.Contains("aria-label=\"Rivendell\"", page);
+		Assert.DoesNotContain("<nav", page);
+		Assert.Equal(["href=\"data:,\""], Regex.Matches(page, "(?:href|src|url\\()[^ >]*").Select(x => x.Value));
+	}
+
 	[Fact]
 	public async Task Every_File_That_The_Layout_And_Its_Styles_Use_Is_Served()
 	{
