@@ -1,17 +1,7 @@
 name: AOT smoke test
 
 on:
-  pull_request:
-    paths:
-      - 'src/**'
-      - 'overlay/**'
-      - 'scripts/aot-check.ps1'
-      - '.dockerignore'
-      - '.editorconfig' # the image build checks code style too
-      - 'Directory.Packages.props'
-      - 'Dockerfile'
-      - 'Version'
-      - '.github/workflows/aot-smoke.yml'
+  pull_request: # no paths filter: main requires this check, and a PR that didn't start it could never merge
   workflow_dispatch:
 
 concurrency: # a newer push cancels the superseded run

@@ -238,13 +238,13 @@ The **second provider** isn't chosen yet (§11). It must also serve pre-signed D
 | Area | Choice |
 |---|---|
 | Runtime | .NET 11, **Native AOT from day one** (`PublishAot=true`, warnings treated as errors) |
-| Host | **Merlin** (currently `1.0.0-rc.3`), on ASP.NET Core's Kestrel |
+| Host | **Merlin** (currently `1.0.0-rc.4`), on ASP.NET Core's Kestrel |
 | HTML templates | Merlin's `.plume` files, compiled to C#. Templates are logic-free. |
 | Interactivity | htmx 4, vendored and pinned (no CDN) |
 | CSS (v1) | Tabler (MIT), vendored and pinned. **Sassy in v2.** |
 | Icons | Bootstrap Icons, vendored SVG sprite |
 | Fonts | Inter for text and Outfit for headings, vendored and pinned. Inter's alternative letters are used throughout: they tell I from l and O from 0, so record data needs no monospaced font ([#53](https://github.com/bfren/rivendell/issues/53)) |
-| Style | Functional core, imperative shell; Wrap `Result`/`Maybe` throughout. Needs **Wrap 3.0** (currently `3.0.0-rc.3`, which Merlin needs): 2.0.0 fails the AOT publish with a trim warning (IL2090 in `F.Format`). |
+| Style | Functional core, imperative shell; Wrap `Result`/`Maybe` throughout. Needs **Wrap 3.0** (currently `3.0.0-rc.4`, which Merlin needs): 2.0.0 fails the AOT publish with a trim warning (IL2090 in `F.Format`). |
 | Storage | SQLite (WAL) via **Microsoft.Data.Sqlite with hand-written mapping functions** (no Dapper: its AOT generator's status on current .NET is unclear, and six tables don't need it) |
 | DI | None: `Composition` builds the few objects the host needs by hand. Pure.DI was dropped, because it put its whole API, with 250 broken doc links, into our assembly for very little wiring. DryIoc was tried, and gives trim and AOT warnings ([#20](https://github.com/bfren/rivendell/issues/20)) |
 | DNS status checks | `dig` as a process (alongside `named-checkzone`, `named-compilezone` and `rndc`) |
@@ -279,7 +279,7 @@ rivendell/
 
 `Rivendell.Domain` has no IO and no clock. Time, the current serial and so on are passed in. `Rivendell.App` references no ASP.NET types. Only `Rivendell.Web` refers to Merlin (§4.11).
 
-Shared files (EditorConfig, build settings, workspace, GitHub workflows) follow the other bfren .NET repositories. Rivendell has no `Pack.csproj` or `publish.yml`, because it ships as a container and not as NuGet packages ([#8](https://github.com/bfren/rivendell/issues/8)).
+Shared files (EditorConfig, build settings, workspace, GitHub workflows) follow the other bfren .NET repositories. Rivendell has no `Pack.csproj`, because it ships as Docker images and not as NuGet packages. Publishing a release builds the three images (`rivendell`, `rivendell-relay` and `rivendell-tunnel`) with bfren/dotnet's shared `docker.yml`, and the compose files in `deploy/` use them, pinned to the version ([#61](https://github.com/bfren/rivendell/issues/61)).
 
 ### 4.3 Data model (SQLite)
 

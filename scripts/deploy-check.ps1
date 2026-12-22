@@ -33,6 +33,10 @@ if (-not (Get-Command docker -ErrorAction SilentlyContinue) -and (Get-Command ws
 }
 
 $registry = 'quay.io/bfren'
+$version = (Get-Content Version -Raw).Trim()
+$relayImage = "$registry/rivendell-relay:$version"
+$tunnelImage = "$registry/rivendell-tunnel:$version"
+$appImage = "$registry/rivendell:$version"
 $bind = (Select-String 'image: (.+/bind:.+)' deploy/home/compose.yml).Matches[0].Groups[1].Value # the one home will run
 $dind = 'docker:29-dind'
 $galadriel = '198.51.100.10'
@@ -73,11 +77,11 @@ function Remove-All {
 
 if (-not $NoBuild) {
     Write-Host '== Images' -ForegroundColor Cyan
-    docker build -t "$registry/rivendell-relay" --target relay -f deploy/relay/Dockerfile .
+    docker build -t $relayImage --target relay -f deploy/relay/Dockerfile .
     if ($LASTEXITCODE -ne 0) { throw 'The relay image could not be built.' }
-    docker build -t "$registry/rivendell-tunnel" --target tunnel -f deploy/relay/Dockerfile .
+    docker build -t $tunnelImage --target tunnel -f deploy/relay/Dockerfile .
     if ($LASTEXITCODE -ne 0) { throw 'The tunnel image could not be built.' }
-    docker build -t "$registry/rivendell" .
+    docker build -t $appImage .
     if ($LASTEXITCODE -ne 0) { throw 'The app image could not be built.' }
     docker pull --quiet $bind
     if ($LASTEXITCODE -ne 0) { throw 'The BIND image could not be pulled.' }
@@ -100,13 +104,13 @@ foreach ($change in $bad) {
     foreach ($key in $change.Keys) { $settings[$key] = $change[$key] }
     $run = $settings.GetEnumerator() | ForEach-Object { '-e', "$($_.Key)=$($_.Value)" }
     # it has no tunnel configuration, so it stops in any case: what matters is that it got no further than this
-    $log = (docker run --rm --cap-drop ALL --cap-add NET_ADMIN @run "$registry/rivendell-relay" 2>&1) -join "`n"
+    $log = (docker run --rm --cap-drop ALL --cap-add NET_ADMIN @run $relayImage 2>&1) -join "`n"
     $key = @($change.Keys)[0]
     Assert-That "refuses $key '$($change[$key])'" `
         ($log -match 'Terminating container' -and $log -notmatch 'Loading the firewall') $log
 }
 $run = $good.GetEnumerator() | ForEach-Object { '-e', "$($_.Key)=$($_.Value)" }
-$log = (docker run --rm --cap-drop ALL @run "$registry/rivendell-relay" 2>&1) -join "`n"
+$log = (docker run --rm --cap-drop ALL @run $relayImage 2>&1) -join "`n"
 Assert-That 'stops before the tunnel if the firewall is not loaded' `
     ($log -match 'Loading the firewall' -and $log -match 'Terminating container' -and $log -notmatch 'Starting the tunnel') $log
 
@@ -127,8 +131,8 @@ try {
         docker exec "check-$name" mkdir -p /rivendell
         docker cp --quiet deploy "check-${name}:/rivendell/deploy"
     }
-    $images = @{ galadriel = "$registry/rivendell-relay"
-        home = "$registry/rivendell-tunnel $registry/rivendell $bind caddy:2" }
+    $images = @{ galadriel = $relayImage
+        home = "$tunnelImage $appImage $bind caddy:2" }
     foreach ($name in $images.Keys) {
         docker run --rm -v /var/run/docker.sock:/var/run/docker.sock --entrypoint sh $dind `
             -c "docker save $($images[$name]) | docker exec -i check-$name docker load"
@@ -136,7 +140,7 @@ try {
     }
 
     # the steps in deploy/README.md, with the pretend provider in place of Hetzner
-    $key = { (Invoke-In 'check-galadriel' "docker run --rm --entrypoint sh $registry/rivendell-relay -c 'k=`$(wg genkey); echo `$k; echo `$k | wg pubkey'") -split "`n" }
+    $key = { (Invoke-In 'check-galadriel' "docker run --rm --entrypoint sh $relayImage -c 'k=`$(wg genkey); echo `$k; echo `$k | wg pubkey'") -split "`n" }
     $relayKey = & $key
     $homeKey = & $key
     Invoke-In 'check-galadriel' @"

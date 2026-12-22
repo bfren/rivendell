@@ -1,0 +1,30 @@
+# Changelog
+
+All notable changes to Rivendell are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+## [Unreleased]
+
+## [0.1.0] - 2026-12-22
+
+The first release. Versions before 1.0 may change without notice. It runs on Merlin 1.0.0-rc.4 and Wrap 3.0.0-rc.4, and v1 follows once a real domain has run on it for a week ([design §10](docs/design.md#10-delivery)).
+
+### Added
+
+- Zones and their A, AAAA, CNAME, MX, TXT, SRV and CAA records can be added, edited and removed. Every change is checked against the zone rules, and each problem is shown beside its record and field (#4, #5, #16).
+- A single background publisher checks each zone file and `zones.conf` with BIND's tools, swaps them in, saves a snapshot and tells BIND with `rndc`. If a step fails, the database, the files and BIND still agree (#6, #11).
+- Zones, records, providers and snapshots are kept in SQLite, whose migrations run at start-up (#10).
+- Providers can be listed, added and edited. Each must have a TSIG key, and changing one publishes every zone that uses it again (#13, #16, #41).
+- A zone can be imported from a pasted zone file or AXFR output, with a preview of the records and of what was left out or changed (#17).
+- Each zone has a history page that lists every published version, shows its zone file, and can restore its records (#18).
+- The zones show whether home BIND and each provider serve the latest serial, and whether the registrar lists the right nameservers (#27).
+- Records marked DDNS follow home's IPv4 address, which the app asks the relay for every minute (#37).
+- Every request needs the proxy's user header, except `/healthz`, and changes sent from other sites are refused. Every failure a page shows is also logged (#16, #47, #50).
+- When there are no providers or zones, the zones and providers pages say what to do next (#56).
+- A logo and favicon, with Inter for text and Outfit for headings, vendored and pinned (#53).
+- A Native AOT container image on `bfren/alpine-s6`, which runs the app as `www` (UID 1000) and lets BIND write signed zones in the shared `zones/` folder (#22, #28, #29).
+- When the app stops, it also stops any of BIND's tools that it is running (#55).
+- `deploy/` has the files to run the relay on galadriel, and WireGuard, BIND (`quay.io/bfren/bind:1.0`) and the app at home (#34, #36, #45). See [deploy/README.md](deploy/README.md).
+- Publishing a release builds the `rivendell`, `rivendell-relay` and `rivendell-tunnel` images for amd64 and arm64, and pushes them to Quay.io and Docker Hub. The compose files in `deploy/` use them, pinned to the version (#61).
+
+[Unreleased]: https://github.com/bfren/rivendell/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/bfren/rivendell/releases/tag/v0.1.0

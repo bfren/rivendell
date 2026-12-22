@@ -9,7 +9,8 @@ Everything needed to run Rivendell on two machines. [docs/design.md](../docs/des
 | `wireguard/` | | Example configurations for both ends of the tunnel |
 
 Both machines need Docker with Compose, a Linux kernel with WireGuard (5.6 or later), and a checkout of this
-repository, because the images are built from it.
+repository at a release's tag, e.g. `v0.1.0`. The compose files use that release's images, from Quay.io, for amd64 and
+arm64. `main` may already name a version that isn't released yet.
 
 The addresses that the providers transfer from, and those that they take NOTIFY at if they are different, are in three
 places, which must match: `SECONDARIES` in `relay/.env`, `AllowedIPs` in home's `wg-rivendell.conf`, and the
@@ -17,14 +18,14 @@ places, which must match: `SECONDARIES` in `relay/.env`, `AllowedIPs` in home's 
 
 ## 1. Images and WireGuard keys
 
-In `relay/` on galadriel, and in `home/` at home, build the images with `docker compose build`. On galadriel, make `.env`
+In `relay/` on galadriel, and in `home/` at home, get the images with `docker compose pull`. On galadriel, make `.env`
 first (below).
 
 Then make a pair of WireGuard keys for each end. The first line is the private key, which never leaves its machine. At
 home, the image is `rivendell-tunnel`.
 
 ```sh
-docker run --rm --entrypoint sh quay.io/bfren/rivendell-relay -c 'k=$(wg genkey); echo "$k"; echo "$k" | wg pubkey'
+docker run --rm --entrypoint sh quay.io/bfren/rivendell-relay:0.1.0 -c 'k=$(wg genkey); echo "$k"; echo "$k" | wg pubkey'
 ```
 
 ## 2. galadriel
@@ -49,7 +50,7 @@ In `home/`:
 
    ```sh
    mkdir -p keys v/data v/bind v/named
-   keygen="docker run --rm --entrypoint tsig-keygen quay.io/bfren/rivendell -a hmac-sha256"
+   keygen="docker run --rm --entrypoint tsig-keygen quay.io/bfren/rivendell:0.1.0 -a hmac-sha256"
    $keygen hetzner-xfr > keys/hetzner-xfr.key
    $keygen rndc-key > keys/rndc.key
    chown root:1000 keys/*.key
@@ -77,6 +78,14 @@ user, so keep nothing else there.
 Use `docker compose restart wg`, not `docker restart`: BIND and the app use the WireGuard container's network, so Compose
 restarts them with it. A reboot needs nothing.
 
+## Upgrading
+
+On each machine, check out the new release's tag, then run `docker compose pull` and `docker compose up -d`.
+If you have edited `home/named.conf`, run `git stash` before the checkout and `git stash pop` after it, to keep your
+changes.
+
 ## Checking a change
 
-`./scripts/deploy-check.ps1` runs both ends on one machine, with a pretend provider, and tests them.
+`./scripts/deploy-check.ps1` builds the images, runs both ends on one machine with a pretend provider, and tests them.
+
+When `Version` changes, change the image versions in both compose files and in this file too. A test fails if they differ.
