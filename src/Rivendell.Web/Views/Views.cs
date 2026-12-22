@@ -86,6 +86,9 @@ internal static partial class Views
 	[Template("import")]
 	private static partial Html ImportBody(ImportPage page);
 
+	[Template("no-user")]
+	public static partial Html NoUser();
+
 	[Template("open-link")]
 	private static partial Html OpenLink(string css, string url, string label, string place);
 

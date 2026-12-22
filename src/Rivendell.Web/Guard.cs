@@ -39,6 +39,6 @@ internal static class Guard
 		|| !string.IsNullOrWhiteSpace(ctx.Request.Headers[access.UserHeader])
 			? next(ctx)
 			: Respond
-				.Page(Views.Error(401, "This request did not come through the proxy"), Status.Unauthorised)
+				.Page(Views.NoUser(), Status.Unauthorised)
 				.BindAsync(reply => reply.WriteAsync(ctx.Response, NoJson, ctx.RequestAborted));
 }
