@@ -38,21 +38,21 @@
         </div>
     </div>
     {~# site.js fills these in and shows them (#81, #83). Popups are in the middle, because a record's buttons are on
-        the right and a form's are on the left ~}
+        the right and a form's are on the left. They don't fade, or one that is still closing could close again after it is shown ~}
     <div class="toast-container position-fixed bottom-0 start-50 translate-middle-x p-3">
-        <div class="toast w-auto mx-auto" id="done" role="status" data-bs-delay="3000">
+        <div class="toast w-auto mx-auto" id="done" role="status" data-bs-animation="false" data-bs-delay="3000">
             <div class="toast-body text-green">
                 <svg class="icon" aria-hidden="true"><use href="/lib/bootstrap-icons/bootstrap-icons.svg#check2"></use></svg>
                 <span data-text></span>
             </div>
         </div>
-        <div class="toast w-auto mx-auto" id="busy" role="status" data-bs-autohide="false">
+        <div class="toast w-auto mx-auto" id="busy" role="status" data-bs-animation="false" data-bs-autohide="false">
             <div class="toast-body">
                 <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
                 <span data-text></span>
             </div>
         </div>
-        <div class="toast" id="failed" role="alert" data-bs-autohide="false">
+        <div class="toast" id="failed" role="alert" data-bs-animation="false" data-bs-autohide="false">
             <div class="toast-header">
                 <strong class="me-auto text-danger">Something went wrong</strong>
                 <button class="btn-close" type="button" data-bs-dismiss="toast" aria-label="Close"></button>

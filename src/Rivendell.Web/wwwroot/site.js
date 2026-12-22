@@ -27,6 +27,7 @@ let limit = null;
 function block(text) {
   focused = document.activeElement;
   content.inert = true;
+  closePopups(); // they are about an earlier change
   clearTimeout(waiting);
   waiting = setTimeout(() => popup("busy", text), 300);
 }
@@ -35,7 +36,7 @@ function unblock() {
   content.inert = false;
   clearTimeout(waiting);
   clearTimeout(limit);
-  tabler.Toast.getInstance(document.getElementById("busy"))?.hide();
+  tabler.Toast.getInstance(document.getElementById("busy"))?.hide(); // only this, because an error may be on already
   if (document.activeElement === document.body && focused?.isConnected) focused.focus({ preventScroll: true });
 }
 document.addEventListener("htmx:before:request", (e) => {
@@ -137,9 +138,12 @@ document.addEventListener("keydown", (e) => {
   e.target.form.requestSubmit();
 });
 
-// Popups (#81), one at a time, because the other was about an earlier try
+// Popups (#81), one at a time
+function closePopups() {
+  document.querySelectorAll(".toast").forEach((x) => tabler.Toast.getInstance(x)?.hide());
+}
 function popup(id, text) {
-  document.querySelectorAll(`.toast:not(#${id})`).forEach((x) => tabler.Toast.getInstance(x)?.hide());
+  closePopups();
   const toast = document.getElementById(id);
   toast.querySelector("[data-text]").textContent = text;
   tabler.Toast.getOrCreateInstance(toast).show();
@@ -161,9 +165,18 @@ document.addEventListener("htmx:finally:request", showDone);
 // An error leaves the page as it is, so that what was typed isn't lost. A refused save (422) isn't an error: it is the
 // form again, with what is wrong with it. If the change worked and only the page after it failed, say that, or it might
 // be sent again
-function failed(message) {
+function failed(field, message) {
   const done = takeDone();
+  putBack(field);
   popup("failed", done ? `${done}, but the page couldn't be shown again. Load it again to see the change.` : message);
+}
+// A field that loads the form again goes back to what it was, because the other fields are still for that: the address of
+// an A record could be saved as the text of a TXT record
+function putBack(field) {
+  if (field.matches("select")) {
+    for (const x of field.options) x.selected = x.defaultSelected;
+    tabler.Combobox.getInstance(field)?.sync();
+  } else if (field.matches("[type=checkbox]")) field.checked = field.defaultChecked;
 }
 document.addEventListener("htmx:after:request", (e) => {
   const { response, text } = e.detail.ctx;
@@ -171,12 +184,14 @@ document.addEventListener("htmx:after:request", (e) => {
   e.preventDefault();
   const page = new DOMParser().parseFromString(text, "text/html");
   // the page for a request with no user has no alert (no-user.plume)
-  failed(page.querySelector("#main .alert > div, #main > p")?.textContent.trim() ?? `Error ${response.status}`);
+  const message = page.querySelector("#main .alert > div, #main > p")?.textContent.trim();
+  failed(e.detail.ctx.sourceElement, message ?? `Error ${response.status}`);
 });
 document.addEventListener("htmx:error", (e) => {
   const { ctx } = e.detail;
   if (!ctx) return;
   failed(
+    ctx.sourceElement,
     ctx.request.method === "POST"
       ? "Rivendell didn't answer, so this may not have been saved. Load the page again to check."
       : "Rivendell didn't answer. Try again, or load the page again in case you have been logged out.",
