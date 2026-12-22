@@ -279,10 +279,12 @@ cp -p /tmp/conf.json ssl/conf.json
     Invoke-In 'check-home' 'cd /data/rivendell && docker compose restart bind' | Out-Null
     $unused = [regex]::Match((Invoke-In 'check-home' 'cat /data/rivendell/v/keys/unused-key.key'), 'secret "([^"]+)"').Groups[1].Value
     Wait-For 'home answers again' 'check-provider' "dig +short +tries=1 +time=2 @$remote SOA example.com" 'ns1.example.net'
+    # one at a time, because only the last refusal for a zone is shown
     Invoke-In 'check-provider' "dig +tries=1 +time=3 @$remote AXFR example.com || true" | Out-Null
-    Invoke-In 'check-provider' "${axfr}:strange-key:$unused || true; ${axfr}:unused-key:$unused || true" | Out-Null
     $told = Invoke-In 'check-home' $check
     Assert-That 'check finds a provider that uses no key' ($told -match "at $([regex]::Escape($provider)) asked for example.com without a key") $told
+    Invoke-In 'check-provider' "${axfr}:strange-key:$unused || true; ${axfr}:unused-key:$unused || true" | Out-Null
+    $told = Invoke-In 'check-home' $check
     Assert-That 'check names a key that home does not have' ($told -match 'uses the key name strange-key,') $told
     Assert-That 'check names a key that Rivendell does not use' ($told -match 'with the key unused-key, but Rivendell') $told
 
