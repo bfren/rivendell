@@ -6,7 +6,6 @@
 .DESCRIPTION
     galadriel and home are each a container that runs Docker, so the compose files run as they would on two machines.
     Passes only if:
-      - the compose files use the version of the images that the Version file says;
       - the relay stops if a setting is missing or wrong, or its firewall can't be loaded;
       - Caddy reaches the app, which refuses a user name that a browser sent;
       - a provider gets a new zone, with its key, and is told of a change;
@@ -74,13 +73,6 @@ function Assert-That([string] $What, [bool] $Ok, [string] $Detail = '') {
 function Remove-All {
     docker rm --force --volumes @containers *> $null
     docker network rm rivendell-check *> $null
-}
-
-# otherwise a release that changed only Version would still run the last one's images (#61)
-$pinned = (Select-String 'image: (\S+/rivendell\S*)' deploy/relay/compose.yml, deploy/home/compose.yml).Matches |
-    ForEach-Object { $_.Groups[1].Value }
-if (Compare-Object $pinned @($relayImage, $tunnelImage, $appImage)) {
-    throw "The compose files must use version $version of the images, as Version says, but they use: $($pinned -join ', ')"
 }
 
 if (-not $NoBuild) {

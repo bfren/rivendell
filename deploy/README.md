@@ -25,7 +25,7 @@ Then make a pair of WireGuard keys for each end. The first line is the private k
 home, the image is `rivendell-tunnel`.
 
 ```sh
-docker run --rm --entrypoint sh quay.io/bfren/rivendell-relay -c 'k=$(wg genkey); echo "$k"; echo "$k" | wg pubkey'
+docker run --rm --entrypoint sh quay.io/bfren/rivendell-relay:0.1.0 -c 'k=$(wg genkey); echo "$k"; echo "$k" | wg pubkey'
 ```
 
 ## 2. galadriel
@@ -50,7 +50,7 @@ In `home/`:
 
    ```sh
    mkdir -p keys v/data v/bind v/named
-   keygen="docker run --rm --entrypoint tsig-keygen quay.io/bfren/rivendell -a hmac-sha256"
+   keygen="docker run --rm --entrypoint tsig-keygen quay.io/bfren/rivendell:0.1.0 -a hmac-sha256"
    $keygen hetzner-xfr > keys/hetzner-xfr.key
    $keygen rndc-key > keys/rndc.key
    chown root:1000 keys/*.key
@@ -81,8 +81,11 @@ restarts them with it. A reboot needs nothing.
 ## Upgrading
 
 On each machine, check out the new release's tag, then run `docker compose pull` and `docker compose up -d`.
+If you have edited `home/named.conf`, run `git stash` before the checkout and `git stash pop` after it, to keep your
+changes.
 
 ## Checking a change
 
-`./scripts/deploy-check.ps1` builds the images, runs both ends on one machine with a pretend provider, and tests
-them. It fails if the compose files don't use the version in `Version`, so change them together.
+`./scripts/deploy-check.ps1` builds the images, runs both ends on one machine with a pretend provider, and tests them.
+
+When `Version` changes, change the image versions in both compose files and in this file too. A test fails if they differ.
