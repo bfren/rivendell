@@ -421,8 +421,10 @@ public static class RecordForm
 				Checked(
 					from f in values.Number<byte>(Flags)
 					select (RData)new Caa(f, values[Tag], values[ProblemField.Data].Trim())),
-			_ => // TXT: not trimmed, because space around it is part of the text. A line break is only from pasting
-				Checked(text.Map(_ => (RData)new Txt(values[ProblemField.Data].ReplaceLineEndings("")))),
+			// TXT: not trimmed, because space around it is part of the text. A line break is only from pasting, but
+			// ReplaceLineEndings would take out other characters too
+			_ =>
+				Checked(text.Map(_ => (RData)new Txt(values[ProblemField.Data].Replace("\r", "").Replace("\n", "")))),
 		};
 
 		static (Result<RData>, IEnumerable<Problem>) Checked(Result<RData> data) =>

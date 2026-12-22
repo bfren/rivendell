@@ -123,29 +123,36 @@ function popup(id, text) {
 }
 
 // What a form has done is in a cookie, because the reply was a redirect to this page (Respond.DoneCookie)
-function showDone() {
+function takeDone() {
   const done = document.cookie.match(/(?:^|; )rivendell-done=(\w+)/)?.[1];
-  if (!done) return;
-  document.cookie = "rivendell-done=; Path=/; Max-Age=0; SameSite=Strict";
-  popup("done", done);
+  if (done) document.cookie = "rivendell-done=; Path=/; Max-Age=0; SameSite=Strict";
+  return done;
+}
+function showDone() {
+  const done = takeDone();
+  if (done) popup("done", done);
 }
 showDone();
 document.addEventListener("htmx:finally:request", showDone);
 
 // An error leaves the page as it is, so that what was typed isn't lost. A refused save (422) isn't an error: it is the
-// form again, with what is wrong with it
+// form again, with what is wrong with it. If the change worked and only the page after it failed, say that, or it might
+// be sent again
+function failed(message) {
+  const done = takeDone();
+  popup("failed", done ? `${done}, but the page couldn't be shown again. Load it again to see the change.` : message);
+}
 document.addEventListener("htmx:after:request", (e) => {
   const { response, text } = e.detail.ctx;
   if (response.status < 400 || response.status === 422) return;
   e.preventDefault();
   const page = new DOMParser().parseFromString(text, "text/html");
-  popup("failed", page.querySelector("#main .alert > div")?.textContent ?? `Error ${response.status}`);
+  failed(page.querySelector("#main .alert > div")?.textContent ?? `Error ${response.status}`);
 });
 document.addEventListener("htmx:error", (e) => {
   const { ctx } = e.detail;
   if (!ctx) return;
-  popup(
-    "failed",
+  failed(
     ctx.request.method === "POST"
       ? "Rivendell didn't answer, so this may not have been saved. Load the page again to check."
       : "Rivendell didn't answer. Try again, or load the page again in case you have been logged out.",

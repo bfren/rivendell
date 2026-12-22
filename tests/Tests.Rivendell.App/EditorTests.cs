@@ -339,7 +339,8 @@ public class EditorTests
 			Assert.Equal(saved.Serial, (await fixture.LoadAsync(zone.Id)).Serial);
 		}
 
-		// its box shows long text on several lines, so a browser no longer takes out the breaks in pasted text (#83)
+		// its box shows long text on several lines, so a browser no longer takes out the breaks in pasted text (#83).
+		// Other characters that .NET calls line endings can be part of an imported record, so they stay
 		[Fact]
 		public async Task Line_Breaks_In_Text_Are_Left_Out()
 		{
@@ -348,10 +349,10 @@ public class EditorTests
 			var zone = await fixture.AddAsync();
 
 			// Act
-			Url(await AddAsync(fixture, zone, "type=TXT|name=key|ttl=3600|data=v=DKIM1; \r\np=abc\ndef"));
+			Url(await AddAsync(fixture, zone, "type=TXT|name=key|ttl=3600|data=v=DKIM1; \r\np=abc\nd\fe\u0085\u2028\u2029f"));
 
 			// Assert
-			Assert.Equal(new Txt("v=DKIM1; p=abcdef"), (await fixture.LoadAsync(zone.Id)).Records[^1].Data);
+			Assert.Equal(new Txt("v=DKIM1; p=abcd\fe\u0085\u2028\u2029f"), (await fixture.LoadAsync(zone.Id)).Records[^1].Data);
 		}
 
 		[Fact]

@@ -48,7 +48,7 @@
         </div>
         <div class="toast" id="failed" role="alert" data-bs-autohide="false">
             <div class="toast-header">
-                <strong class="me-auto text-danger">That didn't work</strong>
+                <strong class="me-auto text-danger">Something went wrong</strong>
                 <button class="btn-close" type="button" data-bs-dismiss="toast" aria-label="Close"></button>
             </div>
             <div class="toast-body text-break" data-text></div>
