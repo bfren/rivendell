@@ -279,7 +279,7 @@ rivendell/
 
 `Rivendell.Domain` has no IO and no clock. Time, the current serial and so on are passed in. `Rivendell.App` references no ASP.NET types. Only `Rivendell.Web` refers to Merlin (§4.11).
 
-Shared files (EditorConfig, build settings, workspace, GitHub workflows) follow the other bfren .NET repositories. Rivendell has no `Pack.csproj` or `publish.yml`, because it ships as a container and not as NuGet packages ([#8](https://github.com/bfren/rivendell/issues/8)).
+Shared files (EditorConfig, build settings, workspace, GitHub workflows) follow the other bfren .NET repositories. Rivendell has no `Pack.csproj`, because it ships as Docker images and not as NuGet packages. Publishing a release builds the three images (`rivendell`, `rivendell-relay` and `rivendell-tunnel`) with bfren/dotnet's shared `docker.yml`, and the compose files in `deploy/` use them, pinned to the version ([#61](https://github.com/bfren/rivendell/issues/61)).
 
 ### 4.3 Data model (SQLite)
 

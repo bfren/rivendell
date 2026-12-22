@@ -1,0 +1,25 @@
+name: Publish
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch: # a dry run: builds the images and checks the registry logins, but pushes nothing
+
+# no concurrency group: a dry run waiting in the same group would cancel a waiting release (bfren/dotnet#114)
+
+permissions:
+  contents: read
+
+jobs:
+  docker:
+    uses: bfren/dotnet/.github/workflows/docker.yml@main
+    with:
+      name: Rivendell
+      dotnet-version: "11.0"
+      images: |
+        [
+          { "name": "rivendell", "dockerfile": "Dockerfile" },
+          { "name": "rivendell-relay", "dockerfile": "deploy/relay/Dockerfile", "target": "relay" },
+          { "name": "rivendell-tunnel", "dockerfile": "deploy/relay/Dockerfile", "target": "tunnel" }
+        ]
+    secrets: inherit

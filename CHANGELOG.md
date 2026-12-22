@@ -24,6 +24,7 @@ The first release. Versions before 1.0 may change without notice. It runs on Mer
 - A Native AOT container image on `bfren/alpine-s6`, which runs the app as `www` (UID 1000) and lets BIND write signed zones in the shared `zones/` folder (#22, #28, #29).
 - When the app stops, it also stops any of BIND's tools that it is running (#55).
 - `deploy/` has the files to run the relay on galadriel, and WireGuard, BIND (`quay.io/bfren/bind:1.0`) and the app at home (#34, #36, #45). See [deploy/README.md](deploy/README.md).
+- Publishing a release builds the `rivendell`, `rivendell-relay` and `rivendell-tunnel` images for amd64 and arm64, and pushes them to Quay.io and Docker Hub. The compose files in `deploy/` use them, pinned to the version (#61).
 
 [Unreleased]: https://github.com/bfren/rivendell/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/bfren/rivendell/releases/tag/v0.1.0

@@ -11,4 +11,12 @@
     <None Include="..\..\src\Rivendell.Web\wwwroot\**" LinkBase="wwwroot" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <!-- The files that name the images, so that DeployTests can compare them with the version. -->
+  <ItemGroup>
+    <None Include="..\..\Version" Link="Version" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\deploy\README.md" Link="deploy\README.md" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\deploy\home\compose.yml" Link="deploy\home\compose.yml" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\deploy\relay\compose.yml" Link="deploy\relay\compose.yml" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>
