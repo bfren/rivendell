@@ -32,10 +32,11 @@ def next [state: record<failures: int, alerted: bool>]: nothing -> record<failur
     {failures: $failures, alerted: ($state.alerted or ($down and (alert "Home has stopped answering DNS queries.")))}
 }
 
+# BIND answers this about itself, so it needs no zone, and a new installation isn't taken for one that is down (#65).
 # Both parts are needed: dig succeeds when BIND refuses to answer, and prints its error on stdout when home is down
 def home_answers []: nothing -> bool {
     let server = [$"@(bf env --no-prefix HOME_TUNNEL_IP)" "-p" (bf env --no-prefix HOME_PORT)]
-    let result = ^dig +short +tries=1 +time=5 ...$server SOA (bf env --no-prefix CANARY_ZONE) | complete
+    let result = ^dig +short +tries=1 +time=5 ...$server CH TXT version.bind | complete
     $result.exit_code == 0 and ($result.stdout | str trim | is-not-empty)
 }
 

@@ -6,7 +6,7 @@ const octet = '(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)'
 # Check the settings, then write those that the firewall uses to a file that it includes
 def main [] {
     # a missing setting is an error here, and not when home first goes down
-    for key in [CANARY_ZONE NTFY_URL NTFY_TOKEN] { bf env --no-prefix $key | ignore }
+    for key in [NTFY_URL NTFY_TOKEN] { bf env --no-prefix $key | ignore }
 
     let secondaries = bf env --no-prefix SECONDARIES | split row "," | str trim
     let home = bf env --no-prefix HOME_TUNNEL_IP
