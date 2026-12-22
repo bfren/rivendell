@@ -322,7 +322,8 @@ It replaces every file but `.env`, and keeps your keys and settings. If a file w
 as `*.old`.
 
 **From a version that kept the providers' keys in `v/keys`:** Rivendell reads them from there when it starts, so nothing
-changes at the providers. Once every zone's status is green, you can delete them, but keep `rndc.key`.
+changes at the providers. You can delete them once no zone's page says that Rivendell doesn't have the secret of a key,
+but keep `rndc.key`. A green status isn't enough, because a provider that has lost its key goes on serving what it has.
 
 ## Checking a change
 

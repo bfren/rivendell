@@ -532,7 +532,7 @@ An **ntfy** alert fires if any provider is stale for more than an hour, a reload
   - Records grouped by type with inline edit/delete via htmx, and a DDNS toggle on A.
   - Status card: what the last check found about home, each provider address and the registrar (§4.8). The NS rows have no marks of their own, because a provider's names and addresses are separate lists.
   - NS rows read-only.
-  - A card for each provider with the steps to set the zone up there, in the order that works: let it in on the remote, check that home answers, what to paste, then check that it copied the zone. It is open until the provider serves the zone. A key's name can be changed there, for a provider that sets its own ([#69](https://github.com/bfren/rivendell/issues/69)).
+  - A card for each provider with the steps to set the zone up there, in the order that works: let it in on the remote, check that home answers, what to paste, then check that it copied the zone. It is open until the provider serves the zone. A key's name and secret can be changed there, for a provider that sets its own name or uses one key for several zones, or to make a new secret ([#69](https://github.com/bfren/rivendell/issues/69)).
   - DNSSEC card: state, DS values with copy buttons, and parent check.
 - **Providers:** choose Hetzner or Hurricane Electric, or enter the NS names and addresses and transfer/notify IPs of another.
 - **Import:** paste a zone file or AXFR output (e.g. copied from FreeDNS's *axfr* view). It is canonicalised with `named-compilezone`, parsed, previewed and saved ([#17](https://github.com/bfren/rivendell/issues/17)).
