@@ -3,13 +3,16 @@
 Everything needed to run Rivendell on two machines: one at home, and a remote one with a public IPv4 address, such as a
 cloud server. [docs/design.md](../docs/design.md) §3 says why it is like this.
 
-On both machines, everything goes in `/data/rivendell`, and a helper there, `./rivendell`, makes the files and checks
+On both machines, everything goes in `/data/rivendell`, and a helper there, `./rv`, makes the files and checks
 them. It never replaces a key or a setting, so you can stop it with Ctrl+C and run it again.
 
 Do the steps in order. Each says where to do it, such as **Home, terminal**. If anything goes wrong, run
-`./rivendell check` on both machines: it says what is wrong and what to do about it.
+`./rv check` on both machines: it says what is wrong and what to do about it.
 
-If your user isn't in the `docker` group, put `sudo` before `docker` and `./rivendell`.
+Read this page at the tag of the latest release, and not on `main`, which may name images that aren't published yet.
+These steps need a release after 0.1.0.
+
+If your user isn't in the `docker` group, put `sudo` before `docker` and `./rv`.
 
 ## Step 1: get these ready
 
@@ -63,7 +66,7 @@ docker compose up -d --wait
 **Home, terminal:**
 
 ```sh
-./rivendell check
+./rv check
 ```
 
 It must say `the tunnel is up`. If it doesn't, nothing after this will work, so do what it says first. This also made
@@ -156,7 +159,7 @@ it. One provider is enough to try Rivendell, but use two for a domain that matte
 1. **Home, terminal:** make the key. This prints two lists, "In Rivendell" and "At Hetzner". Keep them on screen.
 
    ```sh
-   ./rivendell provider hetzner example.com
+   ./rv provider hetzner example.com
    ```
 
 2. **Rivendell, in your browser:** under **Providers**, add Hetzner from the first list.
@@ -165,7 +168,7 @@ it. One provider is enough to try Rivendell, but use two for a domain that matte
 4. **Remote, terminal:** wait a minute, then run this. Don't go on until it says `home answers for` your domain.
 
    ```sh
-   ./rivendell check
+   ./rv check example.com
    ```
 
 5. **Hetzner's website:** add your domain as a secondary zone, from the second list.
@@ -173,7 +176,7 @@ it. One provider is enough to try Rivendell, but use two for a domain that matte
    key name from the first list.
 
    ```sh
-   ./rivendell check
+   ./rv check
    ```
 
 ### Hurricane Electric
@@ -181,14 +184,14 @@ it. One provider is enough to try Rivendell, but use two for a domain that matte
 1. **Remote, terminal:** let its servers in. Hetzner's are let in already, which is why it has no step like this.
 
    ```sh
-   ./rivendell provider hurricane
+   ./rv provider hurricane
    ```
 
 2. **Home, terminal:** make the key. This prints two lists, "In Rivendell" and "At Hurricane Electric". Keep them on
    screen.
 
    ```sh
-   ./rivendell provider hurricane example.com
+   ./rv provider hurricane example.com
    ```
 
 3. **Rivendell, in your browser:** under **Providers**, add Hurricane Electric from the first list.
@@ -197,7 +200,7 @@ it. One provider is enough to try Rivendell, but use two for a domain that matte
 5. **Remote, terminal:** wait a minute, then run this. Don't go on until it says `home answers for` your domain.
 
    ```sh
-   ./rivendell check
+   ./rv check example.com
    ```
 
 6. **Hurricane Electric's website:** add your domain as a slave, from the second list.
@@ -205,10 +208,13 @@ it. One provider is enough to try Rivendell, but use two for a domain that matte
    name from the first list.
 
    ```sh
-   ./rivendell check
+   ./rv check
    ```
 
 ## Step 7: change the nameservers
+
+**Rivendell, in your browser:** wait until the zone's status is green for each provider. Hurricane Electric can take up to
+an hour to start answering after it copies a zone.
 
 **Your registrar's website:** list the nameservers of the providers that have copied the zone, and no others. If the
 domain is in use, check first that every record is in Rivendell. [docs/design.md](../docs/design.md) §9 has the full
@@ -338,13 +344,13 @@ example.com".
 1. **Remote, terminal:** let it in, with every address that it transfers from or takes NOTIFY at:
 
    ```sh
-   ./rivendell provider 192.0.2.1,192.0.2.2
+   ./rv provider 192.0.2.1,192.0.2.2
    ```
 
 2. **Home, terminal:** make its key. If the provider chooses the name, use that one:
 
    ```sh
-   ./rivendell provider its-key-name
+   ./rv provider its-key-name
    ```
 
 3. **Rivendell, in your browser:** add it under **Providers**, and choose it for the zone.
@@ -371,20 +377,15 @@ docker run --rm -it --network host -v /data/rivendell:/rivendell \
     quay.io/bfren/rivendell-setup:0.1.0 upgrade
 docker compose pull
 docker compose up -d --wait
-./rivendell check
+./rv check
 ```
 
 It replaces every file but `.env`, and keeps your keys and settings. If a file was different, the old one is beside it
 as `*.old`.
 
-0.1.0 ran inside a checkout, in `deploy/home` and `deploy/relay`. To move from it, run `docker compose down` there and
-make `/data/rivendell` as in step 2. Move your files into it with `sudo mv`: `named.conf` from home and `.env` from
-the remote at the top, and `wg` and `keys` in `v`, beside what was already in `v`. Leave `compose.yml` behind, because
-upgrading makes a new `docker-compose.yml`. Then upgrade as above.
-
 ## Checking a change
 
 `./scripts/deploy-check.ps1` builds the images, runs both ends on one machine with a pretend provider, and tests them.
 
-When `Version` changes, change the image versions in both compose files, `setup/rivendell` and this file too. A test
+When `Version` changes, change the image versions in both compose files, `setup/rv` and this file too. A test
 fails if they differ.
