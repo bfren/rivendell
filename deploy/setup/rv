@@ -108,7 +108,7 @@ check_home() {
          algorithm and secret that the zone's page in Rivendell shows." ;;
             unknown) bad "A provider uses the key name $name, which home doesn't have. $seen
          At the provider, use the name that the zone's page in Rivendell shows. If the provider chose the name
-         itself, change it on that page instead." ;;
+         itself, make a new key with that name on that page instead." ;;
             unused) bad "A provider asked for $zone with the key $name, but Rivendell doesn't use that key for it.
          At the provider, use the key that the zone's page in Rivendell shows." ;;
             secret) bad "The provider that uses the key $name has the wrong secret. $seen

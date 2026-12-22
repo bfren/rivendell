@@ -112,8 +112,8 @@ then says what to do. This command is only for the remote."
 def remote_address []: nothing -> string {
     let host = endpoint
     if $host == null or $host == "<remote-ipv4>" { stop "v/wg/wg-rivendell.conf has no Endpoint yet. Run 'home' again." }
-    if $host =~ (ip_pattern) { return $host }
-    # WireGuard takes a name as well, but a provider needs the address
+    let found = find_address $host
+    if $found != null { return $found }
     let kept = kept_address
     if $kept != null { return $kept }
     value null $"The public IPv4 address of ($host)" (ip_pattern)
@@ -121,6 +121,13 @@ def remote_address []: nothing -> string {
 
 def endpoint []: nothing -> any {
     open --raw $tunnel | parse --regex '(?m)^\s*Endpoint\s*=\s*(?<it>\S+):\d+' | get --optional 0.it
+}
+
+# WireGuard takes a name as well, but a provider needs the address
+def find_address [host: string]: nothing -> any {
+    if $host =~ (ip_pattern) { return $host }
+    let answer = do { ^dig +short +time=2 +tries=1 A $host } | complete
+    $answer.stdout | lines | where $it =~ (ip_pattern) | get --optional 0
 }
 
 def kept_address []: nothing -> any {
@@ -221,11 +228,14 @@ def check_home []: nothing -> list<string> {
         $found ++= ["Rivendell__PrimaryAddress in docker-compose.yml is not filled in. Run 'home' again."]
     } else if ($compose | path exists) {
         let host = endpoint
+        let now = if $host == null { null } else { find_address $host }
         let address = kept_address
-        if $host =~ (ip_pattern) and $address != null and $address != $host {
-            $found ++= [$"Rivendell__PrimaryAddress in docker-compose.yml is ($address), but the tunnel goes to ($host).
-         Run 'home' again, then docker compose up -d --wait. Then change the key of each zone at Hetzner, on the zone's
-         page: its name has the old address in it."]
+        if $host == null {
+            $found ++= ["v/wg/wg-rivendell.conf has no Endpoint, which is the remote's address and port."]
+        } else if $now != null and $address != null and $address != $now {
+            $found ++= [$"Rivendell__PrimaryAddress in docker-compose.yml is ($address), but the tunnel goes to ($now).
+         Run 'home' again, then docker compose up -d --wait. Then make a new key for each zone at Hetzner, on the zone's
+         page: the name of the old one has the old address in it."]
         }
     }
 
