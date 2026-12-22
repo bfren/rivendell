@@ -46,4 +46,21 @@ document.addEventListener("htmx:finally:swap", () => {
   if (!old) return;
   const top = document.getElementById(old.id).getBoundingClientRect().top;
   window.scrollBy({ top: top - old.top });
+  // a form that has just opened, or come back with a mistake, must be on the screen: all of it if it fits, or else the
+  // field to type in. One that only loaded again has no autofocus, and stays where it is
+  const field = document.activeElement?.closest("[id^=record-] [autofocus]");
+  field?.closest("[id^=record-]").scrollIntoView({ block: "nearest" });
+  field?.closest(".mb-3").scrollIntoView({ block: "nearest" });
 });
+
+// The browser sends a form again if its button is clicked twice, and shows only the second reply: "There is already a
+// zone with this name", when the first click added it. Forms that htmx sends are not affected. It can be sent again
+// after a while, in case loading was stopped, or after going back to it.
+const sent = new Set();
+document.addEventListener("submit", (e) => {
+  if (e.defaultPrevented) return;
+  if (sent.has(e.target)) return e.preventDefault();
+  sent.add(e.target);
+  setTimeout(() => sent.delete(e.target), 5000);
+});
+window.addEventListener("pageshow", () => sent.clear());

@@ -12,7 +12,7 @@
     <div class="{~ invalid ~}" id="{~ field.Key ~}">
         {~@ each choice in field.Choices ~}
         <label class="form-check">
-            <input class="form-check-input" type="checkbox" id="{~ field.Key ~}-{~ choice.Value ~}" name="{~ field.Key ~}" value="{~ choice.Value ~}"{~ H.Attr("checked", choice.Selected) ~}{~ H.Attr("hx-get", field.ReloadUrl) ~} hx-include="closest form">
+            <input class="form-check-input" type="checkbox" id="{~ field.Key ~}-{~ choice.Value ~}" name="{~ field.Key ~}" value="{~ choice.Value ~}"{~ H.Attr("autofocus", field.Focus) ~}{~ H.Attr("checked", choice.Selected) ~}{~ H.Attr("hx-get", field.ReloadUrl) ~} hx-include="closest form">
             <span class="form-check-label">{~ choice.Label ~}</span>
         </label>
         {~@ /each ~}

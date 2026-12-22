@@ -1,2 +1,3 @@
-{~# Cancel has the same ID, so htmx moves the focus from one to the other ~}
-<a class="{~ css ~}" id="{~ place ~}-link" href="{~ url ~}" hx-get="{~ url ~}" data-open>{~ label ~}</a>
+{~# Cancel has the same ID, so htmx moves the focus from one to the other. All of these share one
+    queue where the last click wins, so that two clicks before a reply can't open two forms, or open one and close it ~}
+<a class="{~ css ~}" id="{~ place ~}-link" href="{~ url ~}" hx-get="{~ url ~}" hx-sync="body:replace" data-open>{~ label ~}</a>
