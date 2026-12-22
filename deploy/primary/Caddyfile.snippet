@@ -1,4 +1,4 @@
-# Add to Caddy, which must join the Docker network 'rivendell' (compose.yml) and be able to reach Authentik.
+# Add to Caddy, which must join the Docker network 'rivendell' (docker-compose.yml) and be able to reach Authentik.
 # 'route' keeps this order: otherwise Caddy removes the header after Authentik has set it, and not before.
 
 rivendell.example.com {

@@ -8,7 +8,7 @@ On both machines, everything goes in `/data/rivendell`:
 | In `/data/rivendell` | Where | What |
 |---|---|---|
 | `src/` | home and remote | A checkout of this repository, which the files below are copied from |
-| `compose.yml` | home and remote | At home: WireGuard, BIND and the app. On the remote: the relay |
+| `docker-compose.yml` | home and remote | At home: WireGuard, BIND and the app. On the remote: the relay |
 | `named.conf`, `rivendell.nft` | home | BIND's configuration and the firewall |
 | `.env` | remote | The relay's settings |
 | `v/` | home and remote | Everything else that is mounted in the containers: keys and data |
@@ -61,13 +61,13 @@ You have the first five now. The steps that make the others say so.
    cp src/deploy/primary/* .
    ```
 
-   You now have `compose.yml`, `named.conf` (BIND's configuration), `rivendell.nft` (the firewall) and
+   You now have `docker-compose.yml`, `named.conf` (BIND's configuration), `rivendell.nft` (the firewall) and
    `Caddyfile.snippet`. None of them needs editing.
 
 3. On the remote, copy these:
 
    ```sh
-   cp src/deploy/relay/compose.yml .
+   cp src/deploy/relay/docker-compose.yml .
    install -m 600 src/deploy/relay/.env.example .env
    ```
 
@@ -249,14 +249,14 @@ Compose restarts them with it. A reboot needs nothing.
 2. At home, copy the new files, and see whether `named.conf` has changed. If it has, make the same changes to yours:
 
    ```sh
-   cp src/deploy/primary/compose.yml src/deploy/primary/rivendell.nft .
+   cp src/deploy/primary/docker-compose.yml src/deploy/primary/rivendell.nft .
    diff named.conf src/deploy/primary/named.conf
    ```
 
 3. On the remote, copy the new file, and see whether there are new settings to add to `.env`:
 
    ```sh
-   cp src/deploy/relay/compose.yml .
+   cp src/deploy/relay/docker-compose.yml .
    diff .env src/deploy/relay/.env.example
    ```
 

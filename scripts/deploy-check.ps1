@@ -38,7 +38,7 @@ $version = (Get-Content Version -Raw).Trim()
 $relayImage = "$registry/rivendell-relay:$version"
 $tunnelImage = "$registry/rivendell-tunnel:$version"
 $appImage = "$registry/rivendell:$version"
-$bind = (Select-String 'image: (.+/bind:.+)' deploy/primary/compose.yml).Matches[0].Groups[1].Value # the one home will run
+$bind = (Select-String 'image: (.+/bind:.+)' deploy/primary/docker-compose.yml).Matches[0].Groups[1].Value # the one home will run
 $dind = 'docker:29-dind'
 $remote = '198.51.100.10'
 $homeIp = '198.51.100.20'
@@ -178,7 +178,7 @@ docker run -d --name caddy --restart unless-stopped --network rivendell --networ
 "@ | Out-Null
     Invoke-In 'check-remote' @"
 cd /data/rivendell
-cp src/deploy/relay/compose.yml .
+cp src/deploy/relay/docker-compose.yml .
 install -m 600 src/deploy/relay/.env.example .env
 install -d -m 700 v/wg
 install -m 600 src/deploy/wireguard/relay.conf.example v/wg/wg-rivendell.conf

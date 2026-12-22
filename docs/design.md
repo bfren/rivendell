@@ -272,8 +272,8 @@ rivendell/
 │  ├─ Tests.Rivendell.Web/      the real app over HTTP, and turning a Result into a reply
 │  └─ Tests.Rivendell.Bind/     file handling, and the rendered files against real BIND in a container (needs Docker)
 └─ deploy/
-   ├─ home/        compose.yml, named.conf, nftables rules, Caddyfile snippet
-   ├─ relay/       Dockerfile for both ends of the tunnel, compose.yml, nftables rules, health check
+   ├─ primary/     docker-compose.yml, named.conf, nftables rules, Caddyfile snippet
+   ├─ relay/       Dockerfile for both ends of the tunnel, docker-compose.yml, nftables rules, health check
    └─ wireguard/   *.conf.example
 ```
 

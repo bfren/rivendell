@@ -9,8 +9,8 @@ public class DeployTests
 {
 	// Otherwise a release that changed only Version would tell people to run the last one's images (#61).
 	[Theory]
-	[InlineData("primary/compose.yml")]
-	[InlineData("relay/compose.yml")]
+	[InlineData("primary/docker-compose.yml")]
+	[InlineData("relay/docker-compose.yml")]
 	[InlineData("README.md")]
 	public void The_Deploy_Files_Use_The_Images_Of_This_Version(string file)
 	{
