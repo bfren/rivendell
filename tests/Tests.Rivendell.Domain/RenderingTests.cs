@@ -199,11 +199,12 @@ public class RenderingTests
 
 		// Assert
 		Assert.Contains("allow-transfer { key \"hetzner-xfr\"; };", result);
-		Assert.DoesNotContain("lost-key", result);
+		Assert.DoesNotContain("key \"lost-key\"", result);
+		Assert.StartsWith("// example.com has no secret for its key lost-key\n", result, StringComparison.Ordinal);
 	}
 
-	// BIND ignores case in key names, so it would refuse the second as a duplicate (#41). One with another secret is
-	// kept, so that it does
+	// Zones never share a key, but an upgrade can leave two that did. BIND ignores case in key names, so it would refuse
+	// the second as a duplicate (#41). One with another secret is kept, so that it does
 	[Theory]
 	[InlineData("YQ==", 1)]
 	[InlineData("Yg==", 2)]

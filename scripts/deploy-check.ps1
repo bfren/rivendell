@@ -296,6 +296,16 @@ grep -h 'PrimaryAddress=\|^ *Endpoint' /data/named/docker-compose.yml /data/name
 "@
     Assert-That "upgrade keeps the remote's address when the tunnel has its name" `
         ($kept -match "PrimaryAddress=$([regex]::Escape($remote))" -and $kept -match 'remote.example.com:51820') $kept
+    $found = Invoke-In 'check-home' @"
+sed -i 's/^\( *Endpoint *= *\).*:/\1198.51.100.99:/' /data/named/v/wg/wg-rivendell.conf
+echo '// lost.example has no secret for its key lost-key' >> /data/named/v/bind/zones.conf
+docker run --rm -v /data/named:/rivendell $setupImage check 2>&1 || true
+docker run --rm -v /data/named:/rivendell $setupImage home > /dev/null 2>&1
+grep PrimaryAddress= /data/named/docker-compose.yml
+"@
+    Assert-That 'check finds that the remote has a new address' ($found -match 'but the tunnel goes to 198.51.100.99') $found
+    Assert-That 'and a zone that has lost its key' ($found -match 'lost.example has lost the secret of its key lost-key') $found
+    Assert-That 'home takes the new address' ($found -match 'PrimaryAddress=198.51.100.99') $found
     $axfr = "dig +tries=1 +time=3 @$remote AXFR example.com -y hmac-sha256"
     # the key of another zone
     $unusedName = "example.org.$remote"

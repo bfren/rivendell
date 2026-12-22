@@ -137,26 +137,28 @@ public class ProviderSetupTests
 			(await fixture.LoadAsync(zone.Id)).Providers[0].Key;
 	}
 
-	// some providers have one key for each account, and not for each zone
-	[Fact]
-	public async Task Two_Zones_Can_Use_One_Key()
+	// the command must let in what the provider uses now, and not what it was made with
+	[Theory]
+	[InlineData("Hetzner")]
+	[InlineData("HurricaneElectric")]
+	public async Task A_Known_Provider_With_A_New_Address_Must_Be_Let_In_By_Address(string kind)
 	{
 		// Arrange
 		using var fixture = await PublishFixture.CreateAsync();
-		var provider = (await fixture.AddAsync()).Providers[0].Provider;
-		var other = await fixture.AddAsync("example.org");
+		await ProviderPages.AddAsync(Values(("kind", kind)), fixture.Editor);
+		var page = await AddZoneAsync(fixture);
+		var provider = Assert.Single((await fixture.Editor.Providers(Ct)).AssertOk());
+		(await fixture.PublishAsync(new EditProvider(
+			provider.Id, x => x with { TransferIps = [.. x.TransferIps, IPAddress.Parse("192.0.2.9")] }))).AssertOk();
 
 		// Act
-		var saved = await ProviderSetups.SaveKeyAsync(
-			other.Id, provider.Id, Values(("tsig-key", "account"), ("tsig-secret", "b2xk")), fixture.Editor, Ct);
-		var first = (await fixture.Editor.Zones(Ct)).AssertOk().First(x => x.Id != other.Id);
-		var both = await ProviderSetups.SaveKeyAsync(
-			first.Id, provider.Id, Values(("tsig-key", "account"), ("tsig-secret", "b2xk")), fixture.Editor, Ct);
+		var zone = Assert.Single((await fixture.Editor.Zones(Ct)).AssertOk());
+		var after = (await ZonePages.ViewAsync(zone.Id, fixture.Editor, Ct)).AssertOk();
 
 		// Assert
-		Assert.IsType<Done<FormModel>>(saved.AssertOk());
-		Assert.IsType<Done<FormModel>>(both.AssertOk());
-		Assert.Single(fixture.ConfText().Split('\n'), x => x.StartsWith("key ", StringComparison.Ordinal));
+		Assert.DoesNotContain("192.0.2.9", page.Setups[0].Steps[0].Values[0].Value);
+		var expected = provider.TransferIps.Append(IPAddress.Parse("192.0.2.9")).Concat(provider.NotifyIps).Distinct();
+		Assert.Equal($"./rv provider {string.Join(',', expected)}", after.Setups[0].Steps[0].Values[0].Value);
 	}
 
 	[Fact]
@@ -173,21 +175,27 @@ public class ProviderSetupTests
 			1, M.Wrap(1u), ImmutableDictionary<IPAddress, Result<Maybe<uint>>>.Empty
 				.Add(lost.Provider.NsAddresses[0], M.Wrap(1u)), ImmutableArray<DomainName>.Empty, Now); // it still answers
 
+		var unread = new List<Failure>();
+
 		// Act
-		var noFolder = await KeyImport.RunAsync(fixture.Settings, Ct);
+		var noFolder = await KeyImport.RunAsync(fixture.Settings, unread.Add, Ct);
 		var before = (await ZonePages.ViewAsync(zone.Id, fixture.Editor, Ct)).AssertOk();
 		Directory.CreateDirectory(fixture.Keys);
 		await File.WriteAllTextAsync(
 			Path.Combine(fixture.Keys, "old-key.key"),
 			"key \"old-key\" {\n\talgorithm hmac-sha256;\n\tsecret \"b2xk+/==\";\n};\n",
 			Ct);
-		var added = await KeyImport.RunAsync(fixture.Settings, Ct);
+		// one that can't be read must not stop the others
+		var locked = Path.Combine(fixture.Keys, "a-locked.key");
+		using var hold = new FileStream(locked, FileMode.Create, FileAccess.ReadWrite, FileShare.None);
+		var added = await KeyImport.RunAsync(fixture.Settings, unread.Add, Ct);
 		var log = await fixture.SyncAsync();
 
 		// Assert
 		Assert.Equal((0, 1), (noFolder.AssertOk(), added.AssertOk()));
 		Assert.Contains("old-key", Assert.Single(before.Setups[0].Steps).Text);
 		Assert.True(before.Setups[0].Open);
+		Assert.Single(unread);
 		Assert.Empty(log);
 		Assert.Contains("key \"old-key\" { algorithm hmac-sha256; secret \"b2xk+/==\"; };", fixture.ConfText());
 	}
