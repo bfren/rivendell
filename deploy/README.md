@@ -378,8 +378,9 @@ It replaces every file but `.env`, and keeps your keys and settings. If a file w
 as `*.old`.
 
 0.1.0 ran inside a checkout, in `deploy/home` and `deploy/relay`. To move from it, run `docker compose down` there and
-make `/data/rivendell` as in step 2. Move your files into it with `sudo mv`: `docker-compose.yml`, `named.conf` and
-`.env` at the top, and `wg` and `keys` in `v`, beside what was already in `v`. Then upgrade as above.
+make `/data/rivendell` as in step 2. Move your files into it with `sudo mv`: `named.conf` from home and `.env` from
+the remote at the top, and `wg` and `keys` in `v`, beside what was already in `v`. Leave `compose.yml` behind, because
+upgrading makes a new `docker-compose.yml`. Then upgrade as above.
 
 ## Checking a change
 
