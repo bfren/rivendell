@@ -286,7 +286,7 @@ Do this in the folder of bfren/caddy-proxy.
 Back up `v/data` at home (the database) and above all `v/named/keys` (the DNSSEC keys, which can't be made again).
 `v/bind` is written again from the database.
 
-The database holds the secret of each provider's key, so keep its backups as safe as a password. Someone with a secret
+The database holds the secret of each zone's keys, so keep its backups as safe as a password. Someone with a secret
 who also controls the remote could give that provider false records for the zone.
 
 ## Adding a zone or a provider
@@ -321,7 +321,7 @@ docker compose up -d --wait
 It replaces every file but `.env`, and keeps your keys and settings. If a file was different, the old one is beside it
 as `*.old`.
 
-**From a version that kept the providers' keys in `v/keys`:** Rivendell reads them from there when it starts, so nothing
+**From a version that kept the zones' keys in `v/keys`:** Rivendell reads them from there when it starts, so nothing
 changes at the providers. You can delete them once no zone's page says that Rivendell doesn't have the secret of a key,
 but keep `rndc.key`. A green status isn't enough, because a provider that has lost its key goes on serving what it has.
 
