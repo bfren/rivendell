@@ -94,6 +94,12 @@ h1.card-title {
   color: inherit;
 }
 
+/* Before the text, so that they line up down a table, and long text wraps beside them */
+.copy-first {
+  display: flex;
+  gap: 0.5rem;
+}
+
 /* In a table, they are faint until the row is pointed at or has the focus (#70) */
 @media (hover: hover) {
   tr:not(:hover, :focus-within) .copy {
