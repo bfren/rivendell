@@ -3,6 +3,7 @@
 
 using System.Collections.Immutable;
 using Wrap;
+using Wrap.Extensions;
 
 namespace Rivendell.Domain;
 
@@ -108,6 +109,12 @@ public static class ZoneRules
 			{
 				yield return new(M.None, ProblemField.Providers, $"{provider.Name} {problem}");
 			}
+
+			if (key.Secret.IsSomeAnd(x => !IsSecret(x)))
+			{
+				yield return new(
+					M.None, ProblemField.Providers, $"{provider.Name} has a TSIG secret that is not valid base64");
+			}
 		}
 
 		if (zone.Providers.GroupBy(p => p.Key.Name, StringComparer.OrdinalIgnoreCase) // as BIND compares them
@@ -117,6 +124,12 @@ public static class ZoneRules
 				M.None, ProblemField.Providers, "Two of these providers would need a key with the same name");
 		}
 	}
+
+	// it is written into zones.conf too, so nothing else may be in it, not even the white space that .NET ignores
+	private static bool IsSecret(string secret) =>
+		secret.Length > 0
+		&& !secret.Any(char.IsWhiteSpace)
+		&& Convert.TryFromBase64String(secret, new byte[secret.Length], out _);
 
 	private static string KeyNameProblem(string name) =>
 		name switch

@@ -17,12 +17,12 @@ namespace Rivendell.App;
 /// <param name="Provider">The provider's name.</param>
 /// <param name="Open">Whether to show the steps at once, because the provider doesn't serve the zone yet.</param>
 /// <param name="Steps">What to do, in the order that works.</param>
-/// <param name="KeyUrl">The form that changes the key's name, unless the provider always sets it.</param>
+/// <param name="KeyUrl">The form that changes the key.</param>
 public sealed record ProviderSetup(
 	string Provider,
 	bool Open,
 	ImmutableArray<SetupStep> Steps,
-	Maybe<PageLink> KeyUrl);
+	PageLink KeyUrl);
 
 /// <summary>
 /// One thing to do.
@@ -39,12 +39,12 @@ public sealed record SetupStep(string Text, ImmutableArray<SetupValue> Values);
 public sealed record SetupValue(string Label, string Value);
 
 /// <summary>
-/// What to do at each provider before it can copy a zone (#69), and the form that changes a key's name.
+/// What to do at each provider before it can copy a zone (#69), and the form that changes a key.
 /// </summary>
 public static class ProviderSetups
 {
 	/// <summary>
-	/// Return the form that changes the name of a zone's key at a provider, for one that sets the name itself.
+	/// Return the form that changes a zone's key at a provider.
 	/// </summary>
 	/// <param name="zoneId">The zone's ID.</param>
 	/// <param name="providerId">The provider's ID.</param>
@@ -58,10 +58,10 @@ public static class ProviderSetups
 		CancellationToken ct) =>
 		from zone in deps.Zone(zoneId, ct)
 		from chosen in Find(zone, providerId).AsTask()
-		select KeyForm(zone, chosen.Provider, chosen.Key.Name);
+		select KeyForm(zone, chosen.Provider, chosen.Key.Name, chosen.Key.Secret.UnwrapOr(""));
 
 	/// <summary>
-	/// Change the name of a zone's key at a provider. The secret stays the same.
+	/// Change a zone's key at a provider. If no secret was typed, a new one is made.
 	/// </summary>
 	/// <param name="zoneId">The zone's ID.</param>
 	/// <param name="providerId">The provider's ID.</param>
@@ -81,10 +81,10 @@ public static class ProviderSetups
 		from zone in deps.Zone(zoneId, ct)
 		from chosen in Find(zone, providerId).AsTask()
 		from submitted in ZoneForms.SubmitAsync(
-			from name in Read(values).AsTask()
-			from published in deps.Publish(new EditZone(zoneId, x => Rename(x, providerId, name), PublishReason.Edit))
+			from key in Read(values, deps.MakeSecret).AsTask()
+			from published in deps.Publish(new EditZone(zoneId, x => SetKey(x, providerId, key), PublishReason.Edit))
 			select Links.Zone(zoneId),
-			KeyForm(zone, chosen.Provider, values[ProblemField.TsigKey]))
+			KeyForm(zone, chosen.Provider, values[ProblemField.TsigKey], values[ProblemField.TsigSecret]))
 		select submitted;
 
 	/// <summary>
@@ -104,16 +104,15 @@ public static class ProviderSetups
 		var (provider, key) = chosen;
 		return new(
 			provider.Name,
-			Open: !Serves(provider, seen),
+			// a provider that has lost its key still serves the zone until it next changes, so that says nothing
+			Open: key.Secret is None || !Serves(provider, seen),
 			key.Secret.Match(
 				fNone: () => ImmutableArray.Create(new SetupStep(
 					$"Rivendell doesn't have the secret of the key {key.Name}, so BIND lets nobody copy the zone with it. " +
-					"Untick this provider in the zone's settings and save, then choose it again to make a new key.",
+					"Change the key to enter its secret, or to make a new one.",
 					[])),
 				fSome: secret => Steps(zone, provider, key.Name, secret, primary)),
-			provider.Kind == ProviderKind.Hetzner
-				? M.None
-				: new PageLink("Change the key's name", Links.ZoneKey(zone.Id, provider.Id)));
+			new PageLink("Change the key", Links.ZoneKey(zone.Id, provider.Id)));
 	}
 
 	// Hurricane Electric tries to copy the zone as soon as its form is sent, so the provider comes last
@@ -187,20 +186,23 @@ public static class ProviderSetups
 				.Fail("The zone {Zone} does not use a provider with ID {Id}", zone.Name.Value, providerId)
 				.WithKind(FailureKind.NotFound));
 
-	private static Result<string> Read(FormValues values)
+	private static Result<TsigKey> Read(FormValues values, Func<string> makeSecret)
 	{
 		var name = values.Required(ProblemField.TsigKey);
-		return Form.All(Form.Check(ProblemField.TsigKey, name), () => name);
+		var secret = values[ProblemField.TsigSecret].Trim();
+		return Form.All(
+			Form.Check(ProblemField.TsigKey, name),
+			() => name.Map(x => new TsigKey(x, secret.Length > 0 ? secret : makeSecret())));
 	}
 
-	private static Result<Zone> Rename(Zone zone, long providerId, string name) =>
+	private static Result<Zone> SetKey(Zone zone, long providerId, TsigKey key) =>
 		from chosen in Find(zone, providerId)
 		select zone with
 		{
-			Providers = zone.Providers.Replace(chosen, chosen with { Key = chosen.Key with { Name = name } }),
+			Providers = zone.Providers.Replace(chosen, chosen with { Key = key }),
 		};
 
-	private static FormModel KeyForm(Zone zone, Provider provider, string name) =>
+	private static FormModel KeyForm(Zone zone, Provider provider, string name, string secret) =>
 		new(
 			$"Key for {ZonePages.Display(zone.Name)} at {provider.Name}",
 			Links.ZoneKey(zone.Id, provider.Id),
@@ -211,8 +213,13 @@ public static class ProviderSetups
 				{
 					Hint = "Change this only if the provider chooses the name itself, or refuses this one.",
 				},
+				new(ProblemField.TsigSecret, "TSIG secret", FieldKind.Text, secret)
+				{
+					Hint = "Leave this empty to make a new one. If the provider uses one key for several zones, enter the " +
+						"same name and secret for each.",
+				},
 			])
 		{
-			Warning = "If the provider uses the key already, it can't copy the zone until it has the new name too.",
+			Warning = "If the provider uses the key already, it can't copy the zone until you change it there too.",
 		};
 }

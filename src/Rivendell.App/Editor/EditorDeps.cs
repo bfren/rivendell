@@ -23,6 +23,7 @@ namespace Rivendell.App;
 /// <param name="Compile">Runs <c>named-compilezone</c> on the text of a zone file from another server.</param>
 /// <param name="Publish">Makes a change, as <see cref="Publisher.PublishAsync"/> does.</param>
 /// <param name="Seen">Returns what the last status check found about a zone, given its ID.</param>
+/// <param name="MakeSecret">Makes the secret of a new key.</param>
 /// <param name="PrimaryAddress">The remote's public IPv4 address, if it has been set.</param>
 public sealed record EditorDeps(
 	Func<CancellationToken, Task<Result<ImmutableArray<Zone>>>> Zones,
@@ -35,4 +36,5 @@ public sealed record EditorDeps(
 	Func<DomainName, string, CancellationToken, Task<Result<CompiledZone>>> Compile,
 	Func<PublishRequest, Task<Result<Published>>> Publish,
 	Func<long, Maybe<Observation>> Seen,
+	Func<string> MakeSecret,
 	Maybe<IPAddress> PrimaryAddress);

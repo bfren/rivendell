@@ -17,8 +17,6 @@
             </li>
             {~@ /each ~}
         </ol>
-        {~@ if setup.KeyUrl is Some link ~}
-        <a class="btn mt-3" href="{~ link.Url ~}">{~ link.Label ~}</a>
-        {~@ /if ~}
+        <a class="btn mt-3" href="{~ setup.KeyUrl.Url ~}">{~ setup.KeyUrl.Label ~}</a>
     </div>
 </details>

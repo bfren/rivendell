@@ -107,6 +107,7 @@ public static class Deps
 			Compile: (zone, text, ct) => ZoneFiles.CompileZoneAsync(paths, run, zone, text, ct),
 			Publish: publish,
 			Seen: seen,
+			MakeSecret: MakeSecret,
 			PrimaryAddress: settings.PrimaryAddress);
 	}
 
@@ -139,8 +140,11 @@ public static class Deps
 			Reconfig: ct => Rndc.ReconfigAsync(run, ct),
 			Reload: (zone, ct) => Rndc.ReloadAsync(run, zone, ct),
 			MakeKey: (kind, zone) => TsigKey.NameFor(kind, zone, settings.PrimaryAddress, Guid.NewGuid())
-				.Map(name => new TsigKey(name, Convert.ToBase64String(RandomNumberGenerator.GetBytes(KeyBytes)))),
+				.Map(name => new TsigKey(name, MakeSecret())),
 			RequestCheck: requestCheck,
 			Now: () => DateTimeOffset.UtcNow);
 	}
+
+	private static string MakeSecret() =>
+		Convert.ToBase64String(RandomNumberGenerator.GetBytes(KeyBytes));
 }
