@@ -48,7 +48,21 @@ The shared bfren .NET rules come from the `dotnet` plugin in [bfren/dotnet](http
 ```pwsh
 dotnet build Rivendell.slnx
 dotnet test --solution Rivendell.slnx
+./scripts/run.ps1                               # the app at http://127.0.0.1:8099, in a container with BIND's tools
 ./scripts/aot-check.ps1                         # tests + Alpine Native AOT build + smoke test (linux/amd64)
 ./scripts/aot-check.ps1 -Platform linux/arm64   # run on an arm64 machine; emulated AOT builds are unreliable
 ./scripts/deploy-check.ps1                      # both ends of the tunnel from deploy/, with a pretend provider
+```
+
+To look at a page without Docker, run the app from the build, with its data in a scratch folder. Saving a zone needs
+`run.ps1`, because Windows has no BIND tools.
+
+```bash
+# in the background; $S is the scratchpad, as C:/…
+cd src/Rivendell.Web && ASPNETCORE_ENVIRONMENT=Development Rivendell__DevUser=ben Rivendell__Relay=http://127.0.0.1:1 \
+  Rivendell__Database="$S/dev.db" Rivendell__BindDirectory="$S/bind" \
+  dotnet run --no-build --no-launch-profile --urls http://127.0.0.1:8123
+# then a screenshot
+"/c/Program Files (x86)/Microsoft/Edge/Application/msedge.exe" --headless --user-data-dir="$S/edge" \
+  --window-size=1200,800 --screenshot="$S/page.png" http://127.0.0.1:8123/
 ```

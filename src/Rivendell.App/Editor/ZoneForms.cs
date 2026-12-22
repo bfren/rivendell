@@ -122,7 +122,8 @@ public static class ZoneForms
 				() => R.True).AsTask()
 			from removed in deps.Publish(new RemoveZone(zoneId))
 			select Links.Zones,
-			RemovalForm(zone))
+			RemovalForm(zone),
+			"Removed")
 		select submitted;
 
 	/// <summary>
@@ -130,11 +131,15 @@ public static class ZoneForms
 	/// </summary>
 	/// <param name="saving">Makes the change, and returns the page to go to.</param>
 	/// <param name="form">The form, holding what was typed.</param>
+	/// <param name="message">What to say has been done, in one word.</param>
 	/// <returns>One or the other, and never a failure.</returns>
-	internal static async Task<Result<Submitted<FormModel>>> SubmitAsync(Task<Result<string>> saving, FormModel form) =>
+	internal static async Task<Result<Submitted<FormModel>>> SubmitAsync(
+		Task<Result<string>> saving,
+		FormModel form,
+		string message = "Saved") =>
 		await saving switch
 		{
-			Ok<string>(var url) => new Done<FormModel>(url),
+			Ok<string>(var url) => new Done<FormModel>(url, message),
 			Failure failure => new Again<FormModel>(form.With(Problems.In(failure))),
 		};
 

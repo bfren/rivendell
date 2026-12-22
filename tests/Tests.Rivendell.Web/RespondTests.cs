@@ -78,13 +78,15 @@ public class RespondTests
 		var reply = result.AssertOk();
 		Assert.Equal(302, reply.Status.Value);
 		Assert.Equal("/providers", reply.Headers["Location"]);
+		// site.js reads it, so it can't be HttpOnly (#81)
+		Assert.Equal("rivendell-done=Saved; Path=/; Max-Age=30; SameSite=Strict", reply.Headers["Set-Cookie"]);
 	}
 
 	[Fact]
 	public void A_Form_That_Was_Refused_Is_Shown_Again_With_Status_422()
 	{
 		// Act
-		var result = Respond.Submitted(new Again<FormModel>(ProviderPages.New(FormValues.Empty)), Views.Form);
+		var result = Respond.Submitted(new Again<FormModel>(ProviderPages.New(FormValues.Empty)), x => Views.Form(x, "ben"));
 
 		// Assert
 		Assert.Equal(422, result.AssertOk().Status.Value);

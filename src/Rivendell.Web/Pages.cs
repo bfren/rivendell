@@ -19,7 +19,7 @@ internal static class Pages
 {
 	public static HandlerAsync Status(StatusDeps deps) => req =>
 		from status in GetStatus.HandleAsync(deps, req.Cancellation)
-		from reply in Reply.Html(Views.Status(status))
+		from reply in Reply.Html(Views.Status(status, Guard.UserName(req)))
 		select reply;
 
 	/// <summary>

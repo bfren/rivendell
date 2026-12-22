@@ -85,6 +85,7 @@ Pinned copies in `src/Rivendell.Web/wwwroot/lib/`, unmodified. From npm packages
 | File | npm package | Version | Licence |
 |---|---|---|---|
 | `tabler/tabler.min.css` | `@tabler/core` | 1.8.4 | MIT |
+| `tabler/tabler.min.js` | `@tabler/core` | 1.8.4 | MIT |
 | `htmx/htmx.min.js` | `htmx.org` | 4.0.2 | 0BSD |
 | `bootstrap-icons/bootstrap-icons.svg` | `bootstrap-icons` | 1.13.2 | MIT |
 

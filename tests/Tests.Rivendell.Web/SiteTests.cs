@@ -121,6 +121,7 @@ public sealed class SiteTests : IAsyncLifetime
 				["/lib/inter/InterVariable.woff2"] = "font/woff2",
 				["/lib/outfit/Outfit-SemiBold.woff2"] = "font/woff2",
 				["/lib/tabler/tabler.min.css"] = "text/css",
+				["/lib/tabler/tabler.min.js"] = "text/javascript",
 				["/logo.svg"] = "image/svg+xml",
 				["/site.css"] = "text/css",
 				["/site.js"] = "text/javascript",
@@ -200,6 +201,42 @@ public sealed class SiteTests : IAsyncLifetime
 		Assert.Equal(expected, response.StatusCode);
 	}
 
+	// an error has a menu too, and a refused form is shown by its own path through the code (#72)
+	[Fact]
+	public async Task The_Menu_Shows_Who_Is_Logged_In_With_The_Name_Encoded()
+	{
+		// Arrange
+		using var client = await StartAsync(user: "<b>\"Ben\" & co</b>");
+		client.DefaultRequestHeaders.Add("Accept", "text/html");
+
+		// Act
+		var page = await client.GetStringAsync("/", Ct);
+		using var error = await client.GetAsync("/nowhere", Ct);
+		using var refused = await client.PostAsync("/providers/new", Form(("kind", "Other"), ("nameservers", "?")), Ct);
+
+		// Assert
+		Assert.Equal(HttpStatusCode.NotFound, error.StatusCode);
+		Assert.Equal(HttpStatusCode.UnprocessableEntity, refused.StatusCode);
+		string[] pages = [page, await error.Content.ReadAsStringAsync(Ct), await refused.Content.ReadAsStringAsync(Ct)];
+		Assert.All(pages, x => Assert.Equal("<b>\"Ben\" & co</b>", ShownUser(x)));
+		Assert.All(pages, x => Assert.DoesNotContain("<b>", x));
+	}
+
+	[Theory]
+	[InlineData("", "stand-in")]
+	[InlineData("ben", "ben")]
+	public async Task The_Menu_Shows_The_Stand_In_Only_When_The_Proxy_Sends_No_Name(string user, string expected)
+	{
+		// Arrange
+		using var client = await StartAsync(user, "Development", "stand-in");
+
+		// Act
+		var page = await client.GetStringAsync("/", Ct);
+
+		// Assert
+		Assert.Equal(expected, ShownUser(page));
+	}
+
 	[Fact]
 	public async Task Every_Page_About_A_Zone_Can_Be_Shown()
 	{
@@ -255,6 +292,41 @@ public sealed class SiteTests : IAsyncLifetime
 		// Assert
 		Assert.DoesNotContain("hx-boost", page);
 		Assert.Matches("<form[^>]+/delete\"[^>]+hx-post=[^>]+hx-confirm=\"Delete the A record at @", page);
+	}
+
+	// site.js finds these by name, and leaves the cookie or the dialog alone if one is missing (#81, #83)
+	[Fact]
+	public async Task The_Script_And_The_Page_Agree_On_What_It_Fills_In()
+	{
+		// Arrange
+		using var client = await StartAsync();
+		var zone = await SaveZoneAsync(text: "say \"<b>\" & go");
+
+		// Act
+		var page = await client.GetStringAsync($"/zones/{zone.Id}", Ct);
+		var script = await client.GetStringAsync("/site.js", Ct);
+
+		// Assert
+		string[] ids = ["done", "busy", "failed", "confirm", "confirm-title", "confirm-detail", "confirm-yes"];
+		Assert.All(ids, x => Assert.Contains($"id=\"{x}\"", page));
+		Assert.All(ids, x => Assert.Contains($"\"{x}\"", script));
+		Assert.Contains(Respond.DoneCookie + "=(", script);
+		Assert.Contains("data-confirm-detail=\"192.0.2.1\"", page);
+		Assert.DoesNotContain("<b>", page);
+	}
+
+	// a refused save keeps the address of the page that it was opened on, so reloading doesn't open the form (#75)
+	[Fact]
+	public async Task A_Refused_Save_Does_Not_Change_The_Address()
+	{
+		// Arrange
+		using var client = await StartAsync();
+
+		// Act
+		var page = await client.GetStringAsync("/", Ct);
+
+		// Assert
+		Assert.Contains("hx-status:422:inherited=\"replace:false\"", page);
 	}
 
 	// htmx takes one element out of the whole page that it is sent, so both pages must have the same one (#75)
@@ -330,6 +402,7 @@ public sealed class SiteTests : IAsyncLifetime
 
 	[Theory]
 	[InlineData(FieldKind.Text)]
+	[InlineData(FieldKind.LongText)]
 	[InlineData(FieldKind.Number)]
 	[InlineData(FieldKind.Lines)]
 	[InlineData(FieldKind.Select)]
@@ -341,10 +414,27 @@ public sealed class SiteTests : IAsyncLifetime
 
 		// Act
 		var html = Assert.IsType<HtmlReply>(
-			Reply.Html(Views.Form(new("Title", "/", "Save", "/", [field]))).AssertOk()).Content!;
+			Reply.Html(Views.Form(new("Title", "/", "Save", "/", [field]), "ben")).AssertOk()).Content!;
 
 		// Assert
 		Assert.Matches("<(input|select|textarea)[^>]* autofocus", html);
+	}
+
+	// Tabler puts its own list over the select, and the list goes in the body because a table would cut it off (#82)
+	[Fact]
+	public async Task A_Choice_Is_A_Styled_List_Over_A_Real_Select()
+	{
+		// Arrange
+		using var client = await StartAsync();
+		var zone = await SaveZoneAsync();
+
+		// Act
+		var page = await client.GetStringAsync($"/zones/{zone.Id}/records/{zone.Records[0].Id}", Ct);
+
+		// Assert
+		var select = Assert.Single(Regex.Matches(page, "<select[^>]* name=\"ttl\"[^>]*>")).Value;
+		Assert.Contains("data-bs-toggle=\"combobox\"", select);
+		Assert.Contains("data-bs-container=\"body\"", select);
 	}
 
 	// with a queue each, two quick clicks open two forms, and saving one loses what was typed in the other (#75)
@@ -375,7 +465,7 @@ public sealed class SiteTests : IAsyncLifetime
 			M.None, []);
 
 		// Act
-		var html = Assert.IsType<HtmlReply>(Reply.Html(Views.Zone(page)).AssertOk()).Content!;
+		var html = Assert.IsType<HtmlReply>(Reply.Html(Views.Zone(page, "ben")).AssertOk()).Content!;
 
 		// Assert
 		Assert.Equal(open, Regex.IsMatch(html, "<details[^>]* open>"));
@@ -453,6 +543,9 @@ public sealed class SiteTests : IAsyncLifetime
 		Assert.Contains("id=\"main\"", page);
 		Assert.Contains(message, page);
 	}
+
+	private static string ShownUser(string page) =>
+		WebUtility.HtmlDecode(Regex.Match(page, "Logged in as </span>([^<]*)</span>").Groups[1].Value);
 
 	private async Task<HttpClient> StartAsync(
 		string user = "ben",

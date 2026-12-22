@@ -92,6 +92,7 @@ h1.card-title {
 
 .text-green .icon {
   color: inherit;
+  fill: currentColor;
 }
 
 /* Before the text, so that they line up down a table, and long text wraps beside them */
@@ -105,4 +106,22 @@ h1.card-title {
   tr:not(:hover, :focus-within) .copy {
     opacity: 0.25;
   }
+}
+
+/* They grow to fit what is in them (#83), but a zone file can be longer than the screen */
+textarea {
+  max-height: 60vh;
+}
+
+/* While a change is being sent (site.js), after a moment, so that it doesn't flash when the reply is quick */
+.page-body[inert] {
+  opacity: 0.5;
+  transition: opacity 0.15s 0.3s;
+}
+
+/* An error can be what a tool printed, which has lines of its own */
+#failed .toast-body {
+  max-height: 50vh;
+  overflow-y: auto;
+  white-space: pre-line;
 }
