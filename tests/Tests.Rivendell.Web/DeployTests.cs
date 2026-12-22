@@ -11,7 +11,7 @@ public class DeployTests
 	[Theory]
 	[InlineData("primary/docker-compose.yml")]
 	[InlineData("relay/docker-compose.yml")]
-	[InlineData("setup/rivendell")]
+	[InlineData("setup/rv")]
 	[InlineData("README.md")]
 	public void The_Deploy_Files_Use_The_Images_Of_This_Version(string file)
 	{

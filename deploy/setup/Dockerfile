@@ -8,7 +8,7 @@ COPY deploy/primary/ /setup/primary/
 COPY deploy/proxy/ /setup/proxy/
 COPY deploy/relay/.env.example deploy/relay/docker-compose.yml /setup/relay/
 COPY deploy/wireguard/ /setup/wireguard/
-COPY deploy/setup/rivendell deploy/setup/setup.nu /setup/
+COPY deploy/setup/rv deploy/setup/setup.nu /setup/
 COPY Version /tmp/
 # bind has named-checkconf, and bind-tools has tsig-keygen. The links put the files where named.conf expects them, so
 # that it can be checked as BIND will read it.

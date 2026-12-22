@@ -103,12 +103,12 @@ if (-not $NoBuild) {
 Write-Host '== Settings that the relay must refuse' -ForegroundColor Cyan
 $good = @{
     SECONDARIES = $provider; HOME_TUNNEL_IP = '10.18.7.2'; HOME_PORT = '5353'
-    CANARY_ZONE = 'example.com'; NTFY_URL = 'http://ntfy.invalid'; NTFY_TOKEN = 'token'
+    NTFY_URL = 'http://ntfy.invalid'; NTFY_TOKEN = 'token'
 }
 $bad = @(
     @{ SECONDARIES = '' }, @{ SECONDARIES = 'ns1.example.net' }, @{ SECONDARIES = "$provider,192.0.2.0/24" },
     @{ SECONDARIES = '192.0.2.256' }, @{ SECONDARIES = "$provider," }, @{ HOME_TUNNEL_IP = '10.18.7' },
-    @{ HOME_PORT = '0' }, @{ HOME_PORT = '65536' }, @{ HOME_PORT = 'domain' }, @{ CANARY_ZONE = '' },
+    @{ HOME_PORT = '0' }, @{ HOME_PORT = '65536' }, @{ HOME_PORT = 'domain' },
     @{ NTFY_URL = '' }, @{ NTFY_TOKEN = '' }
 )
 foreach ($change in $bad) {
@@ -216,7 +216,7 @@ END
 docker compose exec -T proxy proxy-regenerate < /dev/null
 "@ | Out-Null
     Invoke-In 'check-remote' @"
-$setup remote --home-key $homeKey --zone example.com \
+$setup remote --home-key $homeKey \
     --ntfy-url http://$provider/cgi-bin/ntfy --ntfy-token check-token
 $setup provider $provider
 cd /data/rivendell
@@ -270,7 +270,7 @@ cp -p /tmp/conf.json ssl/conf.json
     Assert-That 'BIND loads a new zone' ($saved -match 'example.com' -and $saved -notmatch 'BIND has not been told yet') $saved
 
     # what someone would run when it doesn't work, for each of the mistakes that it must explain (#65)
-    $check = 'cd /data/rivendell; ./rivendell check 2>&1 || true'
+    $check = 'cd /data/rivendell; ./rv check 2>&1 || true'
     $lost = Invoke-In 'check-home' "cd /data/rivendell; mv v/keys/hetzner-xfr.key .; $check; mv hetzner-xfr.key v/keys/"
     Assert-That 'check finds a key that is in the wrong place' `
         ($lost -match 'hetzner-xfr.key is in the wrong place' -and $lost -match 'uses the key hetzner-xfr') $lost
@@ -279,8 +279,10 @@ cp -p /tmp/conf.json ssl/conf.json
     Invoke-In 'check-home' 'cd /data/rivendell && docker compose restart bind' | Out-Null
     $unused = [regex]::Match((Invoke-In 'check-home' 'cat /data/rivendell/v/keys/unused-key.key'), 'secret "([^"]+)"').Groups[1].Value
     Wait-For 'home answers again' 'check-provider' "dig +short +tries=1 +time=2 @$remote SOA example.com" 'ns1.example.net'
+    Invoke-In 'check-provider' "dig +tries=1 +time=3 @$remote AXFR example.com || true" | Out-Null
     Invoke-In 'check-provider' "${axfr}:strange-key:$unused || true; ${axfr}:unused-key:$unused || true" | Out-Null
     $told = Invoke-In 'check-home' $check
+    Assert-That 'check finds a provider that uses no key' ($told -match "at $([regex]::Escape($provider)) asked for a zone without a key") $told
     Assert-That 'check names a key that home does not have' ($told -match 'uses the key name strange-key,') $told
     Assert-That 'check names a key that Rivendell does not use' ($told -match 'with the key unused-key, but Rivendell') $told
 
@@ -316,11 +318,16 @@ httpd -p 80 -h /www
         $told = Invoke-In "check-$name" $check
         Assert-That "check finds the tunnel up at $name" ($told -match 'the tunnel is up') $told
         if ($name -eq 'home') { Assert-That 'and that the provider has copied the zone' ($told -match 'copied a zone with the key hetzner-xfr') $told }
-        else { Assert-That 'and nothing wrong' ($told -match 'Everything here works' -and $told -match 'home answers for example.com') $told }
+        if ($name -eq 'home') { Assert-That 'and forgets that it once used no key' ($told -notmatch 'without a key') $told }
+        else { Assert-That 'and nothing wrong' ($told -match 'Everything here works' -and $told -match 'home answers') $told }
     }
+    $told = Invoke-In 'check-remote' 'cd /data/rivendell; ./rv check example.com 2>&1 || true'
+    Assert-That 'check finds a zone that home has' ($told -match 'home answers for example.com') $told
+    $told = Invoke-In 'check-remote' 'cd /data/rivendell; ./rv check other.example 2>&1 || true'
+    Assert-That 'check says that home does not have a zone' ($told -match "Home doesn't answer for other.example") $told
     Assert-That "NOTIFY comes from the remote's address, with the key" ($log -match [regex]::Escape($remote) -and $log -match 'hetzner-xfr') $log
 
-    # the app asks home directly, and the provider through the tunnel
+    # the app asks home and the provider directly, and not through the tunnel (design §3.3)
     $end = (Get-Date).AddSeconds(90)
     do {
         Start-Sleep -Seconds 2
@@ -341,7 +348,7 @@ httpd -p 80 -h /www
     Write-Host '== The firewalls' -ForegroundColor Cyan
     $relay = 'docker exec rivendell-relay-relay-1'
     $open = { param($target, $port) "nc -z -w 3 $target $port && echo open || echo closed" }
-    # what './rivendell check' does on the remote
+    # what './rv check' does on the remote
     $dig = 'cd /data/rivendell && docker compose exec -T relay dig +short @10.18.7.2 -p 5353 SOA example.com'
     Assert-That 'home answers the relay through the tunnel' ((Invoke-In 'check-remote' $dig) -match 'ns1.example.net')
     Assert-That 'the tunnel reaches BIND' ((Invoke-In 'check-remote' "$relay sh -c '$(& $open 10.18.7.2 5353)'") -eq 'open')

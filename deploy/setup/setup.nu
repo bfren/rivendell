@@ -27,7 +27,7 @@ def main [] {
     print "  check                       look for anything that is wrong, and say what to do about it"
     print "  upgrade                     replace the files with this version's, and keep every key and setting"
     print ""
-    print "Run each as ./rivendell COMMAND, in /data/rivendell. The steps are in"
+    print "Run each as ./rv COMMAND, in /data/rivendell. The steps are in"
     print "https://github.com/bfren/rivendell/blob/main/deploy/README.md"
 }
 
@@ -58,7 +58,7 @@ def "main home" [
     if ($env_file | path exists) { stop "This folder has the remote's files in it. Run 'remote' here, not 'home'." }
 
     for file in [docker-compose.yml named.conf rivendell.nft] { add_file $"primary/($file)" $file "644" }
-    add_file rivendell rivendell "755"
+    add_file rv rv "755"
     folders [v v/keys v/named] "0:0" "755"
     folders [v/data v/bind] "1000:1000" "755"
     make_key rndc-key
@@ -75,7 +75,6 @@ def "main home" [
 def "main remote" [
     --home-key: string      # Home's public key
     --own-ip: string        # This machine's own IPv4 address
-    --zone: string          # The first zone, which the relay uses to check that home answers
     --ntfy-url: string      # The ntfy topic for alerts
     --ntfy-token: string    # The token for that topic
 ] {
@@ -84,7 +83,7 @@ def "main remote" [
 
     add_file "relay/docker-compose.yml" "docker-compose.yml" "644"
     add_file "relay/.env.example" ".env" "600"
-    add_file rivendell rivendell "755"
+    add_file rv rv "755"
     folders [v] "0:0" "755"
     let public = tunnel_key "relay.conf.example" "<remote-private>"
 
@@ -92,7 +91,6 @@ def "main remote" [
     fill "<home-public>" $home_key "Home's public key, which 'home' prints" $wg_key --not $public
     let own = if $own_ip != null { $own_ip } else { own_address }
     set_env RELAY_IP $own "This machine's own IPv4 address, as 'ip addr' shows it" (ip_pattern)
-    set_env CANARY_ZONE $zone "The first zone, e.g. example.com" $zone_name
     # compose would read $ and quotes as its own
     let topic = "The ntfy topic for alerts, e.g. https://ntfy.sh/my-topic"
     set_env NTFY_URL $ntfy_url $topic `^https?://[^\s"'$#\\]+$`
@@ -125,7 +123,7 @@ def "main provider" [
     }
 
     let old = open --raw $named
-    if $old =~ 'acl "secondaries"' { stop "These files are from an older version. Run ./rivendell upgrade first." }
+    if $old =~ 'acl "secondaries"' { stop "These files are from an older version. Run ./rv upgrade first." }
     # BIND ignores case in a key's name, and two files whose names differ only by case would define one key twice
     let provider = value $provider "hetzner, hurricane, or a name for another provider's key" $key_name | str lowercase
     if $provider not-in $providers {
@@ -193,13 +191,7 @@ def "main upgrade" [] {
     for file in (if $at_home { [docker-compose.yml named.conf rivendell.nft] } else { [docker-compose.yml] }) {
         replace $file (open --raw $"/setup/($from)/($file)")
     }
-    replace rivendell (open --raw /setup/rivendell)
-    # 0.1.0 used this name, and Docker would choose it over docker-compose.yml
-    let before = $root | path join compose.yml
-    if ($before | path exists) {
-        ^mv $before $"($before).old"
-        print "Moved compose.yml to compose.yml.old, because docker-compose.yml takes its place."
-    }
+    replace rv (open --raw /setup/rv)
 
     if $at_home {
         let text = open --raw $tunnel
@@ -222,7 +214,7 @@ def "main upgrade" [] {
             print "  https://github.com/bfren/rivendell/blob/main/deploy/relay/.env.example"
         }
     }
-    print "\nTo start the new version: docker compose pull && docker compose up -d --wait && ./rivendell check"
+    print "\nTo start the new version: docker compose pull && docker compose up -d --wait && ./rv check"
 }
 
 # Replace a file if it differs, and keep the old one beside it
@@ -230,7 +222,7 @@ def replace [file: string, text: string] {
     let path = $root | path join $file
     if not ($path | path exists) {
         let owner = ^stat -c "%u:%g" $root | split row ":"
-        ^install -m (if $file == "rivendell" { "755" } else { "644" }) -o $owner.0 -g $owner.1 /dev/null $path
+        ^install -m (if $file == "rv" { "755" } else { "644" }) -o $owner.0 -g $owner.1 /dev/null $path
         $text | save --force --raw $path
         print $"Made ($file)."
         return
@@ -302,7 +294,7 @@ def check_remote []: nothing -> list<string> {
         $found ++= ["docker-compose.yml is missing. Run 'remote' again."]
     }
     let settings = open --raw $env_file
-    for key in [RELAY_IP SECONDARIES CANARY_ZONE NTFY_URL NTFY_TOKEN] {
+    for key in [RELAY_IP SECONDARIES NTFY_URL NTFY_TOKEN] {
         if (read_env $settings $key) == "" { $found ++= [$"($key) in .env is empty. Run 'remote' again."] }
     }
     for ip in (secondaries | where $it !~ (ip_pattern)) {
