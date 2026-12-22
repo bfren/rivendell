@@ -8,36 +8,37 @@ using Wrap;
 namespace Rivendell.Web;
 
 /// <summary>
-/// The HTML of each page. The templates have no logic: they print a view model (design §4.11).
+/// The HTML of each page. The templates have no logic: they print a view model (design §4.11). The user is
+/// whoever is logged in, whose name is in the menu.
 /// </summary>
 internal static partial class Views
 {
-	public static Html Error(int status, string message) =>
-		Layout(ErrorBody(status, message));
+	public static Html Error(int status, string message, string user) =>
+		Layout(ErrorBody(status, message), user);
 
-	public static Html Form(FormModel form) =>
-		Layout(FormCard(form));
+	public static Html Form(FormModel form, string user) =>
+		Layout(FormCard(form), user);
 
-	public static Html History(HistoryPage page) =>
-		Layout(HistoryBody(page));
+	public static Html History(HistoryPage page, string user) =>
+		Layout(HistoryBody(page), user);
 
-	public static Html Import(ImportPage page) =>
-		Layout(ImportBody(page));
+	public static Html Import(ImportPage page, string user) =>
+		Layout(ImportBody(page), user);
 
-	public static Html Providers(ProviderListModel list) =>
-		Layout(ProvidersBody(list));
+	public static Html Providers(ProviderListModel list, string user) =>
+		Layout(ProvidersBody(list), user);
 
-	public static Html Status(StatusModel status) =>
-		Layout(StatusBody(status));
+	public static Html Status(StatusModel status, string user) =>
+		Layout(StatusBody(status), user);
 
-	public static Html Zone(ZonePage page) =>
-		Layout(ZoneBody(page));
+	public static Html Zone(ZonePage page, string user) =>
+		Layout(ZoneBody(page), user);
 
-	public static Html ZoneText(ZoneTextModel page) =>
-		Layout(ZoneTextBody(page));
+	public static Html ZoneText(ZoneTextModel page, string user) =>
+		Layout(ZoneTextBody(page), user);
 
-	public static Html Zones(ZoneListModel list) =>
-		Layout(ZonesBody(list));
+	public static Html Zones(ZoneListModel list, string user) =>
+		Layout(ZonesBody(list), user);
 
 	// what htmx does with an error, even if what asked would only swap a row: the reply has no such row in it
 	private const string WholePage =
@@ -57,7 +58,7 @@ internal static partial class Views
 			: Html.Empty;
 
 	[Template("layout")]
-	private static partial Html Layout(Html body);
+	private static partial Html Layout(Html body, string user);
 
 	[Template("copy")]
 	private static partial Html Copy(string value, string label, string icon);

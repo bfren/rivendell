@@ -29,8 +29,16 @@ internal static class Respond
 		};
 
 	/// <summary>
+	/// Makes a hook that shows an error as a page. <c>Hook.ErrorPages</c> isn't given the request, which has the user's
+	/// name for the menu, so this makes one for each request (#72).
+	/// </summary>
+	public static Hook ErrorPages() =>
+		next => req =>
+			Hook.ErrorPages(x => Reply.Html(Views.Error(x.Status, x.Detail ?? x.Title, Guard.UserName(req))))(next)(req);
+
+	/// <summary>
 	/// Makes a hook that logs each failure and turns it into a problem with its message, which
-	/// <c>Hook.ErrorPages</c> shows as a page. Merlin hides the message of a 5xx, but the only user is the owner,
+	/// <see cref="ErrorPages"/> shows as a page. Merlin hides the message of a 5xx, but the only user is the owner,
 	/// who needs to see it.
 	/// </summary>
 	public static Hook Failures() =>

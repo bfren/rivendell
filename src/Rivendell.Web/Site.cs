@@ -2,7 +2,6 @@
 // Copyright (c) bfren - licensed under https://mit.bfren.dev/2026
 
 using Merlin.Domain;
-using Merlin.Replies;
 using Rivendell.App;
 
 namespace Rivendell.Web;
@@ -34,7 +33,7 @@ internal static class Site
 		// on the router, so a new route can't be left out. ErrorPages is for what isn't a failure: an address that
 		// doesn't exist, and an exception
 		app.Router
-			.Use(Hook.ErrorPages(x => Reply.Html(Views.Error(x.Status, x.Detail ?? x.Title))))
+			.Use(Respond.ErrorPages())
 			.Use(Respond.Failures())
 			.Use(Hook.Csrf());
 		Routes.Map(app.Router);

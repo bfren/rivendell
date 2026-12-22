@@ -12,12 +12,13 @@
     <div class="page">
         <header class="navbar navbar-expand-md d-print-none">
             <div class="container-xl">
-                <a class="navbar-brand" href="{~ Links.Zones ~}"><img class="navbar-brand-image" src="/logo.svg" alt="Rivendell"></a>
+                <a class="navbar-brand me-3" href="{~ Links.Zones ~}"><img class="navbar-brand-image" src="/logo.svg" alt="Rivendell"></a>
                 <nav class="navbar-nav flex-row">
                     <a class="nav-link px-2" href="{~ Links.Zones ~}">Zones</a>
                     <a class="nav-link px-2" href="{~ Links.Providers ~}">Providers</a>
                     <a class="nav-link px-2" href="{~ Links.Status ~}">Status</a>
                 </nav>
+                <div class="navbar-text ms-auto text-truncate"><span class="visually-hidden">Logged in as </span>{~ user ~}</div>
             </div>
         </header>
         <div class="page-wrapper">

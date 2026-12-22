@@ -200,6 +200,42 @@ public sealed class SiteTests : IAsyncLifetime
 		Assert.Equal(expected, response.StatusCode);
 	}
 
+	// an error has a menu too, and a refused form is shown by its own path through the code (#72)
+	[Fact]
+	public async Task The_Menu_Shows_Who_Is_Logged_In_With_The_Name_Encoded()
+	{
+		// Arrange
+		using var client = await StartAsync(user: "<b>\"Ben\" & co</b>");
+		client.DefaultRequestHeaders.Add("Accept", "text/html");
+
+		// Act
+		var page = await client.GetStringAsync("/", Ct);
+		using var error = await client.GetAsync("/nowhere", Ct);
+		using var refused = await client.PostAsync("/providers/new", Form(("kind", "Other"), ("nameservers", "?")), Ct);
+
+		// Assert
+		Assert.Equal(HttpStatusCode.NotFound, error.StatusCode);
+		Assert.Equal(HttpStatusCode.UnprocessableEntity, refused.StatusCode);
+		string[] pages = [page, await error.Content.ReadAsStringAsync(Ct), await refused.Content.ReadAsStringAsync(Ct)];
+		Assert.All(pages, x => Assert.Equal("<b>\"Ben\" & co</b>", ShownUser(x)));
+		Assert.All(pages, x => Assert.DoesNotContain("<b>", x));
+	}
+
+	[Theory]
+	[InlineData("", "stand-in")]
+	[InlineData("ben", "ben")]
+	public async Task The_Menu_Shows_The_Stand_In_Only_When_The_Proxy_Sends_No_Name(string user, string expected)
+	{
+		// Arrange
+		using var client = await StartAsync(user, "Development", "stand-in");
+
+		// Act
+		var page = await client.GetStringAsync("/", Ct);
+
+		// Assert
+		Assert.Equal(expected, ShownUser(page));
+	}
+
 	[Fact]
 	public async Task Every_Page_About_A_Zone_Can_Be_Shown()
 	{
@@ -341,7 +377,7 @@ public sealed class SiteTests : IAsyncLifetime
 
 		// Act
 		var html = Assert.IsType<HtmlReply>(
-			Reply.Html(Views.Form(new("Title", "/", "Save", "/", [field]))).AssertOk()).Content!;
+			Reply.Html(Views.Form(new("Title", "/", "Save", "/", [field]), "ben")).AssertOk()).Content!;
 
 		// Assert
 		Assert.Matches("<(input|select|textarea)[^>]* autofocus", html);
@@ -375,7 +411,7 @@ public sealed class SiteTests : IAsyncLifetime
 			M.None, []);
 
 		// Act
-		var html = Assert.IsType<HtmlReply>(Reply.Html(Views.Zone(page)).AssertOk()).Content!;
+		var html = Assert.IsType<HtmlReply>(Reply.Html(Views.Zone(page, "ben")).AssertOk()).Content!;
 
 		// Assert
 		Assert.Equal(open, Regex.IsMatch(html, "<details[^>]* open>"));
@@ -453,6 +489,9 @@ public sealed class SiteTests : IAsyncLifetime
 		Assert.Contains("id=\"main\"", page);
 		Assert.Contains(message, page);
 	}
+
+	private static string ShownUser(string page) =>
+		WebUtility.HtmlDecode(Regex.Match(page, "Logged in as </span>([^<]*)</div>").Groups[1].Value);
 
 	private async Task<HttpClient> StartAsync(
 		string user = "ben",

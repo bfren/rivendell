@@ -84,7 +84,7 @@ public class RespondTests
 	public void A_Form_That_Was_Refused_Is_Shown_Again_With_Status_422()
 	{
 		// Act
-		var result = Respond.Submitted(new Again<FormModel>(ProviderPages.New(FormValues.Empty)), Views.Form);
+		var result = Respond.Submitted(new Again<FormModel>(ProviderPages.New(FormValues.Empty)), x => Views.Form(x, "ben"));
 
 		// Assert
 		Assert.Equal(422, result.AssertOk().Status.Value);
