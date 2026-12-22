@@ -1,0 +1,107 @@
+#!/bin/sh
+# Rivendell's helper, for home and the remote. Run it without a command to see what it does.
+#
+# The files are made by the image below, as root, so that they get the right owners.
+
+image=quay.io/bfren/rivendell-setup:0.1.0 # the same as Version, which DeployTests checks
+cd "$(dirname "$0")" || exit 1
+
+setup() {
+    tty=
+    [ -t 0 ] && tty=-it
+    # the host's network, so that it can see the machine's own address
+    docker run --rm $tty --network host -v "$PWD:/rivendell" "$image" "$@"
+}
+
+good() { echo "ok:      $*"; }
+bad() { echo "PROBLEM: $*"; failed=1; }
+
+# Look at what is running, and not only at the files
+check() {
+    failed=0
+    setup check || failed=1
+    if [ -f .env ]; then end=relay; else end=wg; fi
+
+    states=$(docker compose ps --all --format '{{.Service}} {{.State}} {{.Health}}')
+    [ -n "$states" ] || { bad "Nothing is running. Run: docker compose up -d --wait"; return 1; }
+    while read -r service state health; do
+        case "$state $health" in
+            "running healthy" | "running ") good "$service is running" ;;
+            "running starting") failed=1; echo "wait:    $service is still starting. Run this again in a minute" ;;
+            *) bad "$service is $state $health. To see why: docker compose logs --tail 30 $service" ;;
+        esac
+    done <<END
+$states
+END
+
+    last=$(docker compose exec -T $end wg show wg-rivendell latest-handshakes 2>/dev/null < /dev/null | awk '{ print $2; exit }')
+    if [ "${last:-0}" -gt 0 ] && [ $(($(date +%s) - last)) -lt 200 ]; then
+        good "the tunnel is up"
+    elif [ $end = wg ]; then
+        bad "The remote isn't answering, so the tunnel is down. Check there that:
+         - UDP 51820 is allowed in the cloud provider's firewall, and forwarded if the machine is behind NAT.
+           ufw makes no difference, because Docker opens its ports ahead of it;
+         - ./rivendell check there shows the same two public keys as here."
+    else
+        bad "Nothing has arrived from home, so the tunnel is down. Check that:
+         - UDP 51820 is allowed in the cloud provider's firewall, and forwarded if this machine is behind NAT.
+           ufw makes no difference, because Docker opens its ports ahead of it;
+         - ./rivendell check at home shows the same two public keys as here."
+    fi
+
+    if [ $end = relay ]; then check_remote; else check_home; fi
+    [ $failed = 0 ] && echo && echo "Everything here works."
+    return $failed
+}
+
+check_remote() {
+    zone=$(sed -n 's/^CANARY_ZONE=//p' .env)
+    soa=$(docker compose exec -T relay dig +short +time=3 +tries=2 @10.18.7.2 -p 5353 SOA "$zone" 2>/dev/null < /dev/null)
+    case "$soa" in
+        *" "*" "[0-9]*) good "home answers for $zone" ;;
+        *) bad "Home doesn't answer for $zone. Run ./rivendell check there, and add $zone to Rivendell." ;;
+    esac
+}
+
+# BIND writes down why it turns a provider away. Only the last thing that happened with each key matters.
+check_home() {
+    found=$(docker compose logs --no-log-prefix --since 30m bind 2>/dev/null | awk '
+        / 10\.18\.7\.[12]#/ { next } # our own checks
+        /tsig verify failure/ {
+            name = $0; sub(/.*: TSIG /, "", name); sub(/: tsig verify.*/, "", name)
+            state[name] = /BADKEY/ ? "unknown" : (/BADTIME/ ? "clock" : "secret"); next
+        }
+        /\/key .*zone transfer .* denied/ {
+            name = $0; sub(/.*\/key /, "", name); sub(/ .*/, "", name); state[name] = "unused"; next
+        }
+        /AXFR (started|ended)|IXFR (started|ended)/ && /\/key / {
+            name = $0; sub(/.*\/key /, "", name); sub(/ .*/, "", name); state[name] = "copied"
+        }
+        END { for (name in state) print state[name], name }')
+    [ -n "$found" ] || { echo "note:    no provider has asked for a zone in the last 30 minutes"; return; }
+    while read -r state name; do
+        case $state in
+            copied) good "a provider copied a zone with the key $name" ;;
+            unknown) bad "A provider uses the key name $name, which home doesn't have.
+         Use the name that ./rivendell provider printed, at the provider. If the provider chose the name itself, run:
+         ./rivendell provider $name" ;;
+            unused) bad "A provider asked for a zone with the key $name, but Rivendell doesn't use that key for it.
+         In Rivendell, under Providers, set TSIG key name to $name and save. Then choose
+         that provider for the zone." ;;
+            secret) bad "The provider that uses the key $name has the wrong secret. To see the right one:
+         ./rivendell provider $name" ;;
+            clock) bad "The clock here, or at the provider that uses the key $name, is wrong." ;;
+        esac
+    done <<END
+$found
+END
+}
+
+case "${1:-help}" in
+    home | remote | upgrade) setup "$@" ;;
+    provider)
+        setup "$@" || exit
+        if [ -f .env ]; then docker compose up -d --wait; else docker compose restart bind; fi ;;
+    check) check ;;
+    *) setup ;;
+esac
