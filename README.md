@@ -78,6 +78,9 @@ engine in the default WSL distribution.
 This runs both ends from those files, with a pretend provider, and tests them. Docker must be able to run privileged
 containers. `-NoBuild` uses the images that are already there.
 
+GitHub runs it on a pull request that changes `deploy/`, `overlay/`, `Dockerfile`, `Version` or the script, and on `main`
+when `src/` changes too. It isn't a required check, so look at its result before merging.
+
 ## Vendored front-end files
 
 Pinned copies in `src/Rivendell.Web/wwwroot/lib/`, unmodified. From npm packages:

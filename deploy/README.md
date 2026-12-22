@@ -331,6 +331,8 @@ but keep `rndc.key`. A green status isn't enough, because a provider that has lo
 ## Checking a change
 
 `./scripts/deploy-check.ps1` builds the images, runs both ends on one machine with a pretend provider, and tests them.
+GitHub runs it on a pull request that changes the deploy files, and on `main` when the app changes too, so you need it
+only while working on them.
 
 When `Version` changes, change the image versions in both compose files, `setup/rv` and this file too. A test
 fails if they differ.
