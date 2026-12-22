@@ -423,6 +423,19 @@ httpd -p 80 -h /www
 
     Write-Host 'Deploy check passed.' -ForegroundColor Green
 }
+catch {
+    # the containers are about to go, and on GitHub nobody can look at them (#74)
+    foreach ($name in 'remote', 'home') {
+        Write-Host "== What the containers on $name said" -ForegroundColor Cyan
+        Format-Script @'
+for id in $(docker ps --all --quiet); do
+    docker inspect --format '-- {{ .Name }}: {{ .State.Status }} {{ json .State.Health }}' $id
+    docker logs --tail 40 $id 2>&1
+done
+'@ | docker exec -i "check-$name" sh 2>&1 | Out-Host
+    }
+    throw
+}
 finally {
     if (-not $Keep) { Remove-All }
 }
