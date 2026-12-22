@@ -42,6 +42,7 @@ function unblock() {
 document.addEventListener("htmx:before:request", (e) => {
   const { request, sourceElement } = e.detail.ctx;
   if (request.method === "POST") block(sourceElement.dataset.busy ?? "Saving…");
+  else closePopups(); // an error about an earlier try
 });
 document.addEventListener("htmx:after:request", (e) => {
   const { ctx } = e.detail;
@@ -185,17 +186,18 @@ document.addEventListener("htmx:after:request", (e) => {
   const page = new DOMParser().parseFromString(text, "text/html");
   // the page for a request with no user has no alert (no-user.plume)
   const message = page.querySelector("#main .alert > div, #main > p")?.textContent.trim();
-  failed(e.detail.ctx.sourceElement, message ?? `Error ${response.status}`);
+  const other = response.status < 500 ? `Error ${response.status}` : noAnswer(e.detail.ctx);
+  failed(e.detail.ctx.sourceElement, message ?? other);
 });
+// Also for a 5xx that isn't one of our pages: the proxy sent it, because Rivendell didn't answer in time
+function noAnswer(ctx) {
+  return ctx.request.method === "POST"
+    ? "Rivendell didn't answer, so this may not have been saved. Load the page again to check."
+    : "Rivendell didn't answer. Try again, or load the page again in case you have been logged out.";
+}
 document.addEventListener("htmx:error", (e) => {
   const { ctx } = e.detail;
-  if (!ctx) return;
-  failed(
-    ctx.sourceElement,
-    ctx.request.method === "POST"
-      ? "Rivendell didn't answer, so this may not have been saved. Load the page again to check."
-      : "Rivendell didn't answer. Try again, or load the page again in case you have been logged out.",
-  );
+  if (ctx) failed(ctx.sourceElement, noAnswer(ctx));
 });
 
 // Asking before a delete (#83)
