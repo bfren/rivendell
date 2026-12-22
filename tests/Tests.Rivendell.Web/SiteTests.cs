@@ -308,6 +308,42 @@ public sealed class SiteTests : IAsyncLifetime
 	}
 
 	[Theory]
+	[InlineData(FieldKind.Text)]
+	[InlineData(FieldKind.Number)]
+	[InlineData(FieldKind.Lines)]
+	[InlineData(FieldKind.Select)]
+	[InlineData(FieldKind.Ticks)]
+	public void The_Cursor_Can_Start_In_Every_Kind_Of_Field(FieldKind kind)
+	{
+		// Arrange
+		var field = new FormField("key", "Label", kind, "") { Focus = true, Choices = [new("yes", "Yes", false)] };
+
+		// Act
+		var html = Assert.IsType<HtmlReply>(
+			Reply.Html(Views.Form(new("Title", "/", "Save", "/", [field]))).AssertOk()).Content!;
+
+		// Assert
+		Assert.Matches("<(input|select|textarea)[^>]* autofocus", html);
+	}
+
+	// with a queue each, two quick clicks open two forms, and saving one loses what was typed in the other (#75)
+	[Fact]
+	public async Task Links_That_Open_A_Form_Share_One_Queue()
+	{
+		// Arrange
+		using var client = await StartAsync();
+		var zone = await SaveZoneAsync();
+
+		// Act
+		var page = await client.GetStringAsync($"/zones/{zone.Id}", Ct);
+
+		// Assert
+		var links = Regex.Matches(page, "<a [^>]*data-open").Select(x => x.Value).ToArray();
+		Assert.True(links.Length > 1);
+		Assert.All(links, x => Assert.Contains("hx-sync=\"body:replace\"", x));
+	}
+
+	[Theory]
 	[InlineData(true, false)]
 	[InlineData(false, true)]
 	public void The_Status_Is_Closed_With_A_Tick_Only_When_Everything_Is_Up_To_Date(bool upToDate, bool open)
