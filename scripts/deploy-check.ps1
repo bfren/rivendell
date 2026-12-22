@@ -132,8 +132,8 @@ try {
 
     foreach ($name in 'remote', 'home') {
         Wait-For "Docker runs on $name" "check-$name" 'docker ps --quiet && echo up' '^up'
-        docker exec "check-$name" mkdir -p /rivendell
-        docker cp --quiet deploy "check-${name}:/rivendell/deploy"
+        docker exec "check-$name" mkdir -p /data/rivendell/src
+        docker cp --quiet deploy "check-${name}:/data/rivendell/src/deploy"
     }
     $images = @{ remote = $relayImage
         home = "$tunnelImage $appImage $bind caddy:2" }
@@ -148,9 +148,10 @@ try {
     $relayKey = & $key
     $homeKey = & $key
     Invoke-In 'check-home' @"
-cd /rivendell/deploy/primary
+cd /data/rivendell
+cp src/deploy/primary/* .
 install -d -m 700 v/wg
-install -m 600 ../wireguard/home.conf.example v/wg/wg-rivendell.conf
+install -m 600 src/deploy/wireguard/home.conf.example v/wg/wg-rivendell.conf
 sed -i -e 's|<home-private>|$($homeKey[0])|' -e 's|<remote-public>|$($relayKey[1])|' -e 's|<remote-ipv4>|$remote|' \
     -e 's|213.239.242.238/32.*|$provider/32|' v/wg/wg-rivendell.conf
 sed -i -e 's|213.239.242.238; .*193.47.99.3;|$provider;|' named.conf
@@ -176,10 +177,11 @@ docker run -d --name caddy --restart unless-stopped --network rivendell --networ
     -v /Caddyfile:/etc/caddy/Caddyfile:ro caddy:2
 "@ | Out-Null
     Invoke-In 'check-remote' @"
-cd /rivendell/deploy/relay
+cd /data/rivendell
+cp src/deploy/relay/compose.yml .
+install -m 600 src/deploy/relay/.env.example .env
 install -d -m 700 v/wg
-install -m 600 ../wireguard/relay.conf.example v/wg/wg-rivendell.conf
-install -m 600 .env.example .env
+install -m 600 src/deploy/wireguard/relay.conf.example v/wg/wg-rivendell.conf
 sed -i -e 's|<remote-private>|$($relayKey[0])|' -e 's|<home-public>|$($homeKey[1])|' v/wg/wg-rivendell.conf
 sed -i -e 's|^RELAY_IP=.*|RELAY_IP=$remote|' -e 's|^SECONDARIES=.*|SECONDARIES=$provider|' \
     -e 's|^CANARY_ZONE=.*|CANARY_ZONE=example.com|' -e 's|^NTFY_URL=.*|NTFY_URL=http://$provider/cgi-bin/ntfy|' \
@@ -209,7 +211,7 @@ docker compose up -d --no-build --wait
     Assert-That 'BIND loads a new zone' ($saved -match 'example.com' -and $saved -notmatch 'BIND has not been told yet') $saved
 
     Write-Host '== The provider' -ForegroundColor Cyan
-    $tsig = Invoke-In 'check-home' 'cat /rivendell/deploy/primary/v/keys/hetzner-xfr.key'
+    $tsig = Invoke-In 'check-home' 'cat /data/rivendell/v/keys/hetzner-xfr.key'
     $secret = [regex]::Match($tsig, 'secret "([^"]+)"').Groups[1].Value
     Invoke-In 'check-provider' @"
 mkdir -p /zones /www/cgi-bin
@@ -260,7 +262,7 @@ httpd -p 80 -h /www
     $relay = 'docker exec rivendell-relay-relay-1'
     $open = { param($target, $port) "nc -z -w 3 $target $port && echo open || echo closed" }
     # the check in step 11 of deploy/README.md
-    $dig = 'cd /rivendell/deploy/relay && docker compose exec -T relay dig +short @10.18.7.2 -p 5353 SOA example.com'
+    $dig = 'cd /data/rivendell && docker compose exec -T relay dig +short @10.18.7.2 -p 5353 SOA example.com'
     Assert-That 'home answers the relay through the tunnel' ((Invoke-In 'check-remote' $dig) -match 'ns1.example.net')
     Assert-That 'the tunnel reaches BIND' ((Invoke-In 'check-remote' "$relay sh -c '$(& $open 10.18.7.2 5353)'") -eq 'open')
     foreach ($port in 8080, 953) {
@@ -279,7 +281,7 @@ httpd -p 80 -h /www
 
     Write-Host '== Restarts' -ForegroundColor Cyan
     $soa = "dig +short +tries=1 +time=2 @$remote SOA example.com"
-    Invoke-In 'check-home' 'cd /rivendell/deploy/primary && docker compose restart wg' | Out-Null
+    Invoke-In 'check-home' 'cd /data/rivendell && docker compose restart wg' | Out-Null
     Wait-For 'the provider gets answers after WireGuard restarts' 'check-provider' $soa 'ns1.example.net'
     Wait-For 'and so does the app' 'check-home' 'wget -S -qO- http://127.0.0.1/ 2>&1' '401'
 

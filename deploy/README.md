@@ -3,14 +3,18 @@
 Everything needed to run Rivendell on two machines: one at home, and a remote one with a public IPv4 address, such as a
 cloud server. [docs/design.md](../docs/design.md) §3 says why it is like this.
 
-| Folder | Where | What |
-|---|---|---|
-| `relay/` | remote | The relay: WireGuard, a firewall, the check that home answers, and home's current address |
-| `primary/` | home | WireGuard, BIND and the app, in one container network with a firewall |
-| `wireguard/` | home and remote | Example configurations for both ends of the tunnel |
+On both machines, everything goes in `/data/rivendell`:
 
-Do steps 1 to 12 in order. Each heading says which machine the step is on: **remote** or **home**. Run the commands as
-root, and stay in the folder that the last step left you in. The later sections are for when it is running.
+| In `/data/rivendell` | Where | What |
+|---|---|---|
+| `src/` | home and remote | A checkout of this repository, which the files below are copied from |
+| `compose.yml` | home and remote | At home: WireGuard, BIND and the app. On the remote: the relay |
+| `named.conf`, `rivendell.nft` | home | BIND's configuration and the firewall |
+| `.env` | remote | The relay's settings |
+| `v/` | home and remote | Everything else that is mounted in the containers: keys and data |
+
+Do steps 1 to 12 in order. Each heading says which machine the step is on: **home** or **remote**. Run every command as
+root, in `/data/rivendell`. The later sections are for when it is running.
 
 ## Step 1 (both): check what you need
 
@@ -37,14 +41,27 @@ You have the first four now. The steps that make the others say so.
 
 ## Step 3 (both): get the files
 
-Do this on each machine. It checks out a release, because `main` may name a version that isn't released yet.
+1. On each machine, make the folder and check out this repository into `src`. This is a release, because `main` may name
+   a version that isn't released yet:
 
-```sh
-git clone --branch v0.1.0 https://github.com/bfren/rivendell.git
-cd rivendell/deploy
-```
+   ```sh
+   mkdir -p /data/rivendell
+   cd /data/rivendell
+   git clone --branch v0.1.0 https://github.com/bfren/rivendell.git src
+   ```
 
-You are now in the `deploy` folder. `ls` should show `primary`, `relay` and `wireguard`.
+2. At home, copy these files out of it:
+
+   ```sh
+   cp src/deploy/primary/* .
+   ```
+
+3. On the remote, copy these:
+
+   ```sh
+   cp src/deploy/relay/compose.yml .
+   install -m 600 src/deploy/relay/.env.example .env
+   ```
 
 ## Step 4 (home): make home's keys
 
@@ -72,13 +89,11 @@ It prints the **remote private key** and the **remote public key**.
 
 ## Step 6 (home): fill in the tunnel's settings
 
-1. From the `deploy` folder (step 3), go into the `primary` folder inside it, and make the settings file, which only
-   root can read:
+1. Make the settings file, which only root can read:
 
    ```sh
-   cd primary
    install -d -m 700 v/wg
-   install -m 600 ../wireguard/home.conf.example v/wg/wg-rivendell.conf
+   install -m 600 src/deploy/wireguard/home.conf.example v/wg/wg-rivendell.conf
    ```
 
 2. Edit `v/wg/wg-rivendell.conf`:
@@ -135,20 +150,17 @@ It prints the **remote private key** and the **remote public key**.
 
 ## Step 10 (remote): fill in the relay's settings
 
-1. From the `deploy` folder (step 3), go into the `relay` folder inside it, and make the two settings files, which only
-   root can read:
+1. Make the tunnel's settings file, which only root can read:
 
    ```sh
-   cd relay
    install -d -m 700 v/wg
-   install -m 600 ../wireguard/relay.conf.example v/wg/wg-rivendell.conf
-   install -m 600 .env.example .env
+   install -m 600 src/deploy/wireguard/relay.conf.example v/wg/wg-rivendell.conf
    ```
 
 2. Edit `v/wg/wg-rivendell.conf`:
    - replace `<remote-private>` with the **remote private key** (step 5);
    - replace `<home-public>` with the **home public key** (step 4).
-3. Edit `.env`:
+3. Edit `.env` (step 3):
    - `RELAY_IP` is the **remote IP** (step 2);
    - `SECONDARIES` is the **provider addresses** (step 6), with commas between them. Hetzner's are already there;
    - `CANARY_ZONE` is the **first zone** (step 2);
@@ -185,32 +197,32 @@ steps to move it.
 
 ## Backups
 
-Back up `primary/v/data` (the database) and above all `primary/v/named/keys` (the DNSSEC keys, which can't be made
-again). `primary/v/bind` is written again from the database.
+Back up `v/data` at home (the database) and above all `v/named/keys` (the DNSSEC keys, which can't be made again).
+`v/bind` is written again from the database.
 
 ## Adding a provider
 
 Every provider must support TSIG. Its addresses, both those that it transfers from and those that it takes NOTIFY at, go
 in three places, which must match:
 
-- `SECONDARIES` in `relay/.env`, on the remote;
+- `SECONDARIES` in `.env`, on the remote;
 - `AllowedIPs` in `v/wg/wg-rivendell.conf`, at home;
-- the `secondaries` ACL in `primary/named.conf`.
+- the `secondaries` ACL in `named.conf`, at home.
 
 Then, using a key name of its own in place of `hetzner-xfr`:
 
 1. Allow the addresses in the remote's firewall, as in step 11.
-2. Make its key, as in step 7, and add an `include` line for it to `primary/named.conf`.
-3. On the remote, in `relay/`, run `docker compose up -d`.
-4. At home, in `primary/`, run `docker compose restart wg`.
+2. Make its key, as in step 7, and add an `include` line for it to `named.conf`.
+3. On the remote, run `docker compose up -d`.
+4. At home, run `docker compose restart wg`.
 5. Add the provider to Rivendell, as in step 9, and choose it for each zone that it should serve.
 6. Add those zones at the provider, as in step 12.
 
 ## The BIND image
 
 BIND runs from `quay.io/bfren/bind`. [Its README](https://github.com/bfren/docker-bind#readme) says how it treats the
-files that it is given, and what to do if it doesn't start. At each start it gives everything in `primary/v/named` to
-its own user, so keep nothing else there.
+files that it is given, and what to do if it doesn't start. At each start it gives everything in `v/named` to its own
+user, so keep nothing else there.
 
 ## Restarting
 
@@ -219,24 +231,32 @@ Compose restarts them with it. A reboot needs nothing.
 
 ## Upgrading
 
-On each machine, check out the new release's tag, then run `docker compose pull` and `docker compose up -d`.
-If you have edited `primary/named.conf`, run `git stash` before the checkout and `git stash pop` after it, to keep
-your changes.
+1. On each machine, check out the new release, e.g. `v0.2.0`:
 
-From 0.1.0, the folders must also be moved, because `primary/` was called `home/`, and `wg` and `keys` weren't in `v`.
-Run `docker compose down` in `relay/` and in `home/` before the checkout. After it, and before `docker compose up -d`,
-run these in `deploy/`:
+   ```sh
+   git -C src fetch --tags
+   git -C src checkout v0.2.0
+   ```
 
-```sh
-# on the remote
-mkdir -p relay/v
-mv relay/wg relay/v/wg
+2. At home, copy the new files, and see whether `named.conf` has changed. If it has, make the same changes to yours:
 
-# at home
-mv home/v primary/v
-mv home/wg primary/v/wg
-mv home/keys primary/v/keys
-```
+   ```sh
+   cp src/deploy/primary/compose.yml src/deploy/primary/rivendell.nft .
+   diff named.conf src/deploy/primary/named.conf
+   ```
+
+3. On the remote, copy the new file, and see whether there are new settings to add to `.env`:
+
+   ```sh
+   cp src/deploy/relay/compose.yml .
+   diff .env src/deploy/relay/.env.example
+   ```
+
+4. On each machine, run `docker compose pull`, then `docker compose up -d`.
+
+0.1.0 ran inside the checkout, in `deploy/home` and `deploy/relay`. To move from it, run `docker compose down` there, do
+step 3, and move your files into `/data/rivendell`: `wg` and `keys` go in `v`, beside what was already in `v`, and `.env`
+and `named.conf` replace the new ones. Then run `docker compose up -d`.
 
 ## Checking a change
 
