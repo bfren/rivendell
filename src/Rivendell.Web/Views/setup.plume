@@ -9,9 +9,7 @@
                 <div class="setup-value">
                     <span class="text-secondary">{~ item.Label ~}</span>
                     <code class="text-break">{~ item.Value ~}</code>
-                    <button class="btn btn-sm copy" type="button" data-copy="{~ item.Value ~}" title="Copy {~ item.Value ~}" aria-label="Copy: {~ item.Label ~}">
-                        <svg class="icon" aria-hidden="true"><use href="/lib/bootstrap-icons/bootstrap-icons.svg#copy"></use></svg>
-                    </button>
+                    {~ Copy(item.Value, "Copy: " + item.Label, "copy") ~}
                 </div>
                 {~@ /each ~}
             </li>

@@ -56,6 +56,7 @@ public sealed record RecordGroup(string Type, ImmutableArray<RecordRow> Rows);
 /// One record.
 /// </summary>
 /// <param name="Name">The name, relative to the zone.</param>
+/// <param name="FullName">The whole name, with its trailing dot.</param>
 /// <param name="Ttl">The TTL.</param>
 /// <param name="Data">The data.</param>
 /// <param name="Note">Where the record comes from, if it is generated, and any comment.</param>
@@ -63,6 +64,7 @@ public sealed record RecordGroup(string Type, ImmutableArray<RecordRow> Rows);
 /// <param name="Actions">How to change it, or <c>None</c> if it is read-only.</param>
 public sealed record RecordRow(
 	string Name,
+	string FullName,
 	string Ttl,
 	string Data,
 	string Note,
@@ -250,6 +252,7 @@ public static class ZonePages
 		from name in provider.NsNames
 		select ("NS", new RecordRow(
 			OwnerName.Apex.Value,
+			OwnerName.Apex.In(zone.Name),
 			Form.Duration(ZoneFile.ApexNsTtl),
 			name.Value,
 			$"From {provider.Name}",
@@ -262,6 +265,7 @@ public static class ZonePages
 		var type = RDataText.TypeOf(record.Data);
 		return new(
 			record.Name.Value,
+			record.Name.In(zone.Name),
 			Form.Duration(record.Ttl),
 			record.Data is Txt(var text) ? text : RDataText.Render(record.Data),
 			record.Comment.UnwrapOr(string.Empty),

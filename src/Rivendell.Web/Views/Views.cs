@@ -59,6 +59,9 @@ internal static partial class Views
 	[Template("layout")]
 	private static partial Html Layout(Html body);
 
+	[Template("copy")]
+	private static partial Html Copy(string value, string label, string icon);
+
 	[Template("empty")]
 	private static partial Html EmptyBody(EmptyList empty);
 

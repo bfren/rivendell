@@ -3,15 +3,16 @@
 if (navigator.clipboard) {
   document.documentElement.classList.add("can-copy");
   document.addEventListener("click", async (e) => {
-    const button = e.target.closest("[data-copy]");
+    const button = e.target.closest("[data-copy], [data-copy-from]");
     if (!button) return;
-    await navigator.clipboard.writeText(button.dataset.copy);
+    const { copy, copyFrom } = button.dataset;
+    await navigator.clipboard.writeText(copy ?? document.getElementById(copyFrom).textContent);
     const icon = button.querySelector("use");
-    const file = "/lib/bootstrap-icons/bootstrap-icons.svg";
-    icon.setAttribute("href", file + "#check2");
+    const old = (button.dataset.icon ??= icon.getAttribute("href")); // a second click finds the tick
+    icon.setAttribute("href", "/lib/bootstrap-icons/bootstrap-icons.svg#check2");
     button.classList.add("text-green");
     setTimeout(() => {
-      icon.setAttribute("href", file + "#copy");
+      icon.setAttribute("href", old);
       button.classList.remove("text-green");
     }, 1000);
   });

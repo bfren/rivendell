@@ -4,10 +4,15 @@
 </tr>
 {~@ else ~}
 <tr{~ InPlace(row.Actions.Map(x => x.Place)) ~}>
-    <td>{~ row.Name ~}</td>
+    <td>
+        {~ row.Name ~}
+        {~ Copy(row.Name, "Copy the short name", "copy") ~}
+        {~ Copy(row.FullName, "Copy the full name", "globe") ~}
+    </td>
     <td>{~ row.Ttl ~}</td>
     <td class="text-break">
         {~ row.Data ~}
+        {~ Copy(row.Data, "Copy the data", "copy") ~}
         {~@ if row.Ddns ~}
         <span class="badge bg-blue-lt">DDNS</span>
         {~@ /if ~}
