@@ -9,7 +9,8 @@ Everything needed to run Rivendell on two machines. [docs/design.md](../docs/des
 | `wireguard/` | | Example configurations for both ends of the tunnel |
 
 Both machines need Docker with Compose, a Linux kernel with WireGuard (5.6 or later), and a checkout of this
-repository, because the images are built from it.
+repository at a release's tag, e.g. `v0.1.0`. The compose files use that release's images, from Quay.io, for amd64 and
+arm64. `main` may already name a version that isn't released yet.
 
 The addresses that the providers transfer from, and those that they take NOTIFY at if they are different, are in three
 places, which must match: `SECONDARIES` in `relay/.env`, `AllowedIPs` in home's `wg-rivendell.conf`, and the
@@ -17,7 +18,7 @@ places, which must match: `SECONDARIES` in `relay/.env`, `AllowedIPs` in home's 
 
 ## 1. Images and WireGuard keys
 
-In `relay/` on galadriel, and in `home/` at home, build the images with `docker compose build`. On galadriel, make `.env`
+In `relay/` on galadriel, and in `home/` at home, get the images with `docker compose pull`. On galadriel, make `.env`
 first (below).
 
 Then make a pair of WireGuard keys for each end. The first line is the private key, which never leaves its machine. At
@@ -77,6 +78,11 @@ user, so keep nothing else there.
 Use `docker compose restart wg`, not `docker restart`: BIND and the app use the WireGuard container's network, so Compose
 restarts them with it. A reboot needs nothing.
 
+## Upgrading
+
+On each machine, check out the new release's tag, then run `docker compose pull` and `docker compose up -d`.
+
 ## Checking a change
 
-`./scripts/deploy-check.ps1` runs both ends on one machine, with a pretend provider, and tests them.
+`./scripts/deploy-check.ps1` builds the images, runs both ends on one machine with a pretend provider, and tests
+them. It fails if the compose files don't use the version in `Version`, so change them together.
