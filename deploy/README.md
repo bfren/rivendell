@@ -23,7 +23,8 @@ it out, because the containers can't read some files unless root owns them. If y
 ## Step 1 (both): check what you need
 
 - Both machines: Docker with Compose, and a Linux kernel with WireGuard (5.6 or later), on amd64 or arm64.
-- Home: Caddy and Authentik, which let you in to the app.
+- Home: Caddy, running in Docker on the same machine, and Authentik, which Caddy uses to log you in. The app can't be
+  reached from any other machine, so a Caddy elsewhere won't work.
 
 The files are set up for Hetzner as the only provider. Start with that, and [add another](#adding-a-provider) once it
 works.
