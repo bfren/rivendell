@@ -286,6 +286,16 @@ cp -p /tmp/conf.json ssl/conf.json
     $check = 'cd /data/rivendell; ./rv check 2>&1 || true'
     $lost = Invoke-In 'check-home' "cd /data/rivendell; cp -p v/keys/rndc.key copy.key; $check; rm copy.key"
     Assert-That 'check finds a key that is in the wrong place' ($lost -match 'copy.key is in the wrong place') $lost
+
+    # WireGuard takes a name for the remote, and then only docker-compose.yml has its address (#69)
+    $kept = Invoke-In 'check-home' @"
+cp -a /data/rivendell /data/named
+sed -i 's/^\( *Endpoint *= *\)[0-9.]*:/\1remote.example.com:/' /data/named/v/wg/wg-rivendell.conf
+docker run --rm -v /data/named:/rivendell $setupImage upgrade 2>&1
+grep -h 'PrimaryAddress=\|^ *Endpoint' /data/named/docker-compose.yml /data/named/v/wg/wg-rivendell.conf
+"@
+    Assert-That "upgrade keeps the remote's address when the tunnel has its name" `
+        ($kept -match "PrimaryAddress=$([regex]::Escape($remote))" -and $kept -match 'remote.example.com:51820') $kept
     $axfr = "dig +tries=1 +time=3 @$remote AXFR example.com -y hmac-sha256"
     # the key of another zone
     $unusedName = "example.org.$remote"

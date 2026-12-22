@@ -37,7 +37,6 @@ public class ProviderSetupTests
 			],
 			setup.Steps.SelectMany(x => x.Values).Select(x => (x.Label, x.Value)));
 		Assert.Contains($"key \"example.com.198.51.100.1\" {{ algorithm hmac-sha256; secret \"{secret}\"; }};", fixture.ConfText());
-		setup.KeyUrl.AssertNone(); // Hetzner sets the name
 	}
 
 	[Theory]
@@ -98,7 +97,7 @@ public class ProviderSetupTests
 	}
 
 	[Fact]
-	public async Task A_Name_That_The_Provider_Chose_Replaces_Ours_And_Keeps_The_Secret()
+	public async Task A_Key_Can_Be_Changed_Or_Its_Secret_Made_Again()
 	{
 		// Arrange
 		using var fixture = await PublishFixture.CreateAsync();
@@ -107,23 +106,57 @@ public class ProviderSetupTests
 
 		// Act
 		var form = (await ProviderSetups.KeyAsync(zone.Id, provider.Id, fixture.Editor, Ct)).AssertOk();
-		var saved = await SaveAsync("their-key");
-		var after = (await fixture.LoadAsync(zone.Id)).Providers[0].Key;
-		var empty = await SaveAsync(" ");
-		var unsafeName = await SaveAsync("a\"b");
+		var saved = await SaveAsync("their-key", " b2xk ");
+		var after = await LoadKeyAsync();
+		var conf = fixture.ConfText();
+		var empty = await SaveAsync(" ", "b2xk");
+		var unsafeName = await SaveAsync("a\"b", "b2xk");
+		var unsafeSecret = await SaveAsync("their-key", "b2xk\"; };");
+		// a zone with one provider can't untick it, so this is the only way to a new key
+		var renewed = await SaveAsync("their-key", "");
+		var made = await LoadKeyAsync();
 		var missing = await ProviderSetups.KeyAsync(zone.Id, provider.Id + 1, fixture.Editor, Ct);
 
 		// Assert
-		Assert.Equal(key.Name, form.Fields[0].Value);
+		Assert.Equal([key.Name, key.Secret.AssertSome()], form.Fields.Select(x => x.Value));
 		Assert.IsType<Done<FormModel>>(saved.AssertOk());
-		Assert.Equal(key with { Name = "their-key" }, after);
-		Assert.Contains("allow-transfer { key \"their-key\"; };", fixture.ConfText());
+		Assert.Equal(new("their-key", "b2xk"), after);
+		Assert.Contains("allow-transfer { key \"their-key\"; };", conf);
 		Assert.NotEmpty(Assert.IsType<Again<FormModel>>(empty.AssertOk()).Page.Fields[0].Problems);
 		Assert.NotEmpty(Assert.IsType<Again<FormModel>>(unsafeName.AssertOk()).Page.Problems);
+		Assert.NotEmpty(Assert.IsType<Again<FormModel>>(unsafeSecret.AssertOk()).Page.Problems);
+		Assert.IsType<Done<FormModel>>(renewed.AssertOk());
+		Assert.Equal("their-key", made.Name);
+		Assert.Equal(32, Convert.FromBase64String(made.Secret.AssertSome()).Length);
 		missing.AssertFailure().AssertKind(FailureKind.NotFound);
 
-		Task<Result<Submitted<FormModel>>> SaveAsync(string name) =>
-			ProviderSetups.SaveKeyAsync(zone.Id, provider.Id, Values(("tsig-key", name)), fixture.Editor, Ct);
+		Task<Result<Submitted<FormModel>>> SaveAsync(string name, string secret) =>
+			ProviderSetups.SaveKeyAsync(zone.Id, provider.Id, Values(("tsig-key", name), ("tsig-secret", secret)), fixture.Editor, Ct);
+
+		async Task<TsigKey> LoadKeyAsync() =>
+			(await fixture.LoadAsync(zone.Id)).Providers[0].Key;
+	}
+
+	// some providers have one key for each account, and not for each zone
+	[Fact]
+	public async Task Two_Zones_Can_Use_One_Key()
+	{
+		// Arrange
+		using var fixture = await PublishFixture.CreateAsync();
+		var provider = (await fixture.AddAsync()).Providers[0].Provider;
+		var other = await fixture.AddAsync("example.org");
+
+		// Act
+		var saved = await ProviderSetups.SaveKeyAsync(
+			other.Id, provider.Id, Values(("tsig-key", "account"), ("tsig-secret", "b2xk")), fixture.Editor, Ct);
+		var first = (await fixture.Editor.Zones(Ct)).AssertOk().First(x => x.Id != other.Id);
+		var both = await ProviderSetups.SaveKeyAsync(
+			first.Id, provider.Id, Values(("tsig-key", "account"), ("tsig-secret", "b2xk")), fixture.Editor, Ct);
+
+		// Assert
+		Assert.IsType<Done<FormModel>>(saved.AssertOk());
+		Assert.IsType<Done<FormModel>>(both.AssertOk());
+		Assert.Single(fixture.ConfText().Split('\n'), x => x.StartsWith("key ", StringComparison.Ordinal));
 	}
 
 	[Fact]
@@ -131,10 +164,14 @@ public class ProviderSetupTests
 	{
 		// Arrange
 		using var fixture = await PublishFixture.CreateAsync();
+		await ProviderPages.AddAsync(Values(("kind", "Hetzner")), fixture.Editor); // it has nameserver addresses
 		var zone = await fixture.AddAsync();
 		var lost = zone.Providers[0] with { Key = new("old-key", M.None) };
 		(await fixture.PublishAsync(new EditZone(zone.Id, x => x with { Providers = [lost] }, PublishReason.Edit)))
 			.AssertOk();
+		fixture.Seen = new Observation(
+			1, M.Wrap(1u), ImmutableDictionary<IPAddress, Result<Maybe<uint>>>.Empty
+				.Add(lost.Provider.NsAddresses[0], M.Wrap(1u)), ImmutableArray<DomainName>.Empty, Now); // it still answers
 
 		// Act
 		var noFolder = await KeyImport.RunAsync(fixture.Settings, Ct);
@@ -150,6 +187,7 @@ public class ProviderSetupTests
 		// Assert
 		Assert.Equal((0, 1), (noFolder.AssertOk(), added.AssertOk()));
 		Assert.Contains("old-key", Assert.Single(before.Setups[0].Steps).Text);
+		Assert.True(before.Setups[0].Open);
 		Assert.Empty(log);
 		Assert.Contains("key \"old-key\" { algorithm hmac-sha256; secret \"b2xk+/==\"; };", fixture.ConfText());
 	}
