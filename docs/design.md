@@ -43,7 +43,7 @@ From a security review of the relay ([#34](https://github.com/bfren/rivendell/is
 - **DDNS** for records that point at home, coping with a changing home IP.
 - **DNSSEC**, signed at home, with DS records entered manually at Namecheap.
 - A clear **publishing status** per zone: has every provider got the latest serial?
-- **Single user**, behind Authentik.
+- **Single user**, behind the proxy's login: a password, or Authentik.
 
 ### Non-goals
 
@@ -60,7 +60,7 @@ From a security review of the relay ([#34](https://github.com/bfren/rivendell/is
 ```
 ┌──────────────────────────── home LAN ────────────────────────────┐
 │                                                                  │
-│  browser ──► Caddy + Authentik ──► Rivendell app                 │
+│  browser ──► Caddy, which logs in ──► Rivendell app              │
 │                        (the app, BIND and WireGuard share one    │
 │                         container network, with its own firewall) │
 │                                     │ writes zone files          │
@@ -248,7 +248,7 @@ The **second provider** isn't chosen yet (§11). It must also serve pre-signed D
 | Storage | SQLite (WAL) via **Microsoft.Data.Sqlite with hand-written mapping functions** (no Dapper: its AOT generator's status on current .NET is unclear, and six tables don't need it) |
 | DI | None: `Composition` builds the few objects the host needs by hand. Pure.DI was dropped, because it put its whole API, with 250 broken doc links, into our assembly for very little wiring. DryIoc was tried, and gives trim and AOT warnings ([#20](https://github.com/bfren/rivendell/issues/20)) |
 | DNS status checks | `dig` as a process (alongside `named-checkzone`, `named-compilezone` and `rndc`) |
-| Auth | Caddy forward-auth to Authentik; app trusts identity headers only from the proxy. `Hook.Csrf()` refuses changes sent by other sites (§4.10) |
+| Auth | Caddy asks for a password, or uses forward-auth to Authentik; app trusts identity headers only from the proxy. `Hook.Csrf()` refuses changes sent by other sites (§4.10) |
 | Container | Multi-stage build that compiles the AOT binary **on Alpine** (linux-musl-x64 / linux-musl-arm64). It runs on `bfren/alpine-s6`, as an S6 service and as `www`, like the other bfren images. Not `bfren/aspnet`, which would add a .NET runtime that the binary doesn't use. This made the image bigger: 46 MB compressed instead of 38 MB on arm64 ([#22](https://github.com/bfren/rivendell/issues/22)). That is without the app's debug symbols, which would add another 12 MB, and which only a native crash dump needs ([#29](https://github.com/bfren/rivendell/issues/29)) |
 | Local development | A normal build from the host, run in `bfren/aspnet` with BIND's tools (`Dockerfile.dev`, `scripts/run.ps1`), because the AOT build is too slow to repeat after every change ([#21](https://github.com/bfren/rivendell/issues/21)) |
 | Tests | xUnit v3 on Microsoft.Testing.Platform (opted into in `global.json`; the .NET 11 SDK no longer runs these tests through VSTest) + NSubstitute + the Wrap test-support package; the domain layer needs no mocks |
@@ -272,7 +272,8 @@ rivendell/
 │  ├─ Tests.Rivendell.Web/      the real app over HTTP, and turning a Result into a reply
 │  └─ Tests.Rivendell.Bind/     file handling, and the rendered files against real BIND in a container (needs Docker)
 └─ deploy/
-   ├─ primary/     docker-compose.yml, named.conf, nftables rules, Caddyfile snippet
+   ├─ primary/     docker-compose.yml, named.conf, nftables rules
+   ├─ proxy/       what to add to bfren/caddy-proxy or a Caddyfile, with a password or Authentik
    ├─ relay/       Dockerfile for both ends of the tunnel, docker-compose.yml, nftables rules, health check
    └─ wireguard/   *.conf.example
 ```
@@ -542,10 +543,10 @@ How the pages work ([#16](https://github.com/bfren/rivendell/issues/16)):
 
 ### 4.10 Auth and request safety
 
-- Caddy (LAN-only hostname, e.g. `rivendell.example.com`) uses forward-auth to Authentik. The app can be reached only over a Docker network that it shares with Caddy and nothing else (§3.2), so the identity headers can't be forged from elsewhere.
+- Caddy (LAN-only hostname, e.g. `rivendell.example.com`) asks for a password (basic auth), or uses forward-auth to Authentik. The password is the default because it needs nothing else to run, and the app isn't reachable from outside; Authentik adds single sign-on and two-factor login ([#65](https://github.com/bfren/rivendell/issues/65)). The app can be reached only over a Docker network that it shares with Caddy and nothing else (§3.2), so the identity headers can't be forged from elsewhere.
 - The app serves HTTP only, because Caddy handles HTTPS. Merlin uses `CreateSlimBuilder`, which leaves Kestrel's HTTPS support out, and adding it with `UseKestrelHttpsConfiguration()` makes the binary about a third bigger (10.8 MB to 14.6 MB). So a local `launchSettings.json`, which git ignores, must have only an `http://` address, or the app won't start ([#12](https://github.com/bfren/rivendell/pull/12)).
 - A change sent by another site is refused (`Hook.Csrf()`), because the browser adds the user's sign-in to it by itself. The check reads the `Sec-Fetch-Site` header, or `Origin` from an older browser, so there is no token, cookie or key to keep. A GET is never refused, so a GET must not change anything. Behind Caddy the app sees HTTP, so a browser too old to send `Sec-Fetch-Site` over HTTPS gets a 403: forwarded headers would fix that, but every current browser sends it.
-- Single user means no roles. The app simply refuses requests without the proxy identity header, `X-authentik-username` unless `Rivendell__UserHeader` names another. Caddy must remove that header from what browsers send. Only `/healthz` answers without it.
+- Single user means no roles. The app simply refuses requests without the proxy identity header, `X-authentik-username` unless `Rivendell__UserHeader` names another. The name is Authentik's, but either login sets it. Caddy must remove or replace that header in what browsers send. Only `/healthz` answers without it.
 - A new route can't be left out of either check. The first is middleware (`Guard`), because it covers static files too. The second is a hook on the whole router.
 - In the Development environment only, `Rivendell__DevUser` stands in for the header, to run the app without the proxy.
 

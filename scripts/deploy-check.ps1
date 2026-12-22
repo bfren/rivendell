@@ -167,8 +167,10 @@ chown root:1000 v/keys/*.key
 chmod 640 v/keys/*.key
 docker compose up -d --no-build --wait
 
-# Caddy, with the snippet and a pretend Authentik that lets a browser in if it has the right cookie
-sed 's|^rivendell.example.com|:80|' Caddyfile.snippet > /Caddyfile
+# Caddy itself, with Authentik on port 80 and a password on port 81, and a pretend Authentik that lets a browser in if it has the right cookie
+sed 's|^rivendell.example.com|:80|' src/deploy/proxy/Caddyfile-authentik > /Caddyfile
+hash=`$(docker run --rm caddy:2 caddy hash-password --plaintext check-password)
+sed -e 's|^rivendell.example.com|:81|' -e "s|<hash>|`$hash|" src/deploy/proxy/Caddyfile >> /Caddyfile
 cat >> /Caddyfile <<'END'
 :9000 {
 	@user header Cookie *check-user*
@@ -176,10 +178,10 @@ cat >> /Caddyfile <<'END'
 	respond 200
 }
 END
-docker run -d --name caddy --restart unless-stopped --network rivendell --network-alias authentik -p 80:80 \
+docker run -d --name caddy --restart unless-stopped --network rivendell --network-alias authentik -p 80:80 -p 81:81 \
     -v /Caddyfile:/etc/caddy/Caddyfile:ro caddy:2
 
-# bfren/caddy-proxy, as in step 10, asking the same pretend Authentik
+# bfren/caddy-proxy: as in step 9, with Authentik instead, and with the password left out by mistake
 mkdir -p /data/proxy/ssl /data/proxy/sites
 cd /data/proxy
 cat > docker-compose.yml <<'END'
@@ -201,11 +203,23 @@ networks:
   rivendell:
     external: true
 END
-install -d -o 1000 -g 1000 sites/rivendell.example.com.d
-install -m 644 /data/rivendell/caddy-proxy.json sites/rivendell.example.com.d/10-authentik.json
-echo '{ "domains": [ { "primary": "rivendell.example.com", "upstream": "http://rivendell:8080" } ] }' > ssl/conf.json
-echo '127.0.0.1 rivendell.example.com' >> /etc/hosts
+for name in rivendell authentik mistake; do
+    install -d -o 1000 -g 1000 sites/`$name.example.com.d
+    echo "127.0.0.1 `$name.example.com" >> /etc/hosts
+done
+files=/data/rivendell/src/deploy/proxy
+install -m 644 `$files/caddy-proxy.json sites/rivendell.example.com.d/10-user.json
+install -m 644 `$files/caddy-proxy.json sites/mistake.example.com.d/10-user.json
+install -m 644 `$files/caddy-proxy-authentik.json sites/authentik.example.com.d/10-authentik.json
 docker compose up -d --wait
+docker compose exec -T proxy proxy-adduser me check-password
+cat > ssl/conf.json <<'END'
+{ "domains": [
+  { "primary": "rivendell.example.com", "upstream": "http://rivendell:8080", "auth": ["me"] },
+  { "primary": "authentik.example.com", "upstream": "http://rivendell:8080" },
+  { "primary": "mistake.example.com", "upstream": "http://rivendell:8080" }
+] }
+END
 docker compose exec -T proxy proxy-regenerate
 "@ | Out-Null
     Invoke-In 'check-remote' @"
@@ -229,10 +243,22 @@ docker compose up -d --no-build --wait
     $forged = Invoke-WebRequest "$base/" -Headers @{ 'X-authentik-username' = 'forged' } -SkipHttpErrorCheck
     Assert-That "a browser can't choose its user name" ($forged.StatusCode -eq 401) $forged.StatusCode
 
-    $get = 'wget --no-check-certificate -S -qO- https://rivendell.example.com/ 2>&1'
-    Wait-For 'bfren/caddy-proxy lets in a user that Authentik knows' 'check-home' "$get --header 'Cookie: check-user=1'" ' 200 '
-    $forged = Invoke-In 'check-home' "$get --header 'X-Authentik-Username: forged' || true"
-    Assert-That "and there a browser can't choose its user name either" ($forged -match ' 401 ' -and $forged -notmatch ' 200 ') $forged
+    # each way to log in: the right user gets in, and a user name that a browser sends is never believed
+    $basic = 'Authorization: Basic ' + [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes('me:check-password'))
+    $logins = [ordered]@{
+        'bfren/caddy-proxy with a password' = 'https://rivendell.example.com/', $basic
+        'bfren/caddy-proxy with Authentik' = 'https://authentik.example.com/', 'Cookie: check-user=1'
+        'Caddy with a password' = 'http://127.0.0.1:81/', $basic
+    }
+    foreach ($login in $logins.Keys) {
+        $url, $header = $logins[$login]
+        $get = "wget --no-check-certificate -S -qO- $url 2>&1 --header"
+        Wait-For "$login lets the right user in" 'check-home' "$get '$header'" ' 200 '
+        $forged = Invoke-In 'check-home' "$get 'X-Authentik-Username: forged' || true"
+        Assert-That "$login refuses a user name from a browser" ($forged -match ' 401 ' -and $forged -notmatch ' 200 ') $forged
+    }
+    $forged = Invoke-In 'check-home' "wget --no-check-certificate -S -qO- https://mistake.example.com/ 2>&1 --header 'X-Authentik-Username: forged' || true"
+    Assert-That 'nobody gets in if the password is left out by mistake' ($forged -match ' 401 ' -and $forged -notmatch ' 200 ') $forged
 
     $elsewhere = Invoke-WebRequest "$base/providers/new" -Method Post -Body @{ name = 'x' } -Headers ($user + @{ 'Sec-Fetch-Site' = 'cross-site' }) -SkipHttpErrorCheck
     Assert-That "another site can't send a form" ($elsewhere.StatusCode -eq 403) $elsewhere.StatusCode
@@ -298,7 +324,7 @@ httpd -p 80 -h /www
     Write-Host '== The firewalls' -ForegroundColor Cyan
     $relay = 'docker exec rivendell-relay-relay-1'
     $open = { param($target, $port) "nc -z -w 3 $target $port && echo open || echo closed" }
-    # the check in step 13 of deploy/README.md
+    # the check in step 12 of deploy/README.md
     $dig = 'cd /data/rivendell && docker compose exec -T relay dig +short @10.18.7.2 -p 5353 SOA example.com'
     Assert-That 'home answers the relay through the tunnel' ((Invoke-In 'check-remote' $dig) -match 'ns1.example.net')
     Assert-That 'the tunnel reaches BIND' ((Invoke-In 'check-remote' "$relay sh -c '$(& $open 10.18.7.2 5353)'") -eq 'open')

@@ -13,7 +13,7 @@ On both machines, everything goes in `/data/rivendell`:
 | `.env` | remote | The relay's settings |
 | `v/` | home and remote | Everything else that is mounted in the containers: keys and data |
 
-Do steps 1 to 14 in order. Each heading says which machine the step is on: **home** or **remote**. The later sections
+Do steps 1 to 13 in order. Each heading says which machine the step is on: **home** or **remote**. The later sections
 are for when it is running.
 
 Run every command in `/data/rivendell`, as your normal user. The commands that need root start with `sudo`: don't leave
@@ -25,8 +25,7 @@ put `sudo` before `docker` too.
 - Both machines: Docker with Compose, and a Linux kernel with WireGuard (5.6 or later), on amd64 or arm64.
 - Home: [bfren/caddy-proxy](https://github.com/bfren/docker-caddy-proxy), already running on the same machine. The app
   can't be reached from any other machine, so a proxy elsewhere won't work. If you run Caddy itself, see
-  [Using Caddy directly](#using-caddy-directly) when you reach step 10.
-- Authentik, which logs you in. It can be anywhere.
+  [Using Caddy directly](#using-caddy-directly) when you reach step 9.
 
 The files are set up for Hetzner as the only provider. Start with that, and [add another](#adding-a-provider) once it
 works.
@@ -37,17 +36,16 @@ You have the first seven now. The steps that make the others say so.
 
 | Value | What it is | Made in | Used in |
 |---|---|---|---|
-| **remote IP** | The remote's public IPv4 address | | 6, 12, 14 |
-| **first zone** | The first domain you will add. The relay asks home for it, to check that home answers | | 11, 12, 13, 14 |
-| **ntfy URL** | An [ntfy](https://ntfy.sh) topic for alerts, which refuses anyone without a token | | 12 |
-| **ntfy token** | A token for that topic | | 12 |
-| **provider addresses** | Hetzner's DNS servers: `213.239.242.238`, `213.133.100.103` and `193.47.99.3` | | 11, 13 |
-| **host name** | Where you will open Rivendell, e.g. `rivendell.example.com` | | 9, 10 |
-| **Authentik address** | Where you log in to Authentik, e.g. `https://id.example.com` | | 9 |
-| **home private key**, **home public key** | Home's WireGuard keys | 4 | 6, 12 |
-| **remote private key**, **remote public key** | The remote's WireGuard keys | 5 | 6, 12 |
-| **outpost address** | Where the proxy asks Authentik whether you are logged in | 9 | 10 |
-| **TSIG secret** | Proves to home that a request is from Hetzner | 7 | 14 |
+| **remote IP** | The remote's public IPv4 address | | 6, 11, 13 |
+| **first zone** | The first domain you will add. The relay asks home for it, to check that home answers | | 10, 11, 12, 13 |
+| **ntfy URL** | An [ntfy](https://ntfy.sh) topic for alerts, which refuses anyone without a token | | 11 |
+| **ntfy token** | A token for that topic | | 11 |
+| **provider addresses** | Hetzner's DNS servers: `213.239.242.238`, `213.133.100.103` and `193.47.99.3` | | 10, 12 |
+| **host name** | Where you will open Rivendell, e.g. `rivendell.example.com` | | 9 |
+| **password** | What you will log in to Rivendell with. Make it long, and use it for nothing else | | 9 |
+| **home private key**, **home public key** | Home's WireGuard keys | 4 | 6, 11 |
+| **remote private key**, **remote public key** | The remote's WireGuard keys | 5 | 6, 11 |
+| **TSIG secret** | Proves to home that a request is from Hetzner | 7 | 13 |
 
 ## Step 3 (both): get the files
 
@@ -67,8 +65,8 @@ You have the first seven now. The steps that make the others say so.
    cp src/deploy/primary/* .
    ```
 
-   You now have `docker-compose.yml`, `named.conf` (BIND's configuration), `rivendell.nft` (the firewall),
-   `caddy-proxy.json` and `Caddyfile.snippet` (for step 10). There is nothing to edit yet.
+   You now have `docker-compose.yml`, `named.conf` (BIND's configuration) and `rivendell.nft` (the firewall). None of
+   them needs editing.
 
 3. On the remote, copy these:
 
@@ -146,7 +144,134 @@ This also makes the Docker network `rivendell`:
 docker compose up -d --wait
 ```
 
-## Step 9 (home): add Rivendell to Authentik
+## Step 9 (home): add Rivendell to the proxy
+
+The proxy asks for a user name and password, and tells Rivendell who you are. To log in with Authentik instead, see
+[Using Authentik](#using-authentik).
+
+Do this in the proxy's folder, which holds its `docker-compose.yml`, `ssl` and `sites`. In the commands and settings,
+replace `rivendell.example.com` with the **host name** (step 2), and `me` with the user name that you want.
+
+1. Join the proxy to the network `rivendell`, as well as any that it is already on. In its `docker-compose.yml`, add
+   these lines, where `proxy` is the name of its service:
+
+   ```yaml
+   services:
+     proxy:
+       networks:
+         - rivendell
+
+   networks:
+     rivendell:
+       external: true
+   ```
+
+   If the service has no `networks` list yet, add `- default` to it as well, or it leaves the network that it is on now.
+   Then run `docker compose up -d`.
+
+   Nothing else may join this network. Rivendell has no login of its own: it trusts the user name that the proxy sends.
+   Any other container on the network could send a user name itself, and change your DNS.
+2. Make your user. Type the **password** (step 2) when it asks:
+
+   ```sh
+   read -rsp 'Password: ' password; echo
+   docker compose exec proxy proxy-adduser me "$password"
+   ```
+
+3. Add the route that tells Rivendell who you are. Do this before the next step, because without it Rivendell would
+   believe any user name that a browser sent:
+
+   ```sh
+   sudo install -d -o 1000 -g 1000 sites/rivendell.example.com.d
+   sudo install -m 644 /data/rivendell/src/deploy/proxy/caddy-proxy.json sites/rivendell.example.com.d/10-user.json
+   ```
+
+4. Edit `ssl/conf.json` with `sudo`, and add this to `domains`:
+
+   ```json
+   { "primary": "rivendell.example.com", "upstream": "http://rivendell:8080", "auth": ["me"] }
+   ```
+
+   If the machine can't be reached from the internet, it needs the
+   [DNS challenge](https://github.com/bfren/docker-caddy-proxy#dns-challenge) to get a certificate. If that isn't your
+   proxy's default, add `"challenge": "dns"` as well.
+5. Load the new settings:
+
+   ```sh
+   docker compose exec proxy proxy-regenerate
+   ```
+
+6. Check that nobody can get in by sending a user name. This must print `401`. If it prints `200`, remove Rivendell from
+   `ssl/conf.json` and do step 9.5 again, then look for what is missing:
+
+   ```sh
+   curl -s -o /dev/null -w '%{http_code}\n' -H 'X-Authentik-Username: forged' https://rivendell.example.com/
+   ```
+
+7. Open the **host name** in a browser. It asks for the user name and password, and then Rivendell opens.
+
+## Step 10 (home): add Hetzner and the first zone to Rivendell
+
+1. Add a provider called Hetzner:
+   - **Nameserver names** are those that Hetzner's console gives for a secondary zone;
+   - **Nameserver addresses** are the IPv4 addresses of those names. The containers have no IPv6, so an IPv6 address
+     always shows as `?`;
+   - **Transfer addresses** and **Notify addresses** are both the **provider addresses** (step 2);
+   - **TSIG key name** is `hetzner-xfr`, the name of the key that you made in step 7.
+2. Add the **first zone** (step 2), and choose that provider for it. The list of zones soon shows a ✓ for home. Hetzner
+   has no copy until step 13.
+
+## Step 11 (remote): fill in the relay's settings
+
+1. Make the tunnel's settings file, which only root can read:
+
+   ```sh
+   mkdir -p v
+   sudo install -d -m 700 v/wg
+   sudo install -m 600 src/deploy/wireguard/relay.conf.example v/wg/wg-rivendell.conf
+   ```
+
+2. Edit it with `sudo`, e.g. `sudo nano v/wg/wg-rivendell.conf`:
+   - replace `<remote-private>` with the **remote private key** (step 5);
+   - replace `<home-public>` with the **home public key** (step 4).
+3. Edit `.env` (step 3):
+   - `RELAY_IP` is the **remote IP** (step 2);
+   - leave `SECONDARIES` as it is: it already has the **provider addresses** (step 2);
+   - `CANARY_ZONE` is the **first zone** (step 2);
+   - `NTFY_URL` is the **ntfy URL** and `NTFY_TOKEN` is the **ntfy token** (step 2).
+
+## Step 12 (remote): open the firewall and start the relay
+
+1. In the firewall in front of the machine, such as Hetzner Cloud's:
+   - allow UDP 51820 from anywhere;
+   - allow TCP and UDP 53 only from the **provider addresses** (step 2);
+   - keep SSH as it is, and allow nothing else over IPv6.
+2. Start the relay:
+
+   ```sh
+   docker compose up -d --wait
+   ```
+
+3. After half a minute, check that home answers through the tunnel, with the **first zone** (step 2) in place of
+   `example.com`. It should print one line, the zone's SOA record:
+
+   ```sh
+   docker compose exec relay dig +short @10.18.7.2 -p 5353 SOA example.com
+   ```
+
+## Step 13: add the first zone to Hetzner
+
+1. In Hetzner's console, create a *secondary* zone for the **first zone** (step 2):
+   - its primary is the **remote IP** (step 2), port 53;
+   - its TSIG key is `hetzner-xfr`, hmac-sha256, with the **TSIG secret** (step 7).
+2. In Rivendell, the list of zones shows a ✓ for Hetzner as well once it has the latest version.
+
+Rivendell is now running. If the domain is already in use somewhere else, [docs/design.md](../docs/design.md) §9 has the
+steps to move it.
+
+## Using Authentik
+
+This gives you single sign-on, and two-factor login if your Authentik asks for it. Do it in place of steps 9.2 to 9.7.
 
 1. In Authentik's admin interface:
    - create a *proxy provider*, in the mode "Forward auth (single application)", with `https://` and the **host name**
@@ -175,139 +300,38 @@ docker compose up -d --wait
      ```
 
      Replace `<version>` with the version of your Authentik, and upgrade the two together. Replace `<Authentik address>`
-     with the **Authentik address** (step 2), and `proxy` with a network that the proxy is on, but not `rivendell`. The
-     **outpost address** is `authentik-proxy:9000`.
-
-## Step 10 (home): add Rivendell to the proxy
-
-Do this in the proxy's folder, which holds its `docker-compose.yml`, `ssl` and `sites`. In the commands and settings,
-replace `rivendell.example.com` with the **host name** (step 2).
-
-1. Join the proxy to the network `rivendell`, as well as any that it is already on. In its `docker-compose.yml`, add
-   these lines, where `proxy` is the name of its service:
-
-   ```yaml
-   services:
-     proxy:
-       networks:
-         - rivendell
-
-   networks:
-     rivendell:
-       external: true
-   ```
-
-   If the service has no `networks` list yet, add `- default` to it as well, or it leaves the network that it is on now.
-
-   Nothing else may join this network. Rivendell has no login of its own: it trusts the user name that the proxy sends
-   once Authentik has let you in. Any other container on the network could send a user name itself, and change your DNS.
-2. Add the routes that ask Authentik. Do this before the next step, because without them anyone could get in by sending
-   a user name:
+     with the address that you log in to, e.g. `https://id.example.com`, and `proxy` with a network that the proxy is
+     on, but not `rivendell`. The **outpost address** is `authentik-proxy:9000`.
+3. In the proxy's folder, add the routes that ask Authentik. If you have already done step 9.3, delete `10-user.json`:
 
    ```sh
    sudo install -d -o 1000 -g 1000 sites/rivendell.example.com.d
-   sudo install -m 644 /data/rivendell/caddy-proxy.json sites/rivendell.example.com.d/10-authentik.json
+   sudo install -m 644 /data/rivendell/src/deploy/proxy/caddy-proxy-authentik.json \
+       sites/rivendell.example.com.d/10-authentik.json
    ```
 
-   If the **outpost address** (step 9) isn't `authentik:9000`, change it in both places in the new file, e.g.:
+   If the **outpost address** isn't `authentik:9000`, change it in both places in the new file, e.g.:
 
    ```sh
    sudo sed -i 's/authentik:9000/authentik-proxy:9000/' sites/rivendell.example.com.d/10-authentik.json
    ```
 
-3. Edit `ssl/conf.json` with `sudo`, and add this to `domains`:
-
-   ```json
-   { "primary": "rivendell.example.com", "upstream": "http://rivendell:8080" }
-   ```
-
-   If the machine can't be reached from the internet, it needs the
-   [DNS challenge](https://github.com/bfren/docker-caddy-proxy#dns-challenge) to get a certificate. If that isn't your
-   proxy's default, add `"challenge": "dns"` as well.
-4. Restart the proxy with its new settings:
-
-   ```sh
-   docker compose up -d
-   docker compose exec proxy proxy-regenerate
-   ```
-
-5. Check that nobody can get in by sending a user name. This should print `302`, which sends them to log in. If it
-   prints `200`, the routes in step 10.2 aren't working: remove Rivendell from `ssl/conf.json` until they are.
-
-   ```sh
-   curl -s -o /dev/null -w '%{http_code}\n' -H 'X-Authentik-Username: forged' https://rivendell.example.com/
-   ```
-
-6. Open the **host name** in a browser. Authentik asks you to log in, and then Rivendell opens.
-
-## Step 11 (home): add Hetzner and the first zone to Rivendell
-
-1. Add a provider called Hetzner:
-   - **Nameserver names** are those that Hetzner's console gives for a secondary zone;
-   - **Nameserver addresses** are the IPv4 addresses of those names. The containers have no IPv6, so an IPv6 address
-     always shows as `?`;
-   - **Transfer addresses** and **Notify addresses** are both the **provider addresses** (step 2);
-   - **TSIG key name** is `hetzner-xfr`, the name of the key that you made in step 7.
-2. Add the **first zone** (step 2), and choose that provider for it. The list of zones soon shows a ✓ for home. Hetzner
-   has no copy until step 14.
-
-## Step 12 (remote): fill in the relay's settings
-
-1. Make the tunnel's settings file, which only root can read:
-
-   ```sh
-   mkdir -p v
-   sudo install -d -m 700 v/wg
-   sudo install -m 600 src/deploy/wireguard/relay.conf.example v/wg/wg-rivendell.conf
-   ```
-
-2. Edit it with `sudo`, e.g. `sudo nano v/wg/wg-rivendell.conf`:
-   - replace `<remote-private>` with the **remote private key** (step 5);
-   - replace `<home-public>` with the **home public key** (step 4).
-3. Edit `.env` (step 3):
-   - `RELAY_IP` is the **remote IP** (step 2);
-   - leave `SECONDARIES` as it is: it already has the **provider addresses** (step 2);
-   - `CANARY_ZONE` is the **first zone** (step 2);
-   - `NTFY_URL` is the **ntfy URL** and `NTFY_TOKEN` is the **ntfy token** (step 2).
-
-## Step 13 (remote): open the firewall and start the relay
-
-1. In the firewall in front of the machine, such as Hetzner Cloud's:
-   - allow UDP 51820 from anywhere;
-   - allow TCP and UDP 53 only from the **provider addresses** (step 2);
-   - keep SSH as it is, and allow nothing else over IPv6.
-2. Start the relay:
-
-   ```sh
-   docker compose up -d --wait
-   ```
-
-3. After half a minute, check that home answers through the tunnel, with the **first zone** (step 2) in place of
-   `example.com`. It should print one line, the zone's SOA record:
-
-   ```sh
-   docker compose exec relay dig +short @10.18.7.2 -p 5353 SOA example.com
-   ```
-
-## Step 14: add the first zone to Hetzner
-
-1. In Hetzner's console, create a *secondary* zone for the **first zone** (step 2):
-   - its primary is the **remote IP** (step 2), port 53;
-   - its TSIG key is `hetzner-xfr`, hmac-sha256, with the **TSIG secret** (step 7).
-2. In Rivendell, the list of zones shows a ✓ for Hetzner as well once it has the latest version.
-
-Rivendell is now running. If the domain is already in use somewhere else, [docs/design.md](../docs/design.md) §9 has the
-steps to move it.
+4. Do step 9.4, but leave out `"auth": ["me"]`.
+5. Run `docker compose up -d`, then do steps 9.5 to 9.7. The check in step 9.6 should print `302`, which sends the
+   browser to Authentik.
 
 ## Using Caddy directly
 
-If you run Caddy itself and not bfren/caddy-proxy, do this for step 10:
+If you run Caddy itself and not bfren/caddy-proxy, do this for step 9:
 
-1. Join Caddy's container to the network `rivendell`, as in step 10.1. Nothing else may join it.
-2. Add the lines in `Caddyfile.snippet` to your Caddyfile. Change `rivendell.example.com` to the **host name** (step 2),
-   and `authentik:9000`, which is there twice, to the **outpost address** (step 9).
-3. Run `docker compose up -d` in Caddy's folder, and reload Caddy.
-4. Do the checks in steps 10.5 and 10.6.
+1. Join Caddy's container to the network `rivendell`, as in step 9.1. Nothing else may join it.
+2. Add the lines in `src/deploy/proxy/Caddyfile` to your Caddyfile. Change `rivendell.example.com` to the **host name**
+   (step 2), `me` to the user name that you want, and `<hash>` to what `caddy hash-password` prints for the **password**
+   (step 2).
+
+   To use Authentik, do steps 1 and 2 of [Using Authentik](#using-authentik), then add
+   `src/deploy/proxy/Caddyfile-authentik` instead. Change the host name, and `authentik:9000`, which is there twice, to the **outpost address**.
+3. Reload Caddy, then do steps 9.6 and 9.7.
 
 ## Backups
 
@@ -325,12 +349,12 @@ in three places, which must match:
 
 Then, using a key name of its own in place of `hetzner-xfr`:
 
-1. Allow the addresses in the remote's firewall, as in step 13.
+1. Allow the addresses in the remote's firewall, as in step 12.
 2. Make its key, as in step 7, and add an `include` line for it to `named.conf`.
 3. On the remote, run `docker compose up -d`.
 4. At home, run `docker compose restart wg`.
-5. Add the provider to Rivendell, as in step 11, and choose it for each zone that it should serve.
-6. Add those zones at the provider, as in step 14.
+5. Add the provider to Rivendell, as in step 10, and choose it for each zone that it should serve.
+6. Add those zones at the provider, as in step 13.
 
 ## The BIND image
 

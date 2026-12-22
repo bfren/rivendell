@@ -1,0 +1,11 @@
+[
+  {
+    "handle": [{ "handler": "headers", "request": { "delete": ["X-Authentik-Username"] } }]
+  },
+  {
+    "match": [{ "not": [{ "vars": { "{http.auth.user.id}": ["", "<nil>"] } }] }],
+    "handle": [
+      { "handler": "headers", "request": { "set": { "X-Authentik-Username": ["{http.auth.user.id}"] } } }
+    ]
+  }
+]
