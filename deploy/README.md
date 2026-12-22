@@ -348,43 +348,67 @@ Back up `v/data` at home (the database) and above all `v/named/keys` (the DNSSEC
 
 ## Adding a provider
 
-Every provider must support TSIG. Its addresses, both those that it transfers from and those that it takes NOTIFY at, go
-in three places, which must match:
+Get the first provider working up to step 13 before you add another. These steps add
+[Hurricane Electric](https://dns.he.net), which is free. For another provider, which must support TSIG, change the
+addresses, and `he-xfr`, the name of its key.
 
-- `SECONDARIES` in `.env`, on the remote;
-- `AllowedIPs` in `v/wg/wg-rivendell.conf`, at home;
-- the `secondaries` ACL in `named.conf`, at home.
+Do them in order. If a zone uses the provider before BIND has its key, BIND refuses the new settings for every zone, and
+Rivendell shows ✗ for home.
 
-Then, using a key name of its own in place of `hetzner-xfr`:
+1. Home, in `/data/rivendell`: make the key. The last command prints it, and the text in quotes after `secret` is the
+   **new TSIG secret**:
 
-1. Allow the addresses in the remote's firewall, as in step 12.
-2. Make its key, as in step 7, and add an `include` line for it to `named.conf`.
-3. On the remote, run `docker compose up -d`.
-4. At home, run `docker compose restart wg`.
-5. Add the provider to Rivendell, as in step 10, and choose it for each zone that it should serve.
-6. Add those zones at the provider, as in step 13.
+   ```sh
+   docker run --rm --entrypoint tsig-keygen quay.io/bfren/rivendell:0.1.0 -a hmac-sha256 he-xfr \
+       | sudo tee v/keys/he-xfr.key > /dev/null
+   sudo chown root:1000 v/keys/he-xfr.key
+   sudo chmod 640 v/keys/he-xfr.key
+   sudo cat v/keys/he-xfr.key
+   ```
 
-### Hurricane Electric
+2. Home: edit `named.conf`:
+   - below the line for `hetzner-xfr.key`, add `include "/etc/bind/keys/he-xfr.key";`
+   - add `216.218.130.2; 216.218.133.2;` to the `secondaries` list near the top, before its `}`.
+3. Home: check `named.conf`. This must end with `OK`. If it says that a key is not defined, look at steps 1 and 2 again:
 
-[Hurricane Electric](https://dns.he.net) is free. These are its values for step 5 above, checked in DNS on 22 December
-2026:
+   ```sh
+   docker compose run --rm --no-deps --entrypoint named-checkconf bind /etc/bind/named.conf && echo OK
+   ```
 
-| Field | Value |
-|---|---|
-| **Name** | `Hurricane Electric` |
-| **Nameserver names** | `ns1.he.net`<br>`ns2.he.net`<br>`ns3.he.net`<br>`ns4.he.net`<br>`ns5.he.net` |
-| **Nameserver addresses** | `216.218.130.2`<br>`216.218.131.2`<br>`216.218.132.2`<br>`216.66.1.2`<br>`216.66.80.18` |
-| **Transfer addresses** | `216.218.133.2` |
-| **Notify addresses** | `216.218.130.2` |
-| **TSIG key name** | `he-xfr` |
+4. Home: edit `v/wg/wg-rivendell.conf` with `sudo`, and add `, 216.218.130.2/32, 216.218.133.2/32` to the end of the
+   `AllowedIPs` line. Then load both files:
 
-Only `216.218.130.2` (`ns1.he.net`) and `216.218.133.2` (`slave.dns.he.net`) go in the three places above and in the
-remote's firewall. Rivendell only checks the other nameservers, and doesn't need the tunnel for that.
+   ```sh
+   docker compose restart wg
+   ```
 
-Nobody has tried this with Rivendell yet, so use a spare domain first, and check that:
+5. Remote: allow TCP and UDP 53 from `216.218.130.2` and `216.218.133.2` in the firewall.
+6. Remote, in `/data/rivendell`: add `,216.218.130.2,216.218.133.2` to the end of the `SECONDARIES` line in `.env`. Then
+   load it:
 
-- its page for adding a zone names the same two addresses. Which does which job comes from
-  [its forum](https://forums.he.net/?topic=4371), where the answers differ;
+   ```sh
+   docker compose up -d
+   ```
+
+7. In Rivendell, add the provider, with one name or address on each line:
+
+   | Field | Value |
+   |---|---|
+   | **Name** | `Hurricane Electric` |
+   | **Nameserver names** | `ns1.he.net`<br>`ns2.he.net`<br>`ns3.he.net`<br>`ns4.he.net`<br>`ns5.he.net` |
+   | **Nameserver addresses** | `216.218.130.2`<br>`216.218.131.2`<br>`216.218.132.2`<br>`216.66.1.2`<br>`216.66.80.18` |
+   | **Transfer addresses** | `216.218.133.2` |
+   | **Notify addresses** | `216.218.130.2` |
+   | **TSIG key name** | `he-xfr` |
+
+8. Choose it for one zone. After a minute, the list of zones should still show a ✓ for home.
+9. Add that zone at the provider as a secondary, or "slave", zone. Its primary is the **remote IP** (step 2), and its
+   TSIG key is `he-xfr`, hmac-sha256, with the **new TSIG secret**.
+
+Nobody has tried Hurricane Electric with Rivendell yet, so use a spare domain first, and check that:
+
+- its page for adding a zone names the same two addresses, `ns1.he.net` for NOTIFY and `slave.dns.he.net` for transfers.
+  Which does which comes from [its forum](https://forums.he.net/?topic=4371), where the answers differ;
 - it accepts an hmac-sha256 key;
 - it takes the zone before the registrar lists its nameservers. Some users say that it doesn't;
 - it copies changes soon enough. It was said in 2019 to ignore NOTIFY for a zone that changes every hour or more.
