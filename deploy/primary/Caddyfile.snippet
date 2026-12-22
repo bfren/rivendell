@@ -1,4 +1,5 @@
-# Add to Caddy, which must join the Docker network 'rivendell' (docker-compose.yml) and be able to reach Authentik.
+# Add to Caddy, which must join the Docker network 'rivendell' (docker-compose.yml). Change the host name, and
+# authentik:9000 if that isn't where your Authentik outpost is (deploy/README.md, step 8).
 # 'route' keeps this order: otherwise Caddy removes the header after Authentik has set it, and not before.
 
 rivendell.example.com {
