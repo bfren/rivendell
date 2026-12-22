@@ -149,6 +149,9 @@ Do this in the folder of bfren/caddy-proxy, which holds its `docker-compose.yml`
 5. **In your browser:** open the address. It asks for the user name and password, and then Rivendell opens. If Rivendell
    says "You're not logged in" instead, `userHeader` is missing, or bfren/caddy-proxy is older than 2.1.
 
+   The menu shows who you are logged in as. There is no log out button: the browser remembers the password, usually until
+   you close all of its windows.
+
 ## Step 6: add your domain and a DNS provider
 
 One provider is enough to try Rivendell, but use two for a domain that matters, so that it still works if one fails.
