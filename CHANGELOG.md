@@ -12,8 +12,14 @@ All notable changes to Rivendell are listed here. The format follows [Keep a Cha
 
 - Buttons copy a record's short name, full name or data, and a whole zone file ([#70](https://github.com/bfren/rivendell/issues/70)).
 
+- The menu shows who is logged in, and folds behind a button on a narrow screen ([#72](https://github.com/bfren/rivendell/issues/72)).
+
+- A popup says when a change is saved, or why it wasn't ([#81](https://github.com/bfren/rivendell/issues/81)).
+
 ### Changed
 
+- Choices such as the TTL are styled lists ([#82](https://github.com/bfren/rivendell/issues/82)).
+- Deleting a record asks in a dialog that shows its data. Icon buttons have tooltips, and boxes for long text grow to fit it ([#83](https://github.com/bfren/rivendell/issues/83)).
 - The browser loads each page itself, so it shows its own progress ([#68](https://github.com/bfren/rivendell/issues/68)).
 - Editing, saving or deleting a record no longer moves the page. The form opens in the record's own row, one at a time ([#75](https://github.com/bfren/rivendell/issues/75)).
 - A zone's status box closes to its header when everything is up to date ([#73](https://github.com/bfren/rivendell/issues/73)).
