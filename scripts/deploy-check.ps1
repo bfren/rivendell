@@ -177,7 +177,7 @@ END
 docker run -d --name caddy --restart unless-stopped --network rivendell --network-alias authentik -p 80:80 -p 81:81 \
     -v /Caddyfile:/etc/caddy/Caddyfile:ro caddy:2
 
-# bfren/caddy-proxy: as in step 6, and with Authentik instead
+# bfren/caddy-proxy: as in step 5 of deploy/README.md, and with Authentik instead
 mkdir -p /data/proxy/ssl /data/proxy/sites
 cd /data/proxy
 cat > docker-compose.yml <<'END'
@@ -341,7 +341,7 @@ httpd -p 80 -h /www
     Write-Host '== The firewalls' -ForegroundColor Cyan
     $relay = 'docker exec rivendell-relay-relay-1'
     $open = { param($target, $port) "nc -z -w 3 $target $port && echo open || echo closed" }
-    # the check in step 8 of deploy/README.md
+    # what './rivendell check' does on the remote
     $dig = 'cd /data/rivendell && docker compose exec -T relay dig +short @10.18.7.2 -p 5353 SOA example.com'
     Assert-That 'home answers the relay through the tunnel' ((Invoke-In 'check-remote' $dig) -match 'ns1.example.net')
     Assert-That 'the tunnel reaches BIND' ((Invoke-In 'check-remote' "$relay sh -c '$(& $open 10.18.7.2 5353)'") -eq 'open')
