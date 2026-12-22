@@ -174,13 +174,13 @@ public static class ProviderSetups
 	// Hetzner's addresses are in SECONDARIES as it ships, and rv knows Hurricane Electric's. Either can be edited here
 	private static ImmutableArray<SetupStep> LetIn(Provider provider)
 	{
-		var addresses = provider.TransferIps.Concat(provider.NotifyIps)
+		var addresses = provider.TransfersFrom.Concat(provider.Notifies)
 			.Where(x => x.AddressFamily == AddressFamily.InterNetwork) // the relay has no IPv6
 			.Distinct()
 			.ToArray();
 		var known = KnownProviders.All
 			.Where(x => x.Kind == provider.Kind)
-			.SelectMany(x => x.TransferIps.Concat(x.NotifyIps));
+			.SelectMany(x => x.TransfersFrom.Concat(x.Notifies));
 		return provider.Kind switch
 		{
 			_ when addresses.Except(known).Any() => [Step(string.Join(',', addresses))],
