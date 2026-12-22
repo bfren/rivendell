@@ -4,11 +4,7 @@ name: rivendell-relay
 
 services:
   relay:
-    image: quay.io/bfren/rivendell-relay
-    build:
-      context: ../..
-      dockerfile: deploy/relay/Dockerfile
-      target: relay
+    image: quay.io/bfren/rivendell-relay:0.1.0 # the same as Version: scripts/deploy-check.ps1 fails if not (#61)
     cap_drop:
       - ALL
     cap_add:
