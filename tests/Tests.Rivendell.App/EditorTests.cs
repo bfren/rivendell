@@ -48,6 +48,31 @@ public class EditorTests
 		}
 
 		[Fact]
+		public async Task The_Cursor_Starts_In_The_First_Field_Or_The_First_That_Is_Wrong()
+		{
+			// Arrange
+			using var fixture = await PublishFixture.CreateAsync();
+			var zone = await fixture.AddAsync();
+			var id = zone.Records[0].Id;
+
+			// Act
+			var opened = Open(await RecordForm.ViewAsync(zone.Id, id, FormValues.Empty, fixture.Editor, Ct));
+			var reloaded = Open(await RecordForm.ViewAsync(zone.Id, id, Filled(opened, "ddns=yes"), fixture.Editor, Ct));
+			var refused = await RecordForm.SaveAsync(zone.Id, id, Filled(opened, "data=x"), fixture.Editor, Ct);
+
+			// Assert: when a field loads the form again, the cursor must stay in that field
+			Assert.Equal(["name"], Focused(opened));
+			Assert.Empty(Focused(reloaded));
+			Assert.Equal(
+				["data"],
+				Assert.IsType<Again<ZonePage>>(refused.AssertOk()).Page.Groups.SelectMany(x => x.Rows)
+					.SelectMany(x => x.Form.Match(fNone: () => [], fSome: Focused)));
+
+			static IEnumerable<string> Focused(FormModel form) =>
+				form.Fields.Where(x => x.Focus).Select(x => x.Key);
+		}
+
+		[Fact]
 		public async Task An_Edit_Keeps_What_Others_Have_Changed_Since_The_Form_Was_Opened()
 		{
 			// Arrange

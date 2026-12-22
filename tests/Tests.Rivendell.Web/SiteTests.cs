@@ -231,8 +231,33 @@ public sealed class SiteTests : IAsyncLifetime
 		var page = await client.GetStringAsync($"/zones/{zone.Id}", Ct);
 
 		// Assert
-		Assert.DoesNotContain("hx-boost:inherited", page);
-		Assert.Matches("<form[^>]+/delete\"[^>]+hx-boost=\"true\"[^>]+hx-confirm=\"Delete the A record at @", page);
+		Assert.DoesNotContain("hx-boost", page);
+		Assert.Matches("<form[^>]+/delete\"[^>]+hx-post=[^>]+hx-confirm=\"Delete the A record at @", page);
+	}
+
+	// htmx takes one element out of the whole page that it is sent, so both pages must have the same one (#75)
+	[Fact]
+	public async Task A_Record_And_Its_Form_Are_In_The_Same_Place()
+	{
+		// Arrange
+		using var client = await StartAsync();
+		var zone = await SaveZoneAsync();
+		var record = $"/zones/{zone.Id}/records/{zone.Records[0].Id}";
+
+		// Act
+		var page = await client.GetStringAsync($"/zones/{zone.Id}", Ct);
+		var editing = await client.GetStringAsync(record, Ct);
+		var adding = await client.GetStringAsync($"/zones/{zone.Id}/records/new", Ct);
+
+		// Assert
+		var row = $"<tr id=\"record-{zone.Records[0].Id}\" hx-target:inherited=\"#record-{zone.Records[0].Id}\"";
+		Assert.Contains(row, page);
+		Assert.Contains(row, editing);
+		Assert.Contains($"href=\"{record}\" hx-get=\"{record}\"", page);
+		Assert.Contains($"hx-get=\"/zones/{zone.Id}\" data-close", editing);
+		Assert.Matches($"<form[^>]+hx-post=\"{record}\" hx-target=\"#main\"", editing);
+		Assert.Contains("id=\"record-new\"", page);
+		Assert.Contains("id=\"record-new\"", adding);
 	}
 
 	[Fact]
