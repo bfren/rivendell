@@ -1,9 +1,9 @@
 {~@ if row.Form is Some form ~}
-<tr>
+<tr{~ InPlace(form.Place) ~}>
     <td colspan="4">{~ FormBody(form) ~}</td>
 </tr>
 {~@ else ~}
-<tr>
+<tr{~ InPlace(row.Actions.Map(x => x.Place)) ~}>
     <td>{~ row.Name ~}</td>
     <td>{~ row.Ttl ~}</td>
     <td class="text-break">
@@ -23,8 +23,8 @@
     </td>
     <td class="text-end">
         {~@ if row.Actions is Some actions ~}
-        <a class="btn btn-sm" href="{~ actions.EditUrl ~}">Edit</a>
-        <form class="d-inline" method="post" action="{~ actions.DeleteUrl ~}" hx-boost="true" hx-confirm="{~ actions.Confirm ~}">
+        {~ OpenLink("btn btn-sm", actions.EditUrl, "Edit", actions.Place) ~}
+        <form class="d-inline" method="post" action="{~ actions.DeleteUrl ~}" hx-post="{~ actions.DeleteUrl ~}" hx-target="#main" hx-select="#main" hx-replace-url="true" hx-confirm="{~ actions.Confirm ~}">
             <button class="btn btn-sm btn-ghost-danger" type="submit">Delete</button>
         </form>
         {~@ /if ~}

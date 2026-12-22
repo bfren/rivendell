@@ -47,6 +47,12 @@ h1.card-title {
   font-size: 1.25rem;
 }
 
+/* site.js keeps a record where it was when the page changes (#75), which a smooth scroll would carry on after */
+:root {
+  overflow-anchor: none;
+  scroll-behavior: auto;
+}
+
 /* What to paste at a provider (#69). site.js shows the buttons if the browser lets them work. */
 .setup-value {
   display: flex;

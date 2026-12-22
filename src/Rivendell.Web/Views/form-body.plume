@@ -1,4 +1,4 @@
-<form method="post" action="{~ form.Url ~}" autocomplete="off" novalidate>
+<form method="post" action="{~ form.Url ~}" autocomplete="off" novalidate{~ Saves(form) ~}>
     <h2>{~ form.Title ~}</h2>
     {~@ if form.Warning.Length > 0 ~}
     <div class="alert alert-warning" role="alert">{~ form.Warning ~}</div>
@@ -14,5 +14,9 @@
     {~@ /if ~}
     {~@ /each ~}
     <button class="btn btn-primary" type="submit">{~ form.Submit ~}</button>
+    {~@ if form.Place is Some place ~}
+    <a class="btn" id="{~ place ~}-link" href="{~ form.CancelUrl ~}" hx-get="{~ form.CancelUrl ~}" data-close>Cancel</a>
+    {~@ else ~}
     <a class="btn" href="{~ form.CancelUrl ~}">Cancel</a>
+    {~@ /if ~}
 </form>

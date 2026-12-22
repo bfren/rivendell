@@ -21,6 +21,12 @@ public static class RecordForm
 		-1;
 
 	/// <summary>
+	/// The ID of the element that the form for a new record opens in.
+	/// </summary>
+	public const string NewPlace =
+		"record-new";
+
+	/// <summary>
 	/// The types that can be added and edited. The others are only shown (design §10).
 	/// </summary>
 	internal static readonly ImmutableArray<string> Types =
@@ -73,7 +79,8 @@ public static class RecordForm
 		CancellationToken ct) =>
 		from zone in deps.Zone(zoneId, ct)
 		from start in Start(zone, recordId).AsTask()
-		from page in PageAsync(zone, recordId, WithDdnsTtl(start, start.With(values)), [], deps, ct)
+		let focus = values.Values.IsEmpty // when a field loads the form again, the cursor stays in that field
+		from page in PageAsync(zone, recordId, WithDdnsTtl(start, start.With(values)), [], focus, deps, ct)
 		select page;
 
 	/// <summary>
@@ -103,7 +110,7 @@ public static class RecordForm
 			Failure failure =>
 				await (
 					from zone in deps.Zone(zoneId, ct)
-					from page in PageAsync(zone, recordId, values, Problems.In(failure), deps, ct)
+					from page in PageAsync(zone, recordId, values, Problems.In(failure), focus: true, deps, ct)
 					select (Submitted<ZonePage>)new Again<ZonePage>(page)),
 		};
 	}
@@ -135,22 +142,32 @@ public static class RecordForm
 	internal static bool CanEdit(Record record) =>
 		record.Data is not (Ns or Raw);
 
+	/// <summary>
+	/// Return the ID of the element that a record is in, which is also where its form opens.
+	/// </summary>
+	/// <param name="recordId">The record's ID, or <see cref="NewId"/>.</param>
+	/// <returns>The ID.</returns>
+	internal static string PlaceOf(long recordId) =>
+		recordId == NewId ? NewPlace : "record-" + Form.Text(recordId);
+
 	private static Task<Result<ZonePage>> PageAsync(
 		Zone zone,
 		long recordId,
 		FormValues values,
 		ImmutableArray<Problem> refused,
+		bool focus,
 		EditorDeps deps,
 		CancellationToken ct) =>
 		from type in TypeOf(zone, recordId, values).AsTask()
 		from pending in deps.Pending(ct)
 		let own = refused.Where(x => x.RecordId.Match(fNone: () => true, fSome: id => id == recordId))
+		let form = Build(zone, recordId, type, values).With(own)
 		select ZonePages.Page(
 			zone,
 			pending.Contains(zone.Name),
 			deps.Seen(zone.Id),
 			deps.PrimaryAddress,
-			Build(zone, recordId, type, values).With(own),
+			focus ? form.WithFocus() : form,
 			recordId,
 			refused);
 
@@ -244,7 +261,10 @@ public static class RecordForm
 				Form.Ttl(ProblemField.Ttl, "TTL", values[ProblemField.Ttl]),
 				.. WholeSetField(zone, recordId, type, values),
 				new(Comment, "Comment", FieldKind.Text, values[Comment]) { Hint = "Never published." },
-			]);
+			])
+		{
+			Place = PlaceOf(recordId),
+		};
 	}
 
 	private static ImmutableArray<FormField> DataFields(string type, string url, FormValues values)

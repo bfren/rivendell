@@ -8,7 +8,7 @@
     <link rel="stylesheet" href="/lib/tabler/tabler.min.css">
     <link rel="stylesheet" href="/site.css">
 </head>
-<body hx-target:inherited="#main" hx-select:inherited="#main" hx-swap:inherited="outerHTML">
+<body hx-target:inherited="#main" hx-select:inherited="#main" hx-swap:inherited="outerHTML" hx-status:4xx:inherited="{~ WholePage ~}" hx-status:5xx:inherited="{~ WholePage ~}">
     <div class="page">
         <header class="navbar navbar-expand-md d-print-none">
             <div class="container-xl">

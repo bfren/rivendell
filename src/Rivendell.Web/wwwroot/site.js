@@ -16,3 +16,33 @@ if (navigator.clipboard) {
     }, 1000);
   });
 }
+
+// Editing in place (#75). Opening a form closes any other, because saving one would lose what was typed in the rest.
+document.addEventListener("htmx:before:request", (e) => {
+  if (!e.detail.ctx.sourceElement.matches("[data-open]")) return;
+  document.querySelectorAll("[data-close]").forEach((x) => x.click());
+});
+
+// What is above a record can change size, such as the status after a save or a form that closes, so scroll to keep the
+// one that was clicked where it was. If it has gone, keep the one after it, or the one before. site.css turns off the
+// browser's own way of doing this, which would move the page as well.
+let clicked = null;
+document.addEventListener("click", (e) => {
+  if (e.isTrusted) clicked = e.target.closest("[id^=record-]:not(a)")?.id; // not the clicks above
+});
+let swaps = 0; // one row can open while another closes, so measure only before the first
+let places = [];
+document.addEventListener("htmx:before:swap", () => {
+  if (swaps++ > 0) return;
+  const place = document.getElementById(clicked);
+  places = [place, place?.nextElementSibling, place?.previousElementSibling]
+    .filter((x) => x?.id)
+    .map((x) => ({ id: x.id, top: x.getBoundingClientRect().top }));
+});
+document.addEventListener("htmx:finally:swap", () => {
+  swaps = Math.max(0, swaps - 1); // a reply that can't be read has no before:swap
+  const old = places.find((x) => document.getElementById(x.id));
+  if (!old) return;
+  const top = document.getElementById(old.id).getBoundingClientRect().top;
+  window.scrollBy({ top: top - old.top });
+});

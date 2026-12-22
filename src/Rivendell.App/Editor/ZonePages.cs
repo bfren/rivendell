@@ -90,10 +90,11 @@ public sealed record RecordRow(
 /// <summary>
 /// How to change a record.
 /// </summary>
+/// <param name="Place">The ID of the element that the record is in, where its form opens.</param>
 /// <param name="EditUrl">The form that edits it.</param>
 /// <param name="DeleteUrl">Where to send a request to delete it.</param>
 /// <param name="Confirm">What to ask before deleting it.</param>
-public sealed record RecordActions(string EditUrl, string DeleteUrl, string Confirm);
+public sealed record RecordActions(string Place, string EditUrl, string DeleteUrl, string Confirm);
 
 /// <summary>
 /// View model for a zone file, or what checking it found.
@@ -266,7 +267,8 @@ public static class ZonePages
 			record.Comment.UnwrapOr(string.Empty),
 			record.Ddns is Some<string>,
 			RecordForm.CanEdit(record)
-				? new RecordActions(url, url + "/delete", $"Delete the {type} record at {record.Name}?")
+				? new RecordActions(
+					RecordForm.PlaceOf(record.Id), url, url + "/delete", $"Delete the {type} record at {record.Name}?")
 				: M.None);
 	}
 }

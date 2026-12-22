@@ -1,0 +1,2 @@
+{~# Cancel has the same ID, so htmx moves the focus from one to the other ~}
+<a class="{~ css ~}" id="{~ place ~}-link" href="{~ url ~}" hx-get="{~ url ~}" data-open>{~ label ~}</a>

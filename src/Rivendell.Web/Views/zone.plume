@@ -42,12 +42,12 @@
 {~@ each setup in page.Setups ~}
 {~ Setup(setup) ~}
 {~@ /each ~}
-<div class="card mb-3">
+<div class="card mb-3"{~ InPlace(RecordForm.NewPlace) ~}>
     <div class="card-body">
         {~@ if page.Add is Some add ~}
         {~ FormBody(add) ~}
         {~@ else ~}
-        <a class="btn btn-primary" href="{~ page.AddUrl ~}">Add a record</a>
+        {~ OpenLink("btn btn-primary", page.AddUrl, "Add a record", RecordForm.NewPlace) ~}
         {~@ /if ~}
     </div>
 </div>
