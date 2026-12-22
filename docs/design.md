@@ -545,7 +545,7 @@ An **ntfy** alert fires if any provider is stale for more than an hour, a reload
 
 How the pages work ([#16](https://github.com/bfren/rivendell/issues/16)):
 
-- **Every response is a whole page.** Links and forms are plain HTML, and the layout tells htmx to fetch them and swap in only the `#main` element. So there are no fragments to keep in step with the pages.
+- **Every response is a whole page.** Links and forms are plain HTML, and the browser loads each page itself, so that it shows its own progress and error pages ([#68](https://github.com/bfren/rivendell/issues/68)). htmx is only for fields that load their form again, and for deleting a record, which it asks about first. It takes `#main` out of the whole page, so there are no fragments to keep in step with the pages.
 - **A form is sent to the address that shows it.** If it is saved, the answer is a redirect to the next page. If it is refused, the answer is the same page with status 422, what was typed and what is wrong with it. Reloading then shows the form again.
 - **One view renders every form**, from a list of fields that the handler builds.
 - **The providers page** lists, adds and edits providers. It can't delete them yet, and the config snippets come in v1.2.

@@ -218,6 +218,23 @@ public sealed class SiteTests : IAsyncLifetime
 		Assert.Contains("Not checked yet", shown[$"/zones/{zone.Id}"]);
 	}
 
+	// The browser shows its own progress for a page that it loads itself. Only htmx asks before deleting, so without it
+	// the form would delete at once (#68).
+	[Fact]
+	public async Task The_Browser_Loads_Each_Page_And_Htmx_Asks_Before_Deleting()
+	{
+		// Arrange
+		using var client = await StartAsync();
+		var zone = await SaveZoneAsync();
+
+		// Act
+		var page = await client.GetStringAsync($"/zones/{zone.Id}", Ct);
+
+		// Assert
+		Assert.DoesNotContain("hx-boost:inherited", page);
+		Assert.Matches("<form[^>]+/delete\"[^>]+hx-boost=\"true\"[^>]+hx-confirm=\"Delete the A record at @", page);
+	}
+
 	[Fact]
 	public async Task A_List_With_Nothing_In_It_Shows_What_To_Do_Next_And_No_Table()
 	{
