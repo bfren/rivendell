@@ -45,6 +45,26 @@ public class DeployTests
 		Assert.Equal(used.Order(), Regex.Matches(list, "[0-9.]+").Select(x => x.Value).Order());
 	}
 
+	// Docker makes an empty folder in place of a file that isn't there, and the container then fails to start (#74).
+	[Theory]
+	[InlineData("primary")]
+	[InlineData("relay")]
+	public void The_Files_That_Docker_Compose_Mounts_Exist(string machine)
+	{
+		// Arrange
+		var compose = Read($"deploy/{machine}/docker-compose.yml");
+
+		// Act
+		var mounts = Regex.Matches(compose, @"^\s*- \./([^:\s]+):", RegexOptions.Multiline).Select(x => x.Groups[1].Value);
+
+		// Assert
+		Assert.NotEmpty(mounts);
+		Assert.All(
+			mounts.Where(x => !x.StartsWith("v/", StringComparison.Ordinal)), // setup or the containers make what is in v
+			x => Assert.True(File.Exists(Path.Combine(AppContext.BaseDirectory, "deploy", machine, x)), x)
+		);
+	}
+
 	private static string Read(string path) =>
 		File.ReadAllText(Path.Combine(AppContext.BaseDirectory, path));
 }

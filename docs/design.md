@@ -284,6 +284,8 @@ rivendell/
 
 Shared files (EditorConfig, build settings, workspace, GitHub workflows) follow the other bfren .NET repositories. Rivendell has no `Pack.csproj`, because it ships as Docker images and not as NuGet packages. Publishing a release builds the three images (`rivendell`, `rivendell-relay` and `rivendell-tunnel`) with bfren/dotnet's shared `docker.yml`, and the compose files in `deploy/` use them, pinned to the version ([#61](https://github.com/bfren/rivendell/issues/61)).
 
+GitHub runs `scripts/deploy-check.ps1` on a pull request that changes the deploy files, and on `main` when `src/` changes too, so that most pull requests don't wait for it ([#74](https://github.com/bfren/rivendell/issues/74)).
+
 ### 4.3 Data model (SQLite)
 
 ```sql
@@ -777,6 +779,7 @@ Phase 0 must confirm each of these.
 - [x] `named-checkzone` flags that restrict integrity checks to in-zone data (no network). *`-i local`. The default, `full`, looks up the targets of MX, SRV and NS records outside the zone. Confirmed 19 December 2026 with BIND 9.20.30, and tested in `Tests.Rivendell.Bind`.*
 - [ ] Relay container: provider source IPs survive Docker's port publishing (iptables DNAT, not the userland proxy), so the `@secondaries` filter works inside the container. The same for UDP 51820, or the relay would report the wrong home address (§5.1). *Both hold between two local Docker hosts (20 December 2026, `scripts/deploy-check.ps1`); the remote itself is still to be checked.*
 - [x] The rules at both ends (§3.2, §3.3), with real WireGuard and BIND 9.20.30 in local containers. *Confirmed 20 December 2026. A provider's queries and transfers reach BIND, and other addresses get no answer. From the relay, the app and other ports in home's network can't be reached. Caddy reaches only the app. NOTIFY leaves from the relay's address. The relay reports home's new port at once after it changes. A flood of 1,151 queries from one port in 3 s is cut to 99, but all of one got through with the limit after the established rule.*
+- [ ] WireGuard's container starts on a machine with AppArmor's profile for `wg-quick`, as Ubuntu 26.04 has. *In a privileged container on GitHub's runner, that profile stopped `wg-quick` (22 December 2026), so the workflow removes it there. On a real machine Docker's own profile should apply instead; still to be checked.*
 - [x] The health check's test (§3.3). *Confirmed 20 December 2026 with dig 9.20.30: it passes when home answers, and fails when BIND refuses, when BIND is stopped and when home is gone.*
 - [x] The relay's hardening. *Confirmed 20 December 2026: `bfren/alpine-s6` starts with only `NET_ADMIN` and with `no-new-privileges`, and can then load rules and make a WireGuard interface. With a read-only root it fails.*
 - [x] AOT spike, linux-musl-x64: a `CreateSlimBuilder` app with one RazorSlice, Microsoft.Data.Sqlite and Pure.DI publishes with zero AOT warnings, and the SQLite native library loads on Alpine. *Confirmed 19 December 2026 with `scripts/aot-check.ps1` (.NET 11.0.1, SQLite 3.53.4, dig 9.20.30). Needed Wrap 3.0 (§4.1).*
