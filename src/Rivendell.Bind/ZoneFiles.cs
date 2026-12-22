@@ -13,7 +13,7 @@ namespace Rivendell.Bind;
 /// A file that has been put in place, and can be put back.
 /// </summary>
 /// <param name="Path">The file.</param>
-/// <param name="HadPrevious">Whether it replaced another, which is kept beside it with <c>.prev</c> added.</param>
+/// <param name="HadPrevious">Whether it replaced another, which is kept beside it with <c>.prev</c> added until the change is saved.</param>
 public sealed record Swap(string Path, bool HadPrevious);
 
 /// <summary>
@@ -206,6 +206,19 @@ public static class ZoneFiles
 				File.Delete(swap.Path);
 			}
 
+			return true;
+		});
+
+	/// <summary>
+	/// Delete the previous file, once the change can no longer be undone. The one of <c>zones.conf</c> can hold a key
+	/// that was removed because it leaked.
+	/// </summary>
+	/// <param name="swap">What was done.</param>
+	/// <returns>True, even if there was no previous file, or a failure if it can't be deleted.</returns>
+	public static Result<bool> Discard(Swap swap) =>
+		R.Try(() =>
+		{
+			File.Delete(swap.Path + ".prev");
 			return true;
 		});
 

@@ -148,6 +148,7 @@ public sealed record Saved(
 /// <param name="ConfIsCurrent">Checks whether <c>zones.conf</c> is right for the given zones.</param>
 /// <param name="PutConf">Renders <c>zones.conf</c>, checks it and puts it in place.</param>
 /// <param name="Undo">Puts back what a file replaced.</param>
+/// <param name="Discard">Deletes what a file replaced.</param>
 /// <param name="RemoveFiles">Deletes the files of a removed zone.</param>
 /// <param name="Reconfig">Makes BIND read <c>zones.conf</c>.</param>
 /// <param name="Reload">Makes BIND read a zone's file.</param>
@@ -165,6 +166,7 @@ public sealed record PublishDeps(
 	Func<ImmutableArray<Zone>, CancellationToken, Task<Result<bool>>> ConfIsCurrent,
 	Func<ImmutableArray<Zone>, CancellationToken, Task<Result<Swap>>> PutConf,
 	Func<Swap, Result<bool>> Undo,
+	Func<Swap, Result<bool>> Discard,
 	Func<DomainName, Result<bool>> RemoveFiles,
 	Func<CancellationToken, Task<Result<bool>>> Reconfig,
 	Func<DomainName, CancellationToken, Task<Result<bool>>> Reload,
@@ -198,7 +200,8 @@ public static class Publish
 
 		Result<Published> result = await deps.Save(tx => SaveAsync(tx, request, deps, swaps, ct), ct) switch
 		{
-			Ok<Saved>(var saved) => new Published(saved.Zones, saved.Warnings, await TellBindAsync(saved, deps, ct)),
+			Ok<Saved>(var saved) => new Published(
+				saved.Zones, saved.Warnings, await DiscardAndTellBindAsync(swaps, saved, deps, ct)),
 			Failure failure => UndoAll(swaps, deps, failure),
 		};
 		result.Inspect(_ => deps.RequestCheck());
@@ -222,6 +225,20 @@ public static class Publish
 		from done in removed ? deps.RemoveFiles(zone).AsTask() : deps.Reload(zone, ct)
 		from cleared in deps.ClearPending(zone, ct)
 		select cleared;
+
+	private static Task<Maybe<Failure>> DiscardAndTellBindAsync(
+		Stack<Swap> swaps,
+		Saved saved,
+		PublishDeps deps,
+		CancellationToken ct)
+	{
+		foreach (var swap in swaps)
+		{
+			_ = deps.Discard(swap); // the change is made, so this can't fail it, and the next one tries again
+		}
+
+		return TellBindAsync(saved, deps, ct);
+	}
 
 	private static async Task<Maybe<Failure>> TellBindAsync(Saved saved, PublishDeps deps, CancellationToken ct)
 	{

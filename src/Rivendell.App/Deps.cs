@@ -136,6 +136,7 @@ public static class Deps
 				ZoneFiles.IsCurrentAsync(paths.ConfPath, ZonesConf.Render(zones, paths), ct),
 			PutConf: (zones, ct) => ZoneFiles.PutConfAsync(paths, run, zones, ct),
 			Undo: ZoneFiles.Undo,
+			Discard: ZoneFiles.Discard,
 			RemoveFiles: zone => ZoneFiles.RemoveZone(paths, zone),
 			Reconfig: ct => Rndc.ReconfigAsync(run, ct),
 			Reload: (zone, ct) => Rndc.ReloadAsync(run, zone, ct),

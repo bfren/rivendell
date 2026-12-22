@@ -68,7 +68,4 @@ public static class ProblemField
 
 	/// <summary>The name of the TSIG key of a zone at a provider.</summary>
 	public const string TsigKey = "tsig-key";
-
-	/// <summary>The secret of the TSIG key of a zone at a provider.</summary>
-	public const string TsigSecret = "tsig-secret";
 }
