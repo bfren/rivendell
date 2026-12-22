@@ -30,10 +30,13 @@ services:
       wg:
         condition: service_healthy
         restart: true # its network is new each time, and the others would be left in the old one
+    environment:
+      - Rivendell__PrimaryAddress=<remote-ipv4> # the remote's public one, which 'home' and 'upgrade' fill in
     volumes:
       - ./v/data:/data
       - ./v/bind:/var/lib/rivendell/bind
       - ./v/keys/rndc.key:/etc/bind/rndc.key:ro
+      - ./v/keys:/etc/bind/keys:ro # keys made before Rivendell made them itself, which it reads when it starts (#69)
     restart: unless-stopped
 
   bind:

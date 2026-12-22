@@ -78,12 +78,50 @@ public class ZoneStoreTests
 	public async Task Providers_Keep_The_Order_They_Have_In_The_Zone()
 	{
 		using var db = await TestDb.CreateAsync();
-		var saved = await db.AddAsync(With() with { Providers = [Hetzner, FreeDns] });
-		Assert.Equal(["Hetzner", "1984"], (await db.LoadAsync(saved.Id)).Providers.Select(x => x.Name));
+		var saved = await db.AddAsync(With() with { Providers = [Use(Hetzner), Use(FreeDns)] });
+		Assert.Equal(["Hetzner", "1984"], (await db.LoadAsync(saved.Id)).Providers.Select(x => x.Provider.Name));
 
-		await db.SaveAsync(saved with { Providers = [FreeDns, Hetzner] });
+		await db.SaveAsync(saved with { Providers = [Use(FreeDns), Use(Hetzner)] });
 
-		Assert.Equal(["1984", "Hetzner"], (await db.LoadAsync(saved.Id)).Providers.Select(x => x.Name));
+		Assert.Equal(["1984", "Hetzner"], (await db.LoadAsync(saved.Id)).Providers.Select(x => x.Provider.Name));
+	}
+
+	[Fact]
+	public async Task Each_Zone_Has_Its_Own_Key_At_The_Same_Provider()
+	{
+		// Arrange
+		using var db = await TestDb.CreateAsync();
+		var com = await db.AddAsync(With() with { Providers = [Use(Hetzner, "com-key", "YQ==")] });
+		var org = await db.AddAsync(With() with { Name = Name("example.org"), Providers = [Use(Hetzner, "org-key", "Yg==")] });
+
+		// Act
+		TsigKey[] keys = [(await db.LoadAsync(com.Id)).Providers[0].Key, (await db.LoadAsync(org.Id)).Providers[0].Key];
+
+		// Assert
+		Assert.Equal([new("com-key", "YQ=="), new("org-key", "Yg==")], keys);
+	}
+
+	[Fact]
+	public async Task A_Secret_Is_Added_Only_Where_Its_Key_Has_None()
+	{
+		// Arrange: two zones used one key before each had its own
+		using var db = await TestDb.CreateAsync();
+		var missing = new TsigKey("Old.Key", M.None);
+		var com = await db.AddAsync(With() with { Providers = [new(Hetzner, missing)] });
+		var org = await db.AddAsync(With() with { Name = Name("example.org"), Providers = [new(Hetzner, missing)] });
+		var net = await db.AddAsync(With() with { Name = Name("example.net"), Providers = [Use(Hetzner, "old.key", "bmV3")] });
+
+		// Act: BIND ignores case in a key's name
+		var added = await db.WriteAsync(tx => ZoneStore.AddSecretAsync(tx, "old.key", "b2xk", TestDb.Ct));
+		var other = await db.WriteAsync(tx => ZoneStore.AddSecretAsync(tx, "other.key", "b3RoZXI=", TestDb.Ct));
+
+		// Assert
+		Assert.Equal((2, 0), (added.AssertOk(), other.AssertOk()));
+		foreach (var (zone, key) in new[] { (com, "Old.Key b2xk"), (org, "Old.Key b2xk"), (net, "old.key bmV3") })
+		{
+			var saved = (await db.LoadAsync(zone.Id)).Providers[0].Key;
+			Assert.Equal(key, $"{saved.Name} {saved.Secret.AssertSome()}");
+		}
 	}
 
 	[Fact]

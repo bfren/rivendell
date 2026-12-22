@@ -1,0 +1,22 @@
+<details class="card mb-3"{~ H.Attr("open", setup.Open) ~}>
+    <summary class="card-header"><h2 class="card-title">Set up at {~ setup.Provider ~}</h2></summary>
+    <div class="card-body">
+        <ol class="mb-0">
+            {~@ each step in setup.Steps ~}
+            <li class="mb-2">
+                {~ step.Text ~}
+                {~@ each item in step.Values ~}
+                <div class="setup-value">
+                    <span class="text-secondary">{~ item.Label ~}</span>
+                    <code class="text-break">{~ item.Value ~}</code>
+                    <button class="btn btn-sm copy" type="button" data-copy="{~ item.Value ~}" title="Copy {~ item.Value ~}" aria-label="Copy: {~ item.Label ~}">
+                        <svg class="icon" aria-hidden="true"><use href="/lib/bootstrap-icons/bootstrap-icons.svg#copy"></use></svg>
+                    </button>
+                </div>
+                {~@ /each ~}
+            </li>
+            {~@ /each ~}
+        </ol>
+        <a class="btn mt-3" href="{~ setup.KeyUrl.Url ~}">{~ setup.KeyUrl.Label ~}</a>
+    </div>
+</details>

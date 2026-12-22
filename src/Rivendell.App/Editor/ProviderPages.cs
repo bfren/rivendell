@@ -23,15 +23,17 @@ public sealed record ProviderListModel(ImmutableArray<ProviderRow> Providers, Ma
 /// <param name="Name">The name.</param>
 /// <param name="Url">The form that edits it.</param>
 /// <param name="Nameservers">The names of its nameservers.</param>
-/// <param name="TsigKey">The name of its TSIG key.</param>
 /// <param name="Zones">The names of the zones that use it.</param>
-public sealed record ProviderRow(string Name, string Url, string Nameservers, string TsigKey, string Zones);
+public sealed record ProviderRow(string Name, string Url, string Nameservers, string Zones);
 
 /// <summary>
 /// The list of providers, and the form that adds and edits them.
 /// </summary>
 public static class ProviderPages
 {
+	private const string Kind =
+		"kind";
+
 	private const string NsAddresses =
 		"ns-addresses";
 
@@ -65,19 +67,19 @@ public static class ProviderPages
 					x.Name,
 					Links.Provider(x),
 					string.Join(", ", x.NsNames.Select(ZonePages.Display)),
-					x.TsigKey,
 					string.Join(
 						", ",
-						zones.Where(z => z.Providers.Any(p => p.Id == x.Id)).Select(z => ZonePages.Display(z.Name))))),
+						zones.Where(z => z.Providers.Any(p => p.Provider.Id == x.Id)).Select(z => ZonePages.Display(z.Name))))),
 			],
 			providers.IsEmpty ? NoProviders : M.None);
 
 	/// <summary>
-	/// Return the form that adds a provider.
+	/// Return the form that adds a provider. One that Rivendell knows has nothing else to fill in.
 	/// </summary>
+	/// <param name="values">What has been chosen and typed so far, when the form is loaded again for another one.</param>
 	/// <returns>The form.</returns>
-	public static FormModel New() =>
-		NewForm(FormValues.Empty);
+	public static FormModel New(FormValues values) =>
+		NewForm(values);
 
 	/// <summary>
 	/// Add a provider.
@@ -86,7 +88,7 @@ public static class ProviderPages
 	/// <param name="deps">Effects to call.</param>
 	/// <returns>The list of providers to go to, or the form again if it was refused.</returns>
 	public static Task<Result<Submitted<FormModel>>> AddAsync(FormValues values, EditorDeps deps) =>
-		SubmitAsync(values, x => deps.Publish(new AddProvider(x)), NewForm(values));
+		SubmitAsync(ReadNew(values), x => deps.Publish(new AddProvider(x)), NewForm(values));
 
 	/// <summary>
 	/// Return the form that edits a provider.
@@ -117,15 +119,17 @@ public static class ProviderPages
 		CancellationToken ct) =>
 		from provider in FindAsync(providerId, deps, ct)
 		from submitted in SubmitAsync(
-			values, x => deps.Publish(new EditProvider(providerId, _ => x)), EditForm(provider, values))
+			Read(values),
+			x => deps.Publish(new EditProvider(providerId, old => x with { Kind = old.Kind })),
+			EditForm(provider, values))
 		select submitted;
 
 	private static Task<Result<Submitted<FormModel>>> SubmitAsync(
-		FormValues values,
+		Result<Provider> read,
 		Func<Provider, Task<Result<Published>>> publish,
 		FormModel form) =>
 		ZoneForms.SubmitAsync(
-			from provider in Read(values).AsTask()
+			from provider in read.AsTask()
 			from published in publish(provider).MapFailureAsync(Explain)
 			select Links.Providers,
 			form);
@@ -143,8 +147,27 @@ public static class ProviderPages
 			.AsTask()
 		select provider;
 
-	private static FormModel NewForm(FormValues values) =>
-		Build("Add a provider", Links.NewProvider, values);
+	private static FormModel NewForm(FormValues values)
+	{
+		var kind = values[Kind] is { Length: > 0 } chosen ? chosen : Text(KnownProviders.All[0].Kind);
+		var form = Build("Add a provider", Links.NewProvider, values);
+		var choice = Form.Select(
+			Kind,
+			"Provider",
+			kind,
+			[
+				.. KnownProviders.All.Select(x => (Text(x.Kind), x.Name)),
+				(Text(ProviderKind.Other), "Other"),
+			]) with
+		{
+			Hint = "Add each provider once. Rivendell makes a key for every zone that you choose it for.",
+			ReloadUrl = Links.NewProvider,
+		};
+		return form with { Fields = [choice, .. kind == Text(ProviderKind.Other) ? form.Fields : []] };
+	}
+
+	private static string Text(ProviderKind kind) =>
+		kind.ToString();
 
 	private static FormModel EditForm(Provider provider, FormValues values) =>
 		Build($"Edit {provider.Name}", Links.Provider(provider), values) with
@@ -171,13 +194,8 @@ public static class ProviderPages
 					TransferIps,
 					"Transfer addresses",
 					FieldKind.Lines,
-					"Where it copies zones from. The relay, the tunnel and BIND must each list these."),
+					"Where it copies zones from. The relay must let these in, as a zone's page says how to do."),
 				Field(NotifyIps, "Notify addresses", FieldKind.Lines, "Where to say that a zone has changed."),
-				Field(
-					ProblemField.TsigKey,
-					"TSIG key name",
-					FieldKind.Text,
-					"Only the name. The secret stays in BIND's own configuration."),
 			]);
 
 		FormField Field(string key, string label, FieldKind kind, string hint) =>
@@ -191,12 +209,19 @@ public static class ProviderPages
 			.Add(ProblemField.Nameservers, Lines(provider.NsNames))
 			.Add(NsAddresses, Lines(provider.NsAddresses))
 			.Add(TransferIps, Lines(provider.TransferIps))
-			.Add(NotifyIps, Lines(provider.NotifyIps))
-			.Add(ProblemField.TsigKey, provider.TsigKey));
+			.Add(NotifyIps, Lines(provider.NotifyIps)));
 
 		static string Lines<T>(ImmutableArray<T> items) =>
 			string.Join('\n', items);
 	}
+
+	private static Result<Provider> ReadNew(FormValues values) =>
+		values[Kind] == Text(ProviderKind.Other)
+			? Read(values)
+			: KnownProviders.All.FirstOrNone(x => Text(x.Kind) == values[Kind]).Match(
+				fNone: () => Form.All<Provider>(
+					[new(M.None, Kind, "Choose one of these")], () => R.Fail("There is no provider to add")),
+				fSome: R.Wrap);
 
 	private static Result<Provider> Read(FormValues values)
 	{
@@ -223,12 +248,12 @@ public static class ProviderPages
 					from notifies in notifyIps
 					select new Provider(
 						Id: 0,
+						ProviderKind.Other,
 						n,
 						names,
 						addresses,
 						transfers,
-						notifies,
-						values[ProblemField.TsigKey].Trim()))
+						notifies))
 			from valid in Form.All(ZoneRules.ValidateProvider(provider), () => R.Wrap(provider))
 			select valid;
 

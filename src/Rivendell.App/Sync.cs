@@ -85,6 +85,6 @@ public static class Sync
 			? R.False.AsTask()
 			: zones.Select(x => deps.MarkPending(x.Name, ct)).CollectAsync()
 				.BindAsync(_ => deps.PutConf(zones, ct))
-				.MapAsync(_ => true)
+				.BindAsync(deps.Discard)
 		select put;
 }

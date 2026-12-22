@@ -100,7 +100,7 @@ try {
     # a browser says which site a form was sent from
     $headers = $user + @{ 'Sec-Fetch-Site' = 'same-origin' }
     $elsewhere = $user + @{ 'Sec-Fetch-Site' = 'cross-site' }
-    $form = @{ name = 'Smoke test'; nameservers = 'ns1.example.net'; 'tsig-key' = 'smoke-xfr' }
+    $form = @{ kind = 'Other'; name = 'Smoke test'; nameservers = 'ns1.example.net' }
     $forged = Invoke-WebRequest "$base/providers/new" -Method Post -Body $form -Headers $elsewhere -SkipHttpErrorCheck
     if ($forged.StatusCode -ne 403) { throw "Expected 403 for a form from another site, got $($forged.StatusCode)." }
     $saved = Invoke-WebRequest "$base/providers/new" -Method Post -Body $form -Headers $headers

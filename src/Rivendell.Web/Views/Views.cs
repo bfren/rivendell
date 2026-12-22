@@ -71,6 +71,9 @@ internal static partial class Views
 	[Template("providers")]
 	private static partial Html ProvidersBody(ProviderListModel list);
 
+	[Template("setup")]
+	private static partial Html Setup(ProviderSetup setup);
+
 	[Template("status")]
 	private static partial Html StatusBody(StatusModel status);
 

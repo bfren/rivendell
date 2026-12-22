@@ -109,7 +109,7 @@ public class RealBindTests(BindContainer bind) : IClassFixture<BindContainer>
 	public async Task A_Configuration_That_Is_Not_Valid_Is_Refused()
 	{
 		// Arrange
-		var zone = With() with { Providers = [FreeDns with { TsigKey = "not\"valid" }] };
+		var zone = With() with { Providers = [Use(FreeDns, "not\"valid")] };
 		var paths = new BindPaths(bind.Paths.Directory + "/refused");
 
 		// Act
@@ -118,6 +118,55 @@ public class RealBindTests(BindContainer bind) : IClassFixture<BindContainer>
 		// Assert
 		result.AssertFailure().AssertKind(FailureKind.Invalid);
 		Assert.False(File.Exists(paths.ConfPath));
+	}
+
+	// BIND would refuse it when it reads it, and then every later change too (#69)
+	[Fact]
+	public async Task Two_Keys_With_One_Name_Are_Refused()
+	{
+		// Arrange
+		var other = With() with { Name = Name("other.example"), Providers = [Use(Hetzner, "HETZNER-xfr", "b3RoZXI=")] };
+		var paths = new BindPaths(bind.Paths.Directory + "/duplicate");
+
+		// Act
+		var result = await ZoneFiles.PutConfAsync(paths, bind.RunAsync, [With(), other], Ct);
+
+		// Assert
+		Assert.Contains("already exists", result.AssertFailure().ToString());
+	}
+
+	[Fact]
+	public async Task Reconfig_Is_Enough_For_A_New_Key_To_Copy_Only_Its_Own_Zone()
+	{
+		// Arrange
+		Zone[] zones =
+		[
+			With() with { Name = Name("one.example"), Providers = [Use(FreeDns, "one-key", "b25lb25lb25l")] },
+			With() with { Name = Name("two.example"), Providers = [Use(FreeDns, "two-key", "dHdvdHdvdHdv")] },
+		];
+		foreach (var zone in zones)
+		{
+			(await PutZoneAsync(zone)).AssertOk();
+		}
+
+		// Act
+		(await ZoneFiles.PutConfAsync(bind.Paths, bind.RunAsync, [.. zones], Ct)).AssertOk();
+		(await Rndc.ReconfigAsync(bind.RunAsync, Ct)).AssertOk();
+		for (var i = 0; i < 20 && !await CopiedAsync("one", "one-key:b25lb25lb25l"); i++)
+		{
+			await Task.Delay(100, Ct); // BIND may need a moment
+		}
+
+		// Assert
+		Assert.True(await CopiedAsync("one", "one-key:b25lb25lb25l"));
+		Assert.True(await CopiedAsync("two", "two-key:dHdvdHdvdHdv"));
+		Assert.False(await CopiedAsync("two", "one-key:b25lb25lb25l"));
+
+		async Task<bool> CopiedAsync(string zone, string key) =>
+			(await bind.RunAsync(
+				"dig",
+				["@127.0.0.1", "-p", "5353", "-y", "hmac-sha256:" + key, zone + ".example", "AXFR"],
+				Ct)).AssertOk().StdOut.Contains("SOA", StringComparison.Ordinal);
 	}
 
 	[Fact]

@@ -50,27 +50,35 @@ public class ZoneRulesTests
 	public void Needs_A_Provider_With_A_Nameserver()
 	{
 		AssertErrors(With() with { Providers = [] }, (0, ProblemField.Providers));
-		AssertErrors(With() with { Providers = [Hetzner with { NsNames = [] }] }, (0, ProblemField.Providers));
+		AssertErrors(With() with { Providers = [Use(Hetzner with { NsNames = [] })] }, (0, ProblemField.Providers));
 	}
 
-	[Fact]
-	public void Tsig_Key_Name_Must_Be_Safe_In_Zones_Conf()
+	[Theory]
+	[InlineData("a\"; }; include \"/etc/passwd")] // must be safe in zones.conf
+	[InlineData("RNDC-key")] // named.conf defines it, and BIND ignores case
+	public void A_Tsig_Key_Name_That_Bind_Can_Not_Use_Is_Refused(string name)
 	{
-		var provider = Hetzner with { TsigKey = "a\"; }; include \"/etc/passwd" };
-
-		AssertErrors(With() with { Providers = [provider] }, (0, ProblemField.Providers));
+		AssertErrors(With() with { Providers = [Use(Hetzner, name)] }, (0, ProblemField.Providers));
 	}
 
-	// whoever controls the relay can forge an address, so a transfer must never depend on one alone (#41)
+	// two entries for Hetzner, which always sets the same name for a zone
 	[Fact]
-	public void Every_Provider_Needs_A_Tsig_Key()
+	public void Two_Providers_Can_Not_Have_Different_Keys_With_One_Name()
 	{
-		var zone = With() with { Providers = [Hetzner, FreeDns with { TsigKey = "" }] };
+		var other = Hetzner with { Id = 3, Name = "Hetzner again" };
 
-		var error = Assert.Single(ZoneRules.Validate(zone).Errors);
+		AssertErrors(
+			With() with { Providers = [Use(Hetzner, "a", "YQ=="), Use(other, "A", "Yg==")] },
+			(0, ProblemField.Providers));
+		AssertErrors(With() with { Providers = [Use(Hetzner, "a", "YQ=="), Use(other, "a", "YQ==")] });
+	}
 
-		Assert.Equal((0, ProblemField.Providers), Summary(error));
-		Assert.StartsWith("1984 needs a TSIG key", error.Message);
+	// an import is checked before its keys are made, even if it has several providers
+	[Fact]
+	public void A_Key_That_Is_Not_Made_Yet_Is_Not_A_Problem()
+	{
+		AssertErrors(With() with { Providers = [new(Hetzner, TsigKey.NotMade), new(FreeDns, TsigKey.NotMade)] });
+		AssertErrors(With() with { Providers = [new(Hetzner, new("", "YQ=="))] }, (0, ProblemField.Providers));
 	}
 
 	[Fact]
@@ -154,7 +162,7 @@ public class ZoneRulesTests
 	public void Provider_Nameservers_Must_Have_Host_Names(string nameserver)
 	{
 		AssertErrors(
-			With() with { Providers = [Hetzner with { NsNames = [Name(nameserver)] }] },
+			With() with { Providers = [Use(Hetzner with { NsNames = [Name(nameserver)] })] },
 			(0, ProblemField.Providers));
 	}
 
@@ -222,7 +230,7 @@ public class ZoneRulesTests
 	public void A_Provider_Can_Be_Checked_Before_Any_Zone_Uses_It()
 	{
 		// Arrange
-		var provider = Hetzner with { NsNames = [Name("my_host.example.net")], TsigKey = "a\"b" };
+		var provider = Hetzner with { NsNames = [Name("my_host.example.net")] };
 
 		// Act
 		var valid = ZoneRules.ValidateProvider(Hetzner);
@@ -230,7 +238,7 @@ public class ZoneRulesTests
 
 		// Assert
 		Assert.Empty(valid);
-		Assert.Equal([ProblemField.Nameservers, ProblemField.TsigKey], wrong.Select(x => x.Field));
+		Assert.Equal([ProblemField.Nameservers], wrong.Select(x => x.Field));
 	}
 
 	[Fact]

@@ -101,6 +101,7 @@ public sealed class SiteTests : IAsyncLifetime
 				["/lib/tabler/tabler.min.css"] = "text/css",
 				["/logo.svg"] = "image/svg+xml",
 				["/site.css"] = "text/css",
+				["/site.js"] = "text/javascript",
 			},
 			types);
 	}
@@ -132,8 +133,8 @@ public sealed class SiteTests : IAsyncLifetime
 
 		// Act
 		using var marked = await client.PostAsync(
-			"/providers/new", Form(("name", "<b>\"x\"</b>"), ("tsig-key", "x-xfr")), Ct);
-		using var refused = await client.PostAsync("/providers/new", Form(("nameservers", "</textarea><b>")), Ct);
+			"/providers/new", Form(("kind", "Other"), ("name", "<b>\"x\"</b>")), Ct);
+		using var refused = await client.PostAsync("/providers/new", Form(("kind", "Other"), ("nameservers", "</textarea><b>")), Ct);
 		using var saved = await client.PostAsync("/providers/new", Hetzner(), Ct);
 
 		// Assert
@@ -190,7 +191,8 @@ public sealed class SiteTests : IAsyncLifetime
 			$"/zones/{zone.Id}/history", $"/zones/{zone.Id}/history/1", $"/zones/{zone.Id}/history/1/restore",
 			$"/zones/{zone.Id}/remove", $"/zones/{zone.Id}/records/new", $"/zones/{zone.Id}/records/new?type=SRV",
 			$"/zones/{zone.Id}/records/{zone.Records[0].Id}", "/providers", "/providers/new",
-			$"/providers/{zone.Providers[0].Id}", "/status",
+			$"/providers/{zone.Providers[0].Provider.Id}", "/status", "/providers/new?kind=Other",
+			$"/zones/{zone.Id}/providers/{zone.Providers[0].Provider.Id}/key",
 		];
 
 		// Act
@@ -205,6 +207,10 @@ public sealed class SiteTests : IAsyncLifetime
 		Assert.Contains("name=\"port\"", shown[$"/zones/{zone.Id}/records/new?type=SRV"]);
 		Assert.Contains("value=\"192.0.2.1\"", shown[$"/zones/{zone.Id}/records/{zone.Records[0].Id}"]);
 		Assert.Contains($"href=\"/zones/{zone.Id}/history/1/restore\"", shown[$"/zones/{zone.Id}/history"]);
+		Assert.DoesNotContain("name=\"nameservers\"", shown["/providers/new"]);
+		Assert.Contains("name=\"nameservers\"", shown["/providers/new?kind=Other"]);
+		Assert.Contains("name=\"tsig-key\"", shown[$"/zones/{zone.Id}/providers/{zone.Providers[0].Provider.Id}/key"]);
+		Assert.Matches("data-copy=\"a(\\+|&#43;|&#x2B;)b/c=\"", shown[$"/zones/{zone.Id}"]);
 		Assert.Contains("the old file", shown[$"/zones/{zone.Id}/history/1"]);
 		Assert.Contains("BIND not told yet", shown["/"]);
 		Assert.Contains("BIND has not been told yet", shown[$"/zones/{zone.Id}"]);
@@ -244,6 +250,7 @@ public sealed class SiteTests : IAsyncLifetime
 	[InlineData("/zones/1")]
 	[InlineData("/zones/x")]
 	[InlineData("/zones/1/records/1")]
+	[InlineData("/zones/1/providers/1/key")]
 	[InlineData("/zones/1/history")]
 	[InlineData("/zones/1/history/1")]
 	[InlineData("/providers/1")]
@@ -327,7 +334,7 @@ public sealed class SiteTests : IAsyncLifetime
 			{
 				var provider = (await ProviderStore.SaveAsync(
 					tx,
-					new(0, providerName, [DomainName.Parse("ns1.first-ns.de").AssertOk()], [], [], [], "test-xfr"),
+					new(0, ProviderKind.Other, providerName, [DomainName.Parse("ns1.first-ns.de").AssertOk()], [], [], []),
 					Ct)).AssertOk();
 				(await PendingStore.MarkAsync(tx, name, Ct)).AssertOk();
 				var zone = (await ZoneStore.SaveAsync(
@@ -339,7 +346,7 @@ public sealed class SiteTests : IAsyncLifetime
 						3600,
 						new(name, 3600, 600, 2419200, 300),
 						DnssecState.Off,
-						[provider],
+						[new(provider, new("test-xfr", "a+b/c="))],
 						[new(-1, OwnerName.Apex, 3600, new A(IPAddress.Parse("192.0.2.1")), M.None, M.None)]),
 					DateTimeOffset.UnixEpoch,
 					Ct)).AssertOk();
@@ -356,7 +363,7 @@ public sealed class SiteTests : IAsyncLifetime
 	}
 
 	private static FormUrlEncodedContent Hetzner() =>
-		Form(("name", "Hetzner"), ("nameservers", "ns1.first-ns.de"), ("tsig-key", "hetzner-xfr"));
+		Form(("kind", "Hetzner"));
 
 	private static FormUrlEncodedContent Form(params (string Key, string Value)[] fields) =>
 		new(fields.Select(x => KeyValuePair.Create(x.Key, x.Value)));

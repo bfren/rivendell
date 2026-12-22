@@ -66,6 +66,6 @@ public static class ProblemField
 	/// <summary>The names of a provider's nameservers.</summary>
 	public const string Nameservers = "nameservers";
 
-	/// <summary>The name of a provider's TSIG key.</summary>
+	/// <summary>The name of the TSIG key of a zone at a provider.</summary>
 	public const string TsigKey = "tsig-key";
 }

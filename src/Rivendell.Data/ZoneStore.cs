@@ -88,6 +88,29 @@ public static class ZoneStore
 				? R.True
 				: NotFound(id));
 
+	/// <summary>
+	/// Add the secret of a key to every zone that uses it and has none. Those made before Rivendell kept secrets are
+	/// only in files (#69).
+	/// </summary>
+	/// <param name="tx">The transaction.</param>
+	/// <param name="name">The key's name, in any case.</param>
+	/// <param name="secret">The secret.</param>
+	/// <param name="ct">Cancellation token.</param>
+	/// <returns>How many it was added to, or a failure if the database can't be changed.</returns>
+	public static Task<Result<int>> AddSecretAsync(
+		SqliteTransaction tx,
+		string name,
+		string secret,
+		CancellationToken ct) =>
+		Sql.TryAsync(async () => R.Wrap(await tx.ExecuteAsync(
+			"""
+			UPDATE zone_provider SET tsig_secret = $secret
+			WHERE tsig_secret IS NULL AND tsig_key = $name COLLATE NOCASE
+			""",
+			ct,
+			("$name", name),
+			("$secret", secret))));
+
 	private static async Task<Result<long>> SaveZoneAsync(
 		SqliteTransaction tx,
 		Zone zone,
@@ -139,20 +162,23 @@ public static class ZoneStore
 	private static async Task<Result<bool>> ReplaceProvidersAsync(
 		SqliteTransaction tx,
 		long zoneId,
-		ImmutableArray<Provider> providers,
+		ImmutableArray<ZoneProvider> providers,
 		CancellationToken ct)
 	{
 		await tx.ExecuteAsync("DELETE FROM zone_provider WHERE zone_id = $zone_id", ct, ("$zone_id", zoneId));
-		foreach (var (position, provider) in providers.Index())
+		foreach (var (position, (provider, key)) in providers.Index())
 		{
 			await tx.ExecuteAsync(
 				"""
-				INSERT INTO zone_provider (zone_id, provider_id, position) VALUES ($zone_id, $provider_id, $position)
+				INSERT INTO zone_provider (zone_id, provider_id, position, tsig_key, tsig_secret)
+				VALUES ($zone_id, $provider_id, $position, $tsig_key, $tsig_secret)
 				""",
 				ct,
 				("$zone_id", zoneId),
 				("$provider_id", provider.Id),
-				("$position", position));
+				("$position", position),
+				("$tsig_key", key.Name),
+				("$tsig_secret", key.Secret.OrNull()));
 		}
 
 		return R.True;

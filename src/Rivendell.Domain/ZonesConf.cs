@@ -1,6 +1,10 @@
 // Rivendell: DNS Zone Manager for BIND
 // Copyright (c) bfren - licensed under https://mit.bfren.dev/2026
 
+using System.Collections.Immutable;
+using Wrap;
+using Wrap.Extensions;
+
 namespace Rivendell.Domain;
 
 /// <summary>
@@ -32,43 +36,58 @@ public sealed record BindPaths(string Directory)
 public static class ZonesConf
 {
 	/// <summary>
-	/// Render one block per zone, in order of name.
+	/// Render the keys, then one block per zone in order of name. The keys are in the same file as the zones that use
+	/// them, so that BIND can never have one without the other (#69).
 	/// </summary>
+	/// <remarks>
+	/// A provider is never let in by its address alone, which whoever controls the relay can forge (design §3.5). A key
+	/// whose secret has not been found is left out, and so is its provider: BIND refuses a whole configuration
+	/// that names a key it doesn't have, which would stop every other zone from changing too. A comment says so, which
+	/// <c>./rv check</c> looks for.
+	/// </remarks>
 	/// <param name="zones">Zones that <see cref="ZoneRules.Validate"/> found no errors in.</param>
 	/// <param name="paths">Where the zone files are.</param>
 	/// <returns>The file, with LF line endings.</returns>
-	public static string Render(IEnumerable<Zone> zones, BindPaths paths) =>
-		string.Join('\n', zones.OrderBy(z => z.Name.Value, StringComparer.Ordinal).Select(z => Block(z, paths)));
+	public static string Render(IEnumerable<Zone> zones, BindPaths paths)
+	{
+		ImmutableArray<Zone> sorted = [.. zones.OrderBy(z => z.Name.Value, StringComparer.Ordinal)];
+
+		// two keys with one name and different secrets are both written, so that named-checkconf refuses them
+		var keys = sorted
+			.SelectMany(z => z.Providers)
+			.SelectMany(p => p.Key.Secret.Match(
+				fNone: () => Enumerable.Empty<(string Name, string Secret)>(),
+				fSome: secret => [(p.Key.Name, secret)]))
+			.DistinctBy(x => (x.Name.ToUpperInvariant(), x.Secret)) // BIND ignores case in a key's name
+			.Select(x => $"key \"{x.Name}\" {{ algorithm hmac-sha256; secret \"{x.Secret}\"; }};\n");
+
+		var lost = sorted.SelectMany(z => z.Providers
+			.Where(p => p.Key.Secret is None)
+			.Select(p => $"// {z.Name.Value.TrimEnd('.')} has no secret for its key {p.Key.Name}\n"));
+
+		return string.Join('\n', [.. lost, .. keys, .. sorted.Select(z => Block(z, paths))]);
+	}
 
 	/// <summary>
 	/// Render a file that checks a <c>zones.conf</c> with <c>named-checkconf</c>. Alone, it can't be checked, because
-	/// the keys and policy it uses are defined in <c>named.conf</c>. This defines them with made-up values, so the
-	/// app never needs the secrets.
+	/// the policy it uses is defined in <c>named.conf</c>. This defines one with the same name.
 	/// </summary>
-	/// <param name="zones">The zones in the file.</param>
 	/// <param name="confPath">The path of the file to check.</param>
 	/// <returns>The file, with LF line endings.</returns>
-	public static string RenderCheck(IEnumerable<Zone> zones, string confPath)
-	{
-		var keys = zones
-			.SelectMany(z => z.Providers)
-			.Select(p => p.TsigKey)
-			.Distinct(StringComparer.OrdinalIgnoreCase) // as BIND compares them
-			.Select(key => $"key \"{key}\" {{ algorithm hmac-sha256; secret \"AAAA\"; }};\n");
-
-		return $$"""
-            {{string.Concat(keys)}}dnssec-policy "rivendell" { keys { csk lifetime unlimited algorithm ecdsap256sha256; }; };
+	public static string RenderCheck(string confPath) =>
+		$$"""
+            dnssec-policy "rivendell" { keys { csk lifetime unlimited algorithm ecdsap256sha256; }; };
             include "{{confPath}}";
 
             """.ReplaceLineEndings("\n");
-	}
 
 	private static string Block(Zone zone, BindPaths paths)
 	{
 		var name = zone.Name.Value.TrimEnd('.');
-		var transfers = zone.Providers.Select(p => $"key \"{p.TsigKey}\";").Distinct();
-		var notifies = zone.Providers
-			.SelectMany(p => p.NotifyIps.Select(ip => $"{ip} key \"{p.TsigKey}\";"))
+		ImmutableArray<ZoneProvider> providers = [.. zone.Providers.Where(p => p.Key.Secret is Some<string>)];
+		var transfers = providers.Select(p => $"key \"{p.Key.Name}\";").Distinct();
+		var notifies = providers
+			.SelectMany(p => p.Provider.NotifyIps.Select(ip => $"{ip} key \"{p.Key.Name}\";"))
 			.Distinct();
 
 		// inline-signing is harmless while the policy is none, so only the policy changes with the DNSSEC state

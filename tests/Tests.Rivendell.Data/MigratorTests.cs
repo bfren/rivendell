@@ -40,6 +40,37 @@ public class MigratorTests
 		Assert.Equal(1, await db.ScalarAsync("SELECT count(*) FROM setting"));
 	}
 
+	// the providers use these keys already, so a new name would stop them from copying the zone (#69)
+	[Fact]
+	public async Task A_Key_Moves_From_Its_Provider_To_Each_Zone_And_Keeps_Its_Name()
+	{
+		// Arrange: a database from before each zone had its own key
+		using var db = new TestDb();
+		(await Migrator.MigrateAsync(db.ConnectionString, Migrations.All[..2], TestDb.Ct)).AssertOk();
+		await db.ExecuteAsync("""
+			INSERT INTO provider (id, name, ns_names, ns_addresses, transfer_ips, notify_ips, tsig_key) VALUES
+			    (1, 'Hetzner for example.com', '["ns1.first-ns.de."]', '[]', '[]', '[]', 'example.com.192.0.2.1'),
+			    (2, 'HE', '["ns1.he.net."]', '[]', '[]', '[]', 'id.example.com'),
+			    (3, 'Mine', '["ns1.example.net."]', '[]', '[]', '[]', 'my-key');
+			INSERT INTO zone (id, name, serial, default_ttl, soa_rname, soa_refresh, soa_retry, soa_expire, soa_minimum,
+			                  dnssec, created_at, updated_at)
+			VALUES (1, 'example.com.', 1, 3600, 'hostmaster.example.com.', 3600, 600, 2419200, 300, 'off', '', '');
+			INSERT INTO zone_provider (zone_id, provider_id, position) VALUES (1, 1, 0), (1, 2, 1), (1, 3, 2);
+			""");
+
+		// Act
+		(await Migrator.MigrateAsync(db.ConnectionString, TestDb.Ct)).AssertOk();
+
+		// Assert
+		Assert.Equal(
+			[
+				(Domain.ProviderKind.Hetzner, new("example.com.192.0.2.1", M.None)),
+				(Domain.ProviderKind.HurricaneElectric, new("id.example.com", M.None)),
+				(Domain.ProviderKind.Other, new Domain.TsigKey("my-key", M.None)),
+			],
+			(await db.LoadAsync(1)).Providers.Select(x => (x.Provider.Kind, x.Key)));
+	}
+
 	[Fact]
 	public async Task Runs_Only_The_New_Migrations()
 	{

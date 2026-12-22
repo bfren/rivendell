@@ -29,5 +29,6 @@
         </div>
     </div>
     <script src="/lib/htmx/htmx.min.js"></script>
+    <script src="/site.js"></script>
 </body>
 </html>

@@ -25,7 +25,7 @@ public sealed record Zone(
 	uint DefaultTtl,
 	Soa Soa,
 	DnssecState Dnssec,
-	ImmutableArray<Provider> Providers,
+	ImmutableArray<ZoneProvider> Providers,
 	ImmutableArray<Record> Records);
 
 /// <summary>
@@ -62,6 +62,7 @@ public sealed record Soa(DomainName Rname, uint Refresh, uint Retry, uint Expire
 /// An external secondary service.
 /// </summary>
 /// <param name="Id">The database ID, or 0 for a provider that has not been saved.</param>
+/// <param name="Kind">Which provider it is, if it is one that Rivendell knows.</param>
 /// <param name="Name">The name shown to people.</param>
 /// <param name="NsNames">The nameservers to publish as the zone's NS records.</param>
 /// <param name="NsAddresses">The addresses of those nameservers, for status checks.</param>
@@ -69,15 +70,36 @@ public sealed record Soa(DomainName Rname, uint Refresh, uint Retry, uint Expire
 /// The addresses it transfers from. They are not in <c>zones.conf</c>, which allows transfers only by key.
 /// </param>
 /// <param name="NotifyIps">The addresses to notify of changes.</param>
-/// <param name="TsigKey">The name of its TSIG key, which it must have. The secret is never stored here.</param>
 public sealed record Provider(
 	long Id,
+	ProviderKind Kind,
 	string Name,
 	ImmutableArray<DomainName> NsNames,
 	ImmutableArray<IPAddress> NsAddresses,
 	ImmutableArray<IPAddress> TransferIps,
-	ImmutableArray<IPAddress> NotifyIps,
-	string TsigKey);
+	ImmutableArray<IPAddress> NotifyIps);
+
+/// <summary>
+/// Which provider it is. It decides what a new key is called, and what the zone's page says to do there.
+/// </summary>
+public enum ProviderKind
+{
+	/// <summary>Any that Rivendell doesn't know.</summary>
+	Other,
+
+	/// <summary>Hetzner.</summary>
+	Hetzner,
+
+	/// <summary>Hurricane Electric.</summary>
+	HurricaneElectric,
+}
+
+/// <summary>
+/// A provider that serves a zone, with the key that it copies that zone with.
+/// </summary>
+/// <param name="Provider">The provider.</param>
+/// <param name="Key">The key. A provider can have a different one for each zone (#69).</param>
+public sealed record ZoneProvider(Provider Provider, TsigKey Key);
 
 /// <summary>
 /// Where a zone is in the DNSSEC lifecycle (design §6.2).

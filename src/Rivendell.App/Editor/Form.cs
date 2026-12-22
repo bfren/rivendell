@@ -297,19 +297,25 @@ internal static class Form
 	}
 
 	/// <summary>
-	/// Return the providers that were chosen: those the zone has already, in the same order, then the new ones.
+	/// Return the providers that were chosen: those the zone has already, in the same order and with their keys, then the
+	/// new ones, whose keys are made when the zone is published.
 	/// </summary>
 	/// <param name="current">The zone's providers.</param>
 	/// <param name="all">Every provider.</param>
 	/// <param name="values">What the form holds.</param>
 	/// <returns>The providers.</returns>
-	internal static ImmutableArray<Provider> Chosen(
-		ImmutableArray<Provider> current,
+	internal static ImmutableArray<ZoneProvider> Chosen(
+		ImmutableArray<ZoneProvider> current,
 		ImmutableArray<Provider> all,
 		FormValues values)
 	{
 		var selected = values.Items(ProblemField.Providers);
-		return [.. current.Concat(all).DistinctBy(x => x.Id).Where(x => selected.Contains(Text(x.Id)))];
+		return
+		[
+			.. current.Concat(all.Select(x => new ZoneProvider(x, TsigKey.NotMade)))
+				.DistinctBy(x => x.Provider.Id)
+				.Where(x => selected.Contains(Text(x.Provider.Id))),
+		];
 	}
 
 	/// <summary>

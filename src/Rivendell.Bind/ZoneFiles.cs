@@ -13,7 +13,7 @@ namespace Rivendell.Bind;
 /// A file that has been put in place, and can be put back.
 /// </summary>
 /// <param name="Path">The file.</param>
-/// <param name="HadPrevious">Whether it replaced another, which is kept beside it with <c>.prev</c> added.</param>
+/// <param name="HadPrevious">Whether it replaced another, which is kept beside it with <c>.prev</c> added until the change is saved.</param>
 public sealed record Swap(string Path, bool HadPrevious);
 
 /// <summary>
@@ -181,8 +181,8 @@ public static class ZoneFiles
 		var path = paths.ConfPath;
 
 		return
-			from temp in WriteAsync(path + ".tmp", ZonesConf.Render(zones, paths), ct)
-			from check in WriteAsync(path + ".check", ZonesConf.RenderCheck(zones, temp), ct)
+			from temp in WriteSecretAsync(path + ".tmp", ZonesConf.Render(zones, paths), ct)
+			from check in WriteAsync(path + ".check", ZonesConf.RenderCheck(temp), ct)
 			from output in run("named-checkconf", [check], ct)
 			from passed in output.MustSucceed("named-checkconf")
 			from swap in R.Try(() => Replace(path, temp))
@@ -206,6 +206,19 @@ public static class ZoneFiles
 				File.Delete(swap.Path);
 			}
 
+			return true;
+		});
+
+	/// <summary>
+	/// Delete the previous file, once the change can no longer be undone. The one of <c>zones.conf</c> can hold a key
+	/// that was removed because it leaked.
+	/// </summary>
+	/// <param name="swap">What was done.</param>
+	/// <returns>True, even if there was no previous file, or a failure if it can't be deleted.</returns>
+	public static Result<bool> Discard(Swap swap) =>
+		R.Try(() =>
+		{
+			File.Delete(swap.Path + ".prev");
 			return true;
 		});
 
@@ -308,13 +321,31 @@ public static class ZoneFiles
 			return path;
 		});
 
+	// the file has the keys in it, and BIND runs in the app's group, so nobody else can read it (#69)
+	private static Task<Result<string>> WriteSecretAsync(string path, string text, CancellationToken ct) =>
+		R.TryAsync(async () =>
+		{
+			Directory.CreateDirectory(Path.GetDirectoryName(path) ?? ".");
+			File.Delete(path); // only a new file gets the mode
+			var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
+			if (!OperatingSystem.IsWindows())
+			{
+				options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead;
+			}
+
+			await using var writer = new StreamWriter(path, options);
+			await writer.WriteAsync(text.AsMemory(), ct);
+			return path;
+		});
+
 	// copies the old file and then renames over it, so there is never a moment with no file for BIND to read
 	private static Swap Replace(string path, string temp)
 	{
 		var hadPrevious = File.Exists(path);
 		if (hadPrevious)
 		{
-			File.Copy(path, path + ".prev", overwrite: true);
+			File.Delete(path + ".prev"); // or the copy could keep the mode of one that anyone can read
+			File.Copy(path, path + ".prev");
 		}
 
 		File.Move(temp, path, overwrite: true);

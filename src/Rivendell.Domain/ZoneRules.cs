@@ -27,6 +27,10 @@ public static class ZoneRules
 	private const uint MinNegativeTtl =
 		60;
 
+	// the key that controls BIND, which named.conf defines
+	private const string ControlKey =
+		"rndc-key";
+
 	private const string HostNameRule =
 		"must use only letters, digits and hyphens, with no hyphen at either end of a part";
 
@@ -44,7 +48,8 @@ public static class ZoneRules
 			[
 				.. ZoneNameErrors(zone.Name),
 				.. NameserverErrors(zone),
-				.. zone.Providers.SelectMany(ProviderErrors).Select(x => x with { Field = ProblemField.Providers }),
+				.. zone.Providers.SelectMany(p => ProviderErrors(p.Provider)).Select(x => x with { Field = ProblemField.Providers }),
+				.. KeyErrors(zone),
 				.. DefaultTtlErrors(zone),
 				.. SoaErrors(zone.Soa),
 				.. zone.Records.SelectMany(r => RecordErrors(r, zone.Name)),
@@ -79,7 +84,7 @@ public static class ZoneRules
 
 	private static IEnumerable<Problem> NameserverErrors(Zone zone)
 	{
-		if (!zone.Providers.Any(p => p.NsNames.Length > 0))
+		if (!zone.Providers.Any(p => p.Provider.NsNames.Length > 0))
 		{
 			yield return new(M.None, ProblemField.Providers, "Choose at least one provider with a nameserver");
 		}
@@ -92,21 +97,37 @@ public static class ZoneRules
 			yield return new(
 				M.None, ProblemField.Nameservers, $"The name of each nameserver of {provider.Name} {HostNameRule}");
 		}
+	}
 
-		// an address alone can be forged by whoever controls the relay (design §3.5)
-		if (provider.TsigKey.Length == 0)
+	private static IEnumerable<Problem> KeyErrors(Zone zone)
+	{
+		foreach (var (provider, key) in zone.Providers)
+		{
+			// a key that isn't made yet lets nobody in, and publishing makes it: an import is checked before that
+			if (key != TsigKey.NotMade && KeyNameProblem(key.Name) is { Length: > 0 } problem)
+			{
+				yield return new(M.None, ProblemField.Providers, $"The TSIG key for {provider.Name} {problem}");
+			}
+		}
+
+		if (zone.Providers.GroupBy(p => p.Key.Name, StringComparer.OrdinalIgnoreCase) // as BIND compares them
+			.Any(x => x.Select(p => p.Key.Secret).Distinct().Count() > 1))
 		{
 			yield return new(
-				M.None,
-				ProblemField.TsigKey,
-				$"{provider.Name} needs a TSIG key, because without one its zones could be copied or replaced");
-		}
-		// the key name is written into zones.conf, so it must not be able to close the quotes around it
-		else if (!provider.TsigKey.Split('.').All(Label.IsValid))
-		{
-			yield return new(M.None, ProblemField.TsigKey, $"The TSIG key name for {provider.Name} is not valid");
+				M.None, ProblemField.Providers, "The keys for two of these providers would have the same name");
 		}
 	}
+
+	private static string KeyNameProblem(string name) =>
+		name switch
+		{
+			// it is written into zones.conf, so it must not be able to close the quotes around it
+			_ when name.Length > DomainName.MaxLength || !name.Split('.').All(Label.IsValid) =>
+				"has a name that is not valid",
+			_ when name.Equals(ControlKey, StringComparison.OrdinalIgnoreCase) =>
+				$"can't be called {ControlKey}, because that is the key that controls BIND",
+			_ => "",
+		};
 
 	private static IEnumerable<Problem> DefaultTtlErrors(Zone zone)
 	{

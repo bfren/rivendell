@@ -2,6 +2,7 @@
 // Copyright (c) bfren - licensed under https://mit.bfren.dev/2026
 
 using System.Net;
+using Wrap;
 
 namespace Rivendell.App;
 
@@ -14,4 +15,14 @@ namespace Rivendell.App;
 /// </param>
 /// <param name="HomeServer">Where home BIND answers DNS queries, for the status checks.</param>
 /// <param name="Relay">Where the relay says which address home has, inside the tunnel.</param>
-public sealed record Settings(string ConnectionString, string BindDirectory, IPEndPoint HomeServer, Uri Relay);
+/// <param name="PrimaryAddress">
+/// The remote's public IPv4 address, which the providers copy zones from, or <c>None</c> if it has not been set.
+/// </param>
+/// <param name="KeysDirectory">Where the keys are that were made before Rivendell made them itself (#69).</param>
+public sealed record Settings(
+	string ConnectionString,
+	string BindDirectory,
+	IPEndPoint HomeServer,
+	Uri Relay,
+	Maybe<IPAddress> PrimaryAddress,
+	string KeysDirectory);

@@ -64,7 +64,7 @@ public static class ZoneFile
 	/// <param name="zone">The zone.</param>
 	/// <returns>Its providers' nameservers, in order and without duplicates.</returns>
 	public static ImmutableArray<DomainName> Nameservers(Zone zone) =>
-		[.. zone.Providers.SelectMany(p => p.NsNames).Distinct()];
+		[.. zone.Providers.SelectMany(p => p.Provider.NsNames).Distinct()];
 
 	private static string Line(OwnerName name, uint ttl, string type, string data) =>
 		string.Create(CultureInfo.InvariantCulture, $"{name} {ttl} IN {type} {data}\n");

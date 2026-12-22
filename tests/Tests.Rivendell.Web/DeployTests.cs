@@ -2,6 +2,7 @@
 // Copyright (c) bfren - licensed under https://mit.bfren.dev/2026
 
 using System.Text.RegularExpressions;
+using Rivendell.Domain;
 
 namespace Rivendell.Web.Tests;
 
@@ -24,6 +25,24 @@ public class DeployTests
 		// Assert
 		Assert.NotEmpty(images);
 		Assert.All(images, x => Assert.EndsWith($":{version}", x, StringComparison.Ordinal));
+	}
+
+	// The relay would drop what a provider sends from an address that isn't let in (#69).
+	[Theory]
+	[InlineData(ProviderKind.Hetzner, "setup/setup.nu", @"hetzner: \[(.*)\]")]
+	[InlineData(ProviderKind.Hetzner, "relay/.env.example", "SECONDARIES=(.*)")]
+	[InlineData(ProviderKind.HurricaneElectric, "setup/setup.nu", @"hurricane: \[(.*)\]")]
+	public void The_Relay_Lets_In_What_Each_Known_Provider_Uses(ProviderKind kind, string file, string pattern)
+	{
+		// Arrange
+		var provider = KnownProviders.All.Single(x => x.Kind == kind);
+		var used = provider.TransferIps.Concat(provider.NotifyIps).Select(x => x.ToString()).Distinct();
+
+		// Act
+		var list = Regex.Match(Read($"deploy/{file}"), pattern).Groups[1].Value;
+
+		// Assert
+		Assert.Equal(used.Order(), Regex.Matches(list, "[0-9.]+").Select(x => x.Value).Order());
 	}
 
 	private static string Read(string path) =>

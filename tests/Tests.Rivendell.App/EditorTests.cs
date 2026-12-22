@@ -382,7 +382,7 @@ public class EditorTests
 			Assert.Equal($"/zones/{id}", Url(added));
 			Assert.Equal("hostmaster@example.com", form.Fields.Single(x => x.Key == "contact").Value);
 			Assert.Equal($"/zones/{id}", Url(changed));
-			Assert.Equal(["Hetzner", "1984"], zone.Providers.Select(x => x.Name));
+			Assert.Equal(["Hetzner", "1984"], zone.Providers.Select(x => x.Provider.Name));
 			Assert.Equal(("dns.example.net.", 300u, 3600u), (zone.Soa.Rname.Value, zone.DefaultTtl, zone.Soa.Refresh));
 			Assert.NotEmpty(Refused(unticked).Fields[0].Problems);
 			Assert.Equal("/", Url(removed));
@@ -421,7 +421,7 @@ public class EditorTests
 
 			// Act
 			var result = await ZoneForms.AddAsync(
-				Values($"name={name}|providers={zone.Providers[0].Id}"), fixture.Editor, Ct);
+				Values($"name={name}|providers={zone.Providers[0].Provider.Id}"), fixture.Editor, Ct);
 
 			// Assert
 			Assert.Equal(["name"], Wrong(result));
@@ -707,7 +707,7 @@ public class EditorTests
 			// Arrange
 			using var fixture = await PublishFixture.CreateAsync();
 			var zone = await fixture.AddAsync();
-			var id = zone.Providers[0].Id;
+			var id = zone.Providers[0].Provider.Id;
 			var form = (await ProviderPages.EditAsync(id, fixture.Editor, Ct)).AssertOk();
 
 			// Act
@@ -715,19 +715,20 @@ public class EditorTests
 			var after = await fixture.LoadAsync(zone.Id);
 			var changed = await ProviderPages.SaveAsync(
 				id,
-				Filled(form, "nameservers=ns9.example.net|notify-ips=192.0.2.1, 2001:db8::1|tsig-key=new-xfr"),
+				Filled(form, "nameservers=ns9.example.net|notify-ips=192.0.2.1, 2001:db8::1"),
 				fixture.Editor,
 				Ct);
 
 			// Assert
 			Assert.Equal("/providers", Url(same));
-			Assert.Equal(zone.Providers[0], after.Providers[0], SameDetails);
+			Assert.Equal(zone.Providers[0].Provider, after.Providers[0].Provider, SameDetails);
+			Assert.Equal(zone.Providers[0].Key, after.Providers[0].Key);
 			Assert.Equal("/providers", Url(changed));
 			Assert.Contains("IN NS ns9.example.net.\n", fixture.ZoneText());
-			Assert.Contains("also-notify { 192.0.2.1 key \"new-xfr\"; 2001:db8::1 key \"new-xfr\"; };", fixture.ConfText());
+			Assert.Contains("also-notify { 192.0.2.1 key \"hetzner-xfr\"; 2001:db8::1 key \"hetzner-xfr\"; };", fixture.ConfText());
 			var row = Assert.Single((await ProviderPages.ViewAsync(fixture.Editor, Ct)).AssertOk().Providers);
-			Assert.Equal(("Hetzner", "ns9.example.net", "new-xfr", "example.com"),
-				(row.Name, row.Nameservers, row.TsigKey, row.Zones));
+			Assert.Equal(("Hetzner", "ns9.example.net", "example.com"),
+				(row.Name, row.Nameservers, row.Zones));
 		}
 
 		[Fact]
@@ -739,17 +740,16 @@ public class EditorTests
 
 			// Act
 			var unreadable = await ProviderPages.AddAsync(
-				Values("name=|nameservers=a!|transfer-ips=1|notify-ips=fe80::1%eth0"), fixture.Editor);
+				Values("kind=Other|name=|nameservers=a!|transfer-ips=1|notify-ips=fe80::1%eth0"), fixture.Editor);
 			var invalid = await ProviderPages.AddAsync(
-				Values("name=x|nameservers=my_host.example.net|tsig-key=a\"b"), fixture.Editor);
-			var noKey = await ProviderPages.AddAsync(
-				Values("name=x|nameservers=ns.example.net|tsig-key= "), fixture.Editor);
+				Values("kind=Other|name=x|nameservers=my_host.example.net"), fixture.Editor);
+			var noKind = await ProviderPages.AddAsync(Values("name=x|nameservers=ns.example.net"), fixture.Editor);
 			var inUse = await ProviderPages.AddAsync(ProviderValues("Hetzner", "ns.example.net"), fixture.Editor);
 
 			// Assert
 			Assert.Equal(["name", "nameservers", "transfer-ips", "notify-ips"], Wrong(unreadable));
-			Assert.Equal(["nameservers", "tsig-key"], Wrong(invalid));
-			Assert.Equal(["tsig-key"], Wrong(noKey));
+			Assert.Equal(["nameservers"], Wrong(invalid));
+			Assert.Equal(["kind"], Wrong(noKind));
 			Assert.Equal(["name"], Wrong(inUse));
 			Assert.Single((await fixture.Editor.Providers(Ct)).AssertOk());
 		}
@@ -760,7 +760,7 @@ public class EditorTests
 			// Arrange
 			using var fixture = await PublishFixture.CreateAsync();
 			var zone = await fixture.AddAsync();
-			var id = zone.Providers[0].Id;
+			var id = zone.Providers[0].Provider.Id;
 			var form = (await ProviderPages.EditAsync(id, fixture.Editor, Ct)).AssertOk();
 
 			// Act
@@ -776,7 +776,7 @@ public class EditorTests
 		private static string Text(Provider x) =>
 			string.Join(
 				' ',
-				[x.Id, x.Name, x.TsigKey, .. x.NsNames, .. x.NsAddresses, .. x.TransferIps, .. x.NotifyIps]);
+				[x.Id, x.Name, x.Kind, .. x.NsNames, .. x.NsAddresses, .. x.TransferIps, .. x.NotifyIps]);
 	}
 
 	public class Import
@@ -946,7 +946,7 @@ public class EditorTests
 		new(fields.Split('|').Select(x => x.Split('=', 2)).ToImmutableDictionary(x => x[0], x => x[1]));
 
 	private static FormValues ProviderValues(string name, string nameserver) =>
-		Values($"name={name}|nameservers={nameserver}|transfer-ips=192.0.2.53|tsig-key=test-xfr");
+		Values($"kind=Other|name={name}|nameservers={nameserver}|transfer-ips=192.0.2.53");
 
 	// what a browser would send, with some fields changed
 	private static FormValues Filled(FormModel form, string changes = "")

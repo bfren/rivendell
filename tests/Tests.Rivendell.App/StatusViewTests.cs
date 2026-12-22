@@ -18,7 +18,7 @@ public class StatusViewTests
 		IPAddress.Parse("2001:db8::2");
 
 	private static readonly Zone Example =
-		With() with { Providers = [Hetzner with { NsAddresses = [First, Second] }, FreeDns] };
+		With() with { Providers = [Use(Hetzner with { NsAddresses = [First, Second] }), Use(FreeDns)] };
 
 	private static readonly Observation UpToDate = new(
 		Example.Serial,

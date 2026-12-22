@@ -19,5 +19,5 @@ internal static partial class Migrations
 	/// copy the migrations before they exist.
 	/// </remarks>
 	internal static ImmutableArray<Migration> All =>
-		[AddZoneTables, AddPendingReload];
+		[AddZoneTables, AddPendingReload, MoveKeysToZones];
 }

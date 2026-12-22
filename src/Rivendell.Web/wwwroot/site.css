@@ -46,3 +46,24 @@ h4 {
 h1.card-title {
   font-size: 1.25rem;
 }
+
+/* What to paste at a provider (#69). site.js shows the buttons if the browser lets them work. */
+.setup-value {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.25rem;
+}
+
+.setup-value > span {
+  min-width: 9rem;
+}
+
+.copy {
+  display: none;
+}
+
+.can-copy .copy {
+  display: inline-flex;
+}
