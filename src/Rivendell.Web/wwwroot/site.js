@@ -18,20 +18,26 @@ if (navigator.clipboard) {
   });
 }
 
+// The saves and deletes being sent. Not their forms, because one that loads again leaves the page while it is being sent.
+const sending = new Set();
+document.addEventListener("htmx:before:request", (e) => {
+  if (e.detail.ctx.request.method === "POST") sending.add(e.detail.ctx);
+});
+document.addEventListener("htmx:finally:request", (e) => sending.delete(e.detail.ctx));
+
 // Editing in place (#75). Opening a form closes any other, because saving one would lose what was typed in the rest.
 document.addEventListener("htmx:before:request", (e) => {
   const { ctx } = e.detail;
   if (!ctx.sourceElement.matches("[data-open], [data-close]")) return;
-  const opens = ctx.sourceElement.matches("[data-open]");
   // the reply to a save or a delete replaces every record, so it would lose what was typed since
-  if (opens && document.querySelector("form.htmx-request")) return e.preventDefault();
+  if (sending.size > 0) return e.preventDefault();
   // a refused save shows errors on other records too, which must go with its form, so load every record again
   if (document.querySelector("td .text-danger")) {
     ctx.target = document.getElementById("main");
     ctx.select = "#main";
     return;
   }
-  if (!opens) return;
+  if (ctx.sourceElement.matches("[data-close]")) return;
   document.querySelectorAll("[data-close]").forEach((x) => x.click());
 });
 
