@@ -23,9 +23,9 @@ put `sudo` before `docker` too.
 ## Step 1 (both): check what you need
 
 - Both machines: Docker with Compose, and a Linux kernel with WireGuard (5.6 or later), on amd64 or arm64.
-- Home: [bfren/caddy-proxy](https://github.com/bfren/docker-caddy-proxy), already running on the same machine. The app
-  can't be reached from any other machine, so a proxy elsewhere won't work. If you run Caddy itself, see
-  [Using Caddy directly](#using-caddy-directly) when you reach step 9.
+- Home: [bfren/caddy-proxy](https://github.com/bfren/docker-caddy-proxy) 2.1 or later, already running on the same
+  machine. The app can't be reached from any other machine, so a proxy elsewhere won't work. If you run Caddy itself,
+  see [Using Caddy directly](#using-caddy-directly) when you reach step 9.
 
 The files are set up for Hetzner as the only provider. Start with that, and [add another](#adding-a-provider) once it
 works.
@@ -178,37 +178,36 @@ replace `rivendell.example.com` with the **host name** (step 2), and `me` with t
    docker compose exec proxy proxy-adduser me "$password"
    ```
 
-3. Add the route that tells Rivendell who you are. Do this before the next step, because without it Rivendell would
-   believe any user name that a browser sent:
-
-   ```sh
-   sudo install -d -o 1000 -g 1000 sites/rivendell.example.com.d
-   sudo install -m 644 /data/rivendell/src/deploy/proxy/caddy-proxy.json sites/rivendell.example.com.d/10-user.json
-   ```
-
-4. Edit `ssl/conf.json` with `sudo`, and add this to `domains`:
+3. Edit `ssl/conf.json` with `sudo`, and add this to `domains`. `auth` asks for the password, and `userHeader` tells
+   Rivendell who you are:
 
    ```json
-   { "primary": "rivendell.example.com", "upstream": "http://rivendell:8080", "auth": ["me"] }
+   {
+     "primary": "rivendell.example.com",
+     "upstream": "http://rivendell:8080",
+     "auth": ["me"],
+     "userHeader": "X-Authentik-Username"
+   }
    ```
 
    If the machine can't be reached from the internet, it needs the
    [DNS challenge](https://github.com/bfren/docker-caddy-proxy#dns-challenge) to get a certificate. If that isn't your
    proxy's default, add `"challenge": "dns"` as well.
-5. Load the new settings:
+4. Load the new settings:
 
    ```sh
    docker compose exec proxy proxy-regenerate
    ```
 
-6. Check that nobody can get in by sending a user name. This must print `401`. If it prints `200`, remove Rivendell from
-   `ssl/conf.json` and do step 9.5 again, then look for what is missing:
+5. Check that nobody can get in by sending a user name. This must print `401`. If it prints `200`, remove Rivendell from
+   `ssl/conf.json` and do step 9.4 again, then look for what is missing:
 
    ```sh
    curl -s -o /dev/null -w '%{http_code}\n' -H 'X-Authentik-Username: forged' https://rivendell.example.com/
    ```
 
-7. Open the **host name** in a browser. It asks for the user name and password, and then Rivendell opens.
+6. Open the **host name** in a browser. It asks for the user name and password, and then Rivendell opens. If Rivendell
+   says "Error 401" instead, `userHeader` is missing, or the proxy is older than 2.1.
 
 ## Step 10 (home): add Hetzner and the first zone to Rivendell
 
@@ -271,7 +270,7 @@ steps to move it.
 
 ## Using Authentik
 
-This gives you single sign-on, and two-factor login if your Authentik asks for it. Do it in place of steps 9.2 to 9.7.
+This gives you single sign-on, and two-factor login if your Authentik asks for it. Do it in place of steps 9.2 to 9.6.
 
 1. In Authentik's admin interface:
    - create a *proxy provider*, in the mode "Forward auth (single application)", with `https://` and the **host name**
@@ -302,7 +301,8 @@ This gives you single sign-on, and two-factor login if your Authentik asks for i
      Replace `<version>` with the version of your Authentik, and upgrade the two together. Replace `<Authentik address>`
      with the address that you log in to, e.g. `https://id.example.com`, and `proxy` with a network that the proxy is
      on, but not `rivendell`. The **outpost address** is `authentik-proxy:9000`.
-3. In the proxy's folder, add the routes that ask Authentik. If you have already done step 9.3, delete `10-user.json`:
+3. In the proxy's folder, add the routes that ask Authentik. Do this before the next step, because without them
+   Rivendell would believe any user name that a browser sent:
 
    ```sh
    sudo install -d -o 1000 -g 1000 sites/rivendell.example.com.d
@@ -316,8 +316,8 @@ This gives you single sign-on, and two-factor login if your Authentik asks for i
    sudo sed -i 's/authentik:9000/authentik-proxy:9000/' sites/rivendell.example.com.d/10-authentik.json
    ```
 
-4. Do step 9.4, but leave out `"auth": ["me"]`.
-5. Run `docker compose up -d`, then do steps 9.5 to 9.7. The check in step 9.6 should print `302`, which sends the
+4. Do step 9.3, but leave out `auth` and `userHeader`.
+5. Run `docker compose up -d`, then do steps 9.4 to 9.6. The check in step 9.5 should print `302`, which sends the
    browser to Authentik.
 
 ## Using Caddy directly
@@ -330,8 +330,9 @@ If you run Caddy itself and not bfren/caddy-proxy, do this for step 9:
    (step 2).
 
    To use Authentik, do steps 1 and 2 of [Using Authentik](#using-authentik), then add
-   `src/deploy/proxy/Caddyfile-authentik` instead. Change the host name, and `authentik:9000`, which is there twice, to the **outpost address**.
-3. Reload Caddy, then do steps 9.6 and 9.7.
+   `src/deploy/proxy/Caddyfile-authentik` instead. Change the host name, and `authentik:9000`, which is there twice, to
+   the **outpost address**.
+3. Reload Caddy, then do steps 9.5 and 9.6.
 
 ## Backups
 

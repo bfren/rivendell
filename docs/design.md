@@ -273,7 +273,7 @@ rivendell/
 │  └─ Tests.Rivendell.Bind/     file handling, and the rendered files against real BIND in a container (needs Docker)
 └─ deploy/
    ├─ primary/     docker-compose.yml, named.conf, nftables rules
-   ├─ proxy/       what to add to bfren/caddy-proxy or a Caddyfile, with a password or Authentik
+   ├─ proxy/       what to add to bfren/caddy-proxy to use Authentik, and to a Caddyfile for either login
    ├─ relay/       Dockerfile for both ends of the tunnel, docker-compose.yml, nftables rules, health check
    └─ wireguard/   *.conf.example
 ```

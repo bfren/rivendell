@@ -1,4 +1,4 @@
-# For Caddy itself. With bfren/caddy-proxy, use caddy-proxy.json instead (deploy/README.md, step 9).
+# For Caddy itself. bfren/caddy-proxy needs only a few lines in its conf.json (deploy/README.md, step 9).
 # Caddy must join the Docker network 'rivendell'. Change the host name, the user name and the password's hash, which
 # 'caddy hash-password' makes.
 

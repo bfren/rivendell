@@ -39,7 +39,7 @@ $relayImage = "$registry/rivendell-relay:$version"
 $tunnelImage = "$registry/rivendell-tunnel:$version"
 $appImage = "$registry/rivendell:$version"
 $bind = (Select-String 'image: (.+/bind:.+)' deploy/primary/docker-compose.yml).Matches[0].Groups[1].Value # the one home will run
-$proxy = 'quay.io/bfren/caddy-proxy:2.0'
+$proxy = 'quay.io/bfren/caddy-proxy:2.1'
 $dind = 'docker:29-dind'
 $remote = '198.51.100.10'
 $homeIp = '198.51.100.20'
@@ -181,7 +181,7 @@ END
 docker run -d --name caddy --restart unless-stopped --network rivendell --network-alias authentik -p 80:80 -p 81:81 \
     -v /Caddyfile:/etc/caddy/Caddyfile:ro caddy:2
 
-# bfren/caddy-proxy: as in step 9, with Authentik instead, and with the password left out by mistake
+# bfren/caddy-proxy: as in step 9, and with Authentik instead
 mkdir -p /data/proxy/ssl /data/proxy/sites
 cd /data/proxy
 cat > docker-compose.yml <<'END'
@@ -203,21 +203,18 @@ networks:
   rivendell:
     external: true
 END
-for name in rivendell authentik mistake; do
-    install -d -o 1000 -g 1000 sites/`$name.example.com.d
+install -d -o 1000 -g 1000 sites/authentik.example.com.d
+for name in rivendell authentik; do
     echo "127.0.0.1 `$name.example.com" >> /etc/hosts
 done
-files=/data/rivendell/src/deploy/proxy
-install -m 644 `$files/caddy-proxy.json sites/rivendell.example.com.d/10-user.json
-install -m 644 `$files/caddy-proxy.json sites/mistake.example.com.d/10-user.json
-install -m 644 `$files/caddy-proxy-authentik.json sites/authentik.example.com.d/10-authentik.json
+install -m 644 /data/rivendell/src/deploy/proxy/caddy-proxy-authentik.json sites/authentik.example.com.d/10-authentik.json
 docker compose up -d --wait
 docker compose exec -T proxy proxy-adduser me check-password
 cat > ssl/conf.json <<'END'
 { "domains": [
-  { "primary": "rivendell.example.com", "upstream": "http://rivendell:8080", "auth": ["me"] },
-  { "primary": "authentik.example.com", "upstream": "http://rivendell:8080" },
-  { "primary": "mistake.example.com", "upstream": "http://rivendell:8080" }
+  { "primary": "rivendell.example.com", "upstream": "http://rivendell:8080", "auth": ["me"],
+    "userHeader": "X-Authentik-Username" },
+  { "primary": "authentik.example.com", "upstream": "http://rivendell:8080" }
 ] }
 END
 docker compose exec -T proxy proxy-regenerate
@@ -257,8 +254,16 @@ docker compose up -d --no-build --wait
         $forged = Invoke-In 'check-home' "$get 'X-Authentik-Username: forged' || true"
         Assert-That "$login refuses a user name from a browser" ($forged -match ' 401 ' -and $forged -notmatch ' 200 ') $forged
     }
-    $forged = Invoke-In 'check-home' "wget --no-check-certificate -S -qO- https://mistake.example.com/ 2>&1 --header 'X-Authentik-Username: forged' || true"
-    Assert-That 'nobody gets in if the password is left out by mistake' ($forged -match ' 401 ' -and $forged -notmatch ' 200 ') $forged
+    # the literal text of Caddy's placeholder would be sent as the user name, and let anyone in
+    $mistake = Invoke-In 'check-home' @"
+cd /data/proxy
+cp -p ssl/conf.json /tmp/conf.json
+sed -i 's|"auth": \["me"\],||' ssl/conf.json
+docker compose exec -T proxy proxy-regenerate 2>&1 || echo refused
+cp -p /tmp/conf.json ssl/conf.json
+"@
+    Assert-That 'the proxy refuses to pass on a user without a password' `
+        ($mistake -match 'userHeader requires auth' -and $mistake -match 'refused') $mistake
 
     $elsewhere = Invoke-WebRequest "$base/providers/new" -Method Post -Body @{ name = 'x' } -Headers ($user + @{ 'Sec-Fetch-Site' = 'cross-site' }) -SkipHttpErrorCheck
     Assert-That "another site can't send a form" ($elsewhere.StatusCode -eq 403) $elsewhere.StatusCode
