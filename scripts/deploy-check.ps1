@@ -46,9 +46,12 @@ $provider = '198.51.100.53'
 $stranger = '198.51.100.66'
 $containers = 'check-remote', 'check-home', 'check-provider', 'check-stranger'
 
+# On Windows, PowerShell ends what it pipes with CRLF, so the script ends with a comment for the CR to be part of.
+function Format-Script([string] $Script) { $Script.ReplaceLineEndings("`n") + "`n#" }
+
 # Run a script in a container, and return what it writes. Fails if the script does.
 function Invoke-In([string] $Container, [string] $Script) {
-    $output = $Script.ReplaceLineEndings("`n") | docker exec -i $Container sh -e 2>&1
+    $output = Format-Script $Script | docker exec -i $Container sh -e 2>&1
     $text = $output -join "`n"
     if ($LASTEXITCODE -ne 0) { Write-Host $text; throw "A step failed in $Container." } # the script may hold keys
     $text
@@ -58,7 +61,7 @@ function Invoke-In([string] $Container, [string] $Script) {
 function Wait-For([string] $What, [string] $Container, [string] $Script, [string] $Pattern, [int] $Seconds = 90) {
     $end = (Get-Date).AddSeconds($Seconds)
     do {
-        $output = ($Script.ReplaceLineEndings("`n") | docker exec -i $Container sh 2>&1) -join "`n"
+        $output = (Format-Script $Script | docker exec -i $Container sh 2>&1) -join "`n"
         if ($output -match $Pattern) { Write-Host "ok: $What"; return }
         Start-Sleep -Seconds 1
     } while ((Get-Date) -lt $end)
