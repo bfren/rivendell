@@ -1,4 +1,4 @@
-# The relay, on galadriel (design §3.3). It needs .env (see .env.example) and wg/wg-rivendell.conf.
+# The relay, on the remote machine (design §3.3). It needs .env (see .env.example) and v/wg/wg-rivendell.conf.
 
 name: rivendell-relay
 
@@ -26,7 +26,7 @@ services:
     env_file:
       - .env
     volumes:
-      - ./wg:/etc/wireguard:ro
+      - ./v/wg:/etc/wireguard:ro
     restart: unless-stopped
 
 networks:

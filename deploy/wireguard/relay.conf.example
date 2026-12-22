@@ -1,9 +1,9 @@
-# galadriel's end of the tunnel: deploy/relay/wg/wg-rivendell.conf
+# The remote machine's end of the tunnel: /data/rivendell/v/wg/wg-rivendell.conf
 
 [Interface]
 Address    = 10.18.7.1/32
 ListenPort = 51820
-PrivateKey = <galadriel-private>
+PrivateKey = <remote-private>
 
 # Home. There is no Endpoint, because home starts the tunnel. Keep AllowedIPs this narrow.
 [Peer]

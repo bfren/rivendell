@@ -69,7 +69,7 @@ engine in the default WSL distribution.
 
 ## Deploy
 
-[deploy/README.md](deploy/README.md) has the steps to run the relay on galadriel, and BIND and the app at home.
+[deploy/README.md](deploy/README.md) has the steps to run the relay on a remote machine, and BIND and the app at home.
 
 ```pwsh
 ./scripts/deploy-check.ps1

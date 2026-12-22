@@ -12,12 +12,14 @@ services:
       - NET_ADMIN
     security_opt:
       - no-new-privileges:true
+    sysctls: # some systems drop packets that arrive by the tunnel from an address whose route is not through it
+      - net.ipv4.conf.all.rp_filter=2
     networks:
       proxy:
         aliases:
           - rivendell # so Caddy finds the app at rivendell:8080
     volumes:
-      - ./wg:/etc/wireguard:ro
+      - ./v/wg:/etc/wireguard:ro
       - ./rivendell.nft:/etc/rivendell/rivendell.nft:ro
     restart: unless-stopped
 
@@ -31,7 +33,7 @@ services:
     volumes:
       - ./v/data:/data
       - ./v/bind:/var/lib/rivendell/bind
-      - ./keys/rndc.key:/etc/bind/rndc.key:ro
+      - ./v/keys/rndc.key:/etc/bind/rndc.key:ro
     restart: unless-stopped
 
   bind:
@@ -45,7 +47,7 @@ services:
         condition: service_healthy
     volumes:
       - ./named.conf:/etc/bind/named.conf:ro
-      - ./keys:/etc/bind/keys:ro
+      - ./v/keys:/etc/bind/keys:ro
       - ./v/named:/var/lib/bind
       - ./v/bind:/var/lib/rivendell/bind
     restart: unless-stopped

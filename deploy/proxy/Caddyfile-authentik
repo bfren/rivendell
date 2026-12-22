@@ -1,7 +1,9 @@
-# Add to Caddy, which must join the Docker network 'rivendell' (compose.yml) and be able to reach Authentik.
+# For Caddy itself, with Authentik. With bfren/caddy-proxy, use caddy-proxy-authentik.json instead, which does the same
+# (deploy/README.md). Caddy must join the Docker network 'rivendell'. Change the host name, and authentik:9000 if that
+# isn't where your Authentik outpost is.
 # 'route' keeps this order: otherwise Caddy removes the header after Authentik has set it, and not before.
 
-rivendell.bfn.sh {
+rivendell.example.com {
 	route {
 		reverse_proxy /outpost.goauthentik.io/* http://authentik:9000
 

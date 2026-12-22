@@ -4,10 +4,12 @@
     Deploy check: run both ends of the tunnel from the files in deploy/, with a pretend provider, and test them.
 
 .DESCRIPTION
-    galadriel and home are each a container that runs Docker, so the compose files run as they would on two machines.
+    The remote machine and home are each a container that runs Docker, so the compose files run as they would on two
+    machines.
     Passes only if:
+      - the setup image makes files that work, and finds a key that is in the wrong place;
       - the relay stops if a setting is missing or wrong, or its firewall can't be loaded;
-      - Caddy reaches the app, which refuses a user name that a browser sent;
+      - Caddy and bfren/caddy-proxy reach the app, which refuses a user name that a browser sent;
       - a provider gets a new zone, with its key, and is told of a change;
       - the app sees that both home and the provider are up to date;
       - nobody else gets an answer, and a provider without the key gets no zone;
@@ -37,17 +39,23 @@ $version = (Get-Content Version -Raw).Trim()
 $relayImage = "$registry/rivendell-relay:$version"
 $tunnelImage = "$registry/rivendell-tunnel:$version"
 $appImage = "$registry/rivendell:$version"
-$bind = (Select-String 'image: (.+/bind:.+)' deploy/home/compose.yml).Matches[0].Groups[1].Value # the one home will run
+$setupImage = "$registry/rivendell-setup:$version"
+$bind = (Select-String 'image: (.+/bind:.+)' deploy/primary/docker-compose.yml).Matches[0].Groups[1].Value # the one home will run
+$proxy = 'quay.io/bfren/caddy-proxy:2.1'
 $dind = 'docker:29-dind'
-$galadriel = '198.51.100.10'
+$remote = '198.51.100.10'
 $homeIp = '198.51.100.20'
 $provider = '198.51.100.53'
 $stranger = '198.51.100.66'
-$containers = 'check-galadriel', 'check-home', 'check-provider', 'check-stranger'
+$containers = 'check-remote', 'check-home', 'check-provider', 'check-stranger'
+
+# On Windows, PowerShell ends what it pipes with CRLF, so the script ends with a comment for the CR to be part of.
+function Format-Script([string] $Script) { $Script.ReplaceLineEndings("`n") + "`n#" }
 
 # Run a script in a container, and return what it writes. Fails if the script does.
+# The shell reads the script from its input, so a command that reads its own needs < /dev/null, or it takes the rest.
 function Invoke-In([string] $Container, [string] $Script) {
-    $output = $Script.ReplaceLineEndings("`n") | docker exec -i $Container sh -e 2>&1
+    $output = Format-Script $Script | docker exec -i $Container sh -e 2>&1
     $text = $output -join "`n"
     if ($LASTEXITCODE -ne 0) { Write-Host $text; throw "A step failed in $Container." } # the script may hold keys
     $text
@@ -57,7 +65,7 @@ function Invoke-In([string] $Container, [string] $Script) {
 function Wait-For([string] $What, [string] $Container, [string] $Script, [string] $Pattern, [int] $Seconds = 90) {
     $end = (Get-Date).AddSeconds($Seconds)
     do {
-        $output = ($Script.ReplaceLineEndings("`n") | docker exec -i $Container sh 2>&1) -join "`n"
+        $output = (Format-Script $Script | docker exec -i $Container sh 2>&1) -join "`n"
         if ($output -match $Pattern) { Write-Host "ok: $What"; return }
         Start-Sleep -Seconds 1
     } while ((Get-Date) -lt $end)
@@ -81,22 +89,26 @@ if (-not $NoBuild) {
     if ($LASTEXITCODE -ne 0) { throw 'The relay image could not be built.' }
     docker build -t $tunnelImage --target tunnel -f deploy/relay/Dockerfile .
     if ($LASTEXITCODE -ne 0) { throw 'The tunnel image could not be built.' }
+    docker build -t $setupImage -f deploy/setup/Dockerfile .
+    if ($LASTEXITCODE -ne 0) { throw 'The setup image could not be built.' }
     docker build -t $appImage .
     if ($LASTEXITCODE -ne 0) { throw 'The app image could not be built.' }
     docker pull --quiet $bind
     if ($LASTEXITCODE -ne 0) { throw 'The BIND image could not be pulled.' }
     docker pull --quiet caddy:2
+    docker pull --quiet $proxy
+    if ($LASTEXITCODE -ne 0) { throw 'The proxy images could not be pulled.' }
 }
 
 Write-Host '== Settings that the relay must refuse' -ForegroundColor Cyan
 $good = @{
     SECONDARIES = $provider; HOME_TUNNEL_IP = '10.18.7.2'; HOME_PORT = '5353'
-    CANARY_ZONE = 'example.com'; NTFY_URL = 'http://ntfy.invalid'; NTFY_TOKEN = 'token'
+    NTFY_URL = 'http://ntfy.invalid'; NTFY_TOKEN = 'token'
 }
 $bad = @(
     @{ SECONDARIES = '' }, @{ SECONDARIES = 'ns1.example.net' }, @{ SECONDARIES = "$provider,192.0.2.0/24" },
     @{ SECONDARIES = '192.0.2.256' }, @{ SECONDARIES = "$provider," }, @{ HOME_TUNNEL_IP = '10.18.7' },
-    @{ HOME_PORT = '0' }, @{ HOME_PORT = '65536' }, @{ HOME_PORT = 'domain' }, @{ CANARY_ZONE = '' },
+    @{ HOME_PORT = '0' }, @{ HOME_PORT = '65536' }, @{ HOME_PORT = 'domain' },
     @{ NTFY_URL = '' }, @{ NTFY_TOKEN = '' }
 )
 foreach ($change in $bad) {
@@ -118,7 +130,7 @@ Write-Host '== Start' -ForegroundColor Cyan
 Remove-All
 try {
     docker network create --subnet 198.51.100.0/24 rivendell-check | Out-Null
-    docker run -d --privileged --name check-galadriel --network rivendell-check --ip $galadriel $dind | Out-Null
+    docker run -d --privileged --name check-remote --network rivendell-check --ip $remote $dind | Out-Null
     docker run -d --privileged --name check-home --network rivendell-check --ip $homeIp -p 127.0.0.1::80 $dind | Out-Null
     foreach ($name in 'provider', 'stranger') {
         docker run -d --name "check-$name" --network rivendell-check --ip (Get-Variable $name -ValueOnly) `
@@ -126,13 +138,12 @@ try {
     }
     if ($LASTEXITCODE -ne 0) { throw 'The containers could not be started.' }
 
-    foreach ($name in 'galadriel', 'home') {
+    foreach ($name in 'remote', 'home') {
         Wait-For "Docker runs on $name" "check-$name" 'docker ps --quiet && echo up' '^up'
-        docker exec "check-$name" mkdir -p /rivendell
-        docker cp --quiet deploy "check-${name}:/rivendell/deploy"
+        docker exec "check-$name" mkdir -p /data/rivendell
     }
-    $images = @{ galadriel = $relayImage
-        home = "$tunnelImage $appImage $bind caddy:2" }
+    $images = @{ remote = "$relayImage $setupImage"
+        home = "$tunnelImage $appImage $setupImage $bind caddy:2 $proxy" }
     foreach ($name in $images.Keys) {
         docker run --rm -v /var/run/docker.sock:/var/run/docker.sock --entrypoint sh $dind `
             -c "docker save $($images[$name]) | docker exec -i check-$name docker load"
@@ -140,38 +151,22 @@ try {
     }
 
     # the steps in deploy/README.md, with the pretend provider in place of Hetzner
-    $key = { (Invoke-In 'check-galadriel' "docker run --rm --entrypoint sh $relayImage -c 'k=`$(wg genkey); echo `$k; echo `$k | wg pubkey'") -split "`n" }
-    $relayKey = & $key
-    $homeKey = & $key
-    Invoke-In 'check-galadriel' @"
-cd /rivendell/deploy/relay
-mkdir -p wg
-sed -e 's|<galadriel-private>|$($relayKey[0])|' -e 's|<home-public>|$($homeKey[1])|' \
-    ../wireguard/relay.conf.example > wg/wg-rivendell.conf
-sed -e 's|^RELAY_IP=.*|RELAY_IP=$galadriel|' -e 's|^SECONDARIES=.*|SECONDARIES=$provider|' \
-    -e 's|^CANARY_ZONE=.*|CANARY_ZONE=example.com|' -e 's|^NTFY_URL=.*|NTFY_URL=http://$provider/cgi-bin/ntfy|' \
-    -e 's|^NTFY_TOKEN=.*|NTFY_TOKEN=check-token|' .env.example > .env
-echo CHECK_EVERY=3sec >> .env
-chmod 600 wg/wg-rivendell.conf .env
-docker compose up -d --no-build --wait
-"@ | Out-Null
+    $setup = "docker run --rm --network host -v /data/rivendell:/rivendell $setupImage"
+    # with nobody to ask, each makes its own key and then stops, as if the other machine's isn't known yet
+    $key = { param($name, $command) [regex]::Match((Invoke-In "check-$name" "$setup $command 2>&1 || true"), 'public key.*?:\s+(\S{44})').Groups[1].Value }
+    $homeKey = & $key 'home' 'home'
+    $relayKey = & $key 'remote' 'remote'
     Invoke-In 'check-home' @"
-cd /rivendell/deploy/home
-mkdir -p wg keys v/data v/bind v/named
-sed -e 's|<home-private>|$($homeKey[0])|' -e 's|<galadriel-public>|$($relayKey[1])|' -e 's|<galadriel-ipv4>|$galadriel|' \
-    -e 's|213.239.242.238/32.*|$provider/32|' ../wireguard/home.conf.example > wg/wg-rivendell.conf
-sed -i -e 's|213.239.242.238; .*193.47.99.3;|$provider;|' named.conf
-for key in hetzner-xfr rndc-key; do
-    docker run --rm --entrypoint tsig-keygen $bind -a hmac-sha256 `$key > keys/`${key%-key}.key
-done
-chown 1000:1000 v/data v/bind
-chown root:1000 keys/*
-chmod 640 keys/*
-chmod 600 wg/wg-rivendell.conf
+$setup home --remote-key $relayKey --remote-ip $remote
+$setup provider hetzner-xfr
+cd /data/rivendell
 docker compose up -d --no-build --wait
 
-# Caddy, with the snippet and a pretend Authentik that lets a browser in if it has the right cookie
-sed 's|^rivendell.bfn.sh|:80|' Caddyfile.snippet > /Caddyfile
+# Caddy itself, with Authentik on port 80 and a password on port 81, and a pretend Authentik that lets a browser in if it has the right cookie
+example="docker run --rm --entrypoint cat $setupImage /setup/proxy"
+`$example/Caddyfile-authentik | sed 's|^rivendell.example.com|:80|' > /Caddyfile
+hash=`$(docker run --rm caddy:2 caddy hash-password --plaintext check-password)
+`$example/Caddyfile | sed -e 's|^rivendell.example.com|:81|' -e "s|<hash>|`$hash|" >> /Caddyfile
 cat >> /Caddyfile <<'END'
 :9000 {
 	@user header Cookie *check-user*
@@ -179,8 +174,54 @@ cat >> /Caddyfile <<'END'
 	respond 200
 }
 END
-docker run -d --name caddy --restart unless-stopped --network rivendell --network-alias authentik -p 80:80 \
+docker run -d --name caddy --restart unless-stopped --network rivendell --network-alias authentik -p 80:80 -p 81:81 \
     -v /Caddyfile:/etc/caddy/Caddyfile:ro caddy:2
+
+# bfren/caddy-proxy: as in step 5 of deploy/README.md, and with Authentik instead
+mkdir -p /data/proxy/ssl /data/proxy/sites
+cd /data/proxy
+cat > docker-compose.yml <<'END'
+services:
+  proxy:
+    image: $proxy
+    restart: unless-stopped
+    ports:
+      - "443:443"
+    environment:
+      - BF_PROXY_DOMAIN=proxy.example.com
+      - BF_PROXY_USE_INTERNAL_CA=1
+    volumes:
+      - ./ssl:/ssl
+      - ./sites:/sites
+    networks:
+      - rivendell
+networks:
+  rivendell:
+    external: true
+END
+install -d -o 1000 -g 1000 sites/authentik.example.com.d
+for name in rivendell authentik; do
+    echo "127.0.0.1 `$name.example.com" >> /etc/hosts
+done
+`$example/caddy-proxy-authentik.json > sites/authentik.example.com.d/10-authentik.json
+docker compose up -d --wait
+docker compose exec -T proxy proxy-adduser me check-password < /dev/null
+cat > ssl/conf.json <<'END'
+{ "domains": [
+  { "primary": "rivendell.example.com", "upstream": "http://rivendell:8080", "auth": ["me"],
+    "userHeader": "X-Authentik-Username" },
+  { "primary": "authentik.example.com", "upstream": "http://rivendell:8080" }
+] }
+END
+docker compose exec -T proxy proxy-regenerate < /dev/null
+"@ | Out-Null
+    Invoke-In 'check-remote' @"
+$setup remote --home-key $homeKey \
+    --ntfy-url http://$provider/cgi-bin/ntfy --ntfy-token check-token
+$setup provider $provider
+cd /data/rivendell
+echo CHECK_EVERY=3sec >> .env
+docker compose up -d --no-build --wait
 "@ | Out-Null
 
     Write-Host '== The app, through Caddy' -ForegroundColor Cyan
@@ -189,6 +230,31 @@ docker run -d --name caddy --restart unless-stopped --network rivendell --networ
     Wait-For 'Caddy runs' 'check-home' 'wget -qO- http://127.0.0.1/healthz 2>&1; wget -S -qO- http://127.0.0.1/ 2>&1' '401'
     $forged = Invoke-WebRequest "$base/" -Headers @{ 'X-authentik-username' = 'forged' } -SkipHttpErrorCheck
     Assert-That "a browser can't choose its user name" ($forged.StatusCode -eq 401) $forged.StatusCode
+
+    # each way to log in: the right user gets in, and a user name that a browser sends is never believed
+    $basic = 'Authorization: Basic ' + [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes('me:check-password'))
+    $logins = [ordered]@{
+        'bfren/caddy-proxy with a password' = 'https://rivendell.example.com/', $basic
+        'bfren/caddy-proxy with Authentik' = 'https://authentik.example.com/', 'Cookie: check-user=1'
+        'Caddy with a password' = 'http://127.0.0.1:81/', $basic
+    }
+    foreach ($login in $logins.Keys) {
+        $url, $header = $logins[$login]
+        $get = "wget --no-check-certificate -S -qO- $url 2>&1 --header"
+        Wait-For "$login lets the right user in" 'check-home' "$get '$header'" ' 200 '
+        $forged = Invoke-In 'check-home' "$get 'X-Authentik-Username: forged' || true"
+        Assert-That "$login refuses a user name from a browser" ($forged -match ' 401 ' -and $forged -notmatch ' 200 ') $forged
+    }
+    # the literal text of Caddy's placeholder would be sent as the user name, and let anyone in
+    $mistake = Invoke-In 'check-home' @"
+cd /data/proxy
+cp -p ssl/conf.json /tmp/conf.json
+sed -i 's|"auth": \["me"\],||' ssl/conf.json
+docker compose exec -T proxy proxy-regenerate 2>&1 < /dev/null || echo refused
+cp -p /tmp/conf.json ssl/conf.json
+"@
+    Assert-That 'the proxy refuses to pass on a user without a password' `
+        ($mistake -match 'userHeader requires auth' -and $mistake -match 'refused') $mistake
 
     $elsewhere = Invoke-WebRequest "$base/providers/new" -Method Post -Body @{ name = 'x' } -Headers ($user + @{ 'Sec-Fetch-Site' = 'cross-site' }) -SkipHttpErrorCheck
     Assert-That "another site can't send a form" ($elsewhere.StatusCode -eq 403) $elsewhere.StatusCode
@@ -203,8 +269,27 @@ docker run -d --name caddy --restart unless-stopped --network rivendell --networ
     $saved = Send-Form '/zones/new' @{ name = 'example.com'; providers = '1' }
     Assert-That 'BIND loads a new zone' ($saved -match 'example.com' -and $saved -notmatch 'BIND has not been told yet') $saved
 
+    # what someone would run when it doesn't work, for each of the mistakes that it must explain (#65)
+    $check = 'cd /data/rivendell; ./rv check 2>&1 || true'
+    $lost = Invoke-In 'check-home' "cd /data/rivendell; mv v/keys/hetzner-xfr.key .; $check; mv hetzner-xfr.key v/keys/"
+    Assert-That 'check finds a key that is in the wrong place' `
+        ($lost -match 'hetzner-xfr.key is in the wrong place' -and $lost -match 'uses the key hetzner-xfr') $lost
+    $axfr = "dig +tries=1 +time=3 @$remote AXFR example.com -y hmac-sha256"
+    Invoke-In 'check-home' "$setup provider unused-key" | Out-Null
+    Invoke-In 'check-home' 'cd /data/rivendell && docker compose restart bind' | Out-Null
+    $unused = [regex]::Match((Invoke-In 'check-home' 'cat /data/rivendell/v/keys/unused-key.key'), 'secret "([^"]+)"').Groups[1].Value
+    Wait-For 'home answers again' 'check-provider' "dig +short +tries=1 +time=2 @$remote SOA example.com" 'ns1.example.net'
+    # one at a time, because only the last refusal for a zone is shown
+    Invoke-In 'check-provider' "dig +tries=1 +time=3 @$remote AXFR example.com || true" | Out-Null
+    $told = Invoke-In 'check-home' $check
+    Assert-That 'check finds a provider that uses no key' ($told -match "at $([regex]::Escape($provider)) asked for example.com without a key") $told
+    Invoke-In 'check-provider' "${axfr}:strange-key:$unused || true; ${axfr}:unused-key:$unused || true" | Out-Null
+    $told = Invoke-In 'check-home' $check
+    Assert-That 'check names a key that home does not have' ($told -match 'uses the key name strange-key,') $told
+    Assert-That 'check names a key that Rivendell does not use' ($told -match 'with the key unused-key, but Rivendell') $told
+
     Write-Host '== The provider' -ForegroundColor Cyan
-    $tsig = Invoke-In 'check-home' 'cat /rivendell/deploy/home/keys/hetzner-xfr.key'
+    $tsig = Invoke-In 'check-home' 'cat /data/rivendell/v/keys/hetzner-xfr.key'
     $secret = [regex]::Match($tsig, 'secret "([^"]+)"').Groups[1].Value
     Invoke-In 'check-provider' @"
 mkdir -p /zones /www/cgi-bin
@@ -215,7 +300,7 @@ options {
     directory "/zones"; pid-file none; listen-on { $provider; }; listen-on-v6 { none; };
     recursion no; dnssec-validation no; notify no;
 };
-zone "example.com" { type secondary; file "example.com"; primaries { $galadriel key "hetzner-xfr"; }; };
+zone "example.com" { type secondary; file "example.com"; primaries { $remote key "hetzner-xfr"; }; };
 END
 named -u named -L /tmp/named.log
 cat > /www/cgi-bin/ntfy <<'END'
@@ -231,9 +316,20 @@ httpd -p 80 -h /www
     # it would look by itself only after the SOA refresh time, an hour
     Wait-For 'the provider is told of a change, and copies it' 'check-provider' "dig +short @$provider www.example.com" '192.0.2.1' 30
     $log = Invoke-In 'check-provider' 'grep "received notify" /tmp/named.log'
-    Assert-That "NOTIFY comes from galadriel's address, with the key" ($log -match [regex]::Escape($galadriel) -and $log -match 'hetzner-xfr') $log
+    foreach ($name in 'home', 'remote') {
+        $told = Invoke-In "check-$name" $check
+        Assert-That "check finds the tunnel up at $name" ($told -match 'the tunnel is up') $told
+        if ($name -eq 'home') { Assert-That 'and that the provider has copied the zone' ($told -match 'copied a zone with the key hetzner-xfr') $told }
+        if ($name -eq 'home') { Assert-That 'and forgets that it was refused before' ($told -notmatch 'without a key|unused-key') $told }
+        else { Assert-That 'and nothing wrong' ($told -match 'Everything here works' -and $told -match 'home answers') $told }
+    }
+    $told = Invoke-In 'check-remote' 'cd /data/rivendell; ./rv check example.com 2>&1 || true'
+    Assert-That 'check finds a zone that home has' ($told -match 'home answers for example.com') $told
+    $told = Invoke-In 'check-remote' 'cd /data/rivendell; ./rv check other.example 2>&1 || true'
+    Assert-That 'check says that home does not have a zone' ($told -match "Home doesn't answer for other.example") $told
+    Assert-That "NOTIFY comes from the remote's address, with the key" ($log -match [regex]::Escape($remote) -and $log -match 'hetzner-xfr') $log
 
-    # the app asks home directly, and the provider through the tunnel
+    # the app asks home and the provider directly, and not through the tunnel (design §3.3)
     $end = (Get-Date).AddSeconds(90)
     do {
         Start-Sleep -Seconds 2
@@ -242,11 +338,11 @@ httpd -p 80 -h /www
     } while (-not $seen -and (Get-Date) -lt $end)
     Assert-That 'the app sees that home and the provider are up to date' $seen $page
 
-    $axfr = "dig +tries=1 +time=3 @$galadriel AXFR example.com"
+    $axfr = "dig +tries=1 +time=3 @$remote AXFR example.com"
     $withKey = "$axfr -y hmac-sha256:hetzner-xfr:$secret"
     Assert-That 'a transfer with the key works' ((Invoke-In 'check-provider' $withKey) -match '192\.0\.2\.1')
     Assert-That 'a transfer without the key is refused' ((Invoke-In 'check-provider' "$axfr || true") -match 'Transfer failed')
-    foreach ($query in $withKey, "dig +tries=1 +time=3 @$galadriel SOA example.com", "dig +tcp +tries=1 +time=3 @$galadriel SOA example.com") {
+    foreach ($query in $withKey, "dig +tries=1 +time=3 @$remote SOA example.com", "dig +tcp +tries=1 +time=3 @$remote SOA example.com") {
         $answer = Invoke-In 'check-stranger' "$query || true"
         Assert-That 'a stranger gets no answer' ($answer -match 'timed out|no servers could be reached' -and $answer -notmatch 'status:') $answer
     }
@@ -254,9 +350,12 @@ httpd -p 80 -h /www
     Write-Host '== The firewalls' -ForegroundColor Cyan
     $relay = 'docker exec rivendell-relay-relay-1'
     $open = { param($target, $port) "nc -z -w 3 $target $port && echo open || echo closed" }
-    Assert-That 'the tunnel reaches BIND' ((Invoke-In 'check-galadriel' "$relay sh -c '$(& $open 10.18.7.2 5353)'") -eq 'open')
+    # what './rv check' does on the remote
+    $dig = 'cd /data/rivendell && docker compose exec -T relay dig +short @10.18.7.2 -p 5353 SOA example.com'
+    Assert-That 'home answers the relay through the tunnel' ((Invoke-In 'check-remote' $dig) -match 'ns1.example.net')
+    Assert-That 'the tunnel reaches BIND' ((Invoke-In 'check-remote' "$relay sh -c '$(& $open 10.18.7.2 5353)'") -eq 'open')
     foreach ($port in 8080, 953) {
-        Assert-That "the tunnel can't reach port $port at home" ((Invoke-In 'check-galadriel' "$relay sh -c '$(& $open 10.18.7.2 $port)'") -eq 'closed')
+        Assert-That "the tunnel can't reach port $port at home" ((Invoke-In 'check-remote' "$relay sh -c '$(& $open 10.18.7.2 $port)'") -eq 'closed')
     }
     # from a neighbour on the same Docker network, which is all that Caddy is
     Assert-That 'Caddy reaches the app' ((Invoke-In 'check-home' "docker exec caddy sh -c '$(& $open rivendell 8080)'") -eq 'open')
@@ -266,12 +365,16 @@ httpd -p 80 -h /www
     Assert-That 'home is told its own address' ($address -match "\t$([regex]::Escape($homeIp)):\d+$") $address
     # these addresses are for documentation, so the app must refuse this one, but naming it proves that it asked
     Wait-For 'and the app asks for it' 'check-home' 'docker logs rivendell-app-1 2>&1' "sees home at $([regex]::Escape($homeIp))," 90
-    Assert-That "galadriel's host can't ask for it" ((Invoke-In 'check-galadriel' (& $open 172.30.53.2 8080)) -eq 'closed')
-    Assert-That 'and nor can a stranger' ((Invoke-In 'check-stranger' (& $open $galadriel 8080)) -eq 'closed')
+    Assert-That "the remote's host can't ask for it" ((Invoke-In 'check-remote' (& $open 172.30.53.2 8080)) -eq 'closed')
+    Assert-That 'and nor can a stranger' ((Invoke-In 'check-stranger' (& $open $remote 8080)) -eq 'closed')
 
     Write-Host '== Restarts' -ForegroundColor Cyan
-    $soa = "dig +short +tries=1 +time=2 @$galadriel SOA example.com"
-    Invoke-In 'check-home' 'cd /rivendell/deploy/home && docker compose restart wg' | Out-Null
+    $soa = "dig +short +tries=1 +time=2 @$remote SOA example.com"
+    Invoke-In 'check-remote' 'docker stop rivendell-relay-relay-1' | Out-Null
+    Invoke-In 'check-home' 'cd /data/rivendell && docker compose restart wg' | Out-Null
+    $told = Invoke-In 'check-home' $check
+    Invoke-In 'check-remote' 'docker start rivendell-relay-relay-1' | Out-Null
+    Assert-That 'check says that the remote is not answering' ($told -match "The remote isn't answering") $told
     Wait-For 'the provider gets answers after WireGuard restarts' 'check-provider' $soa 'ns1.example.net'
     Wait-For 'and so does the app' 'check-home' 'wget -S -qO- http://127.0.0.1/ 2>&1' '401'
 

@@ -20,6 +20,7 @@ jobs:
         [
           { "name": "rivendell", "dockerfile": "Dockerfile" },
           { "name": "rivendell-relay", "dockerfile": "deploy/relay/Dockerfile", "target": "relay" },
+          { "name": "rivendell-setup", "dockerfile": "deploy/setup/Dockerfile" },
           { "name": "rivendell-tunnel", "dockerfile": "deploy/relay/Dockerfile", "target": "tunnel" }
         ]
     secrets: inherit

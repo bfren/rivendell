@@ -1,7 +1,7 @@
 # Rivendell — notes for Claude Code
 
 Rivendell is a FreeDNS-style web UI for a home BIND hidden primary that signs zones and publishes them,
-through a packet-forwarding relay on galadriel, to external secondaries (Hetzner and a second one).
+through a packet-forwarding relay on a remote machine, to external secondaries (Hetzner and a second one).
 **`docs/design.md` is the source of truth** — read it before changing anything structural, and keep it
 up to date when a decision changes.
 

@@ -1,17 +1,18 @@
-# Home's end of the tunnel: deploy/home/wg/wg-rivendell.conf
+# Home's end of the tunnel: /data/rivendell/v/wg/wg-rivendell.conf
 
 [Interface]
 Address    = 10.18.7.2/32
 PrivateKey = <home-private>
+# Everything that BIND sends goes through the tunnel, and nothing else does, so no provider's address is needed here
+Table      = off
+PostUp     = ip route add 10.18.7.1/32 dev %i
+PostUp     = ip route add default dev %i table 53
+PostUp     = ip rule add from 10.18.7.2 lookup 53
 
-# galadriel
+# The remote machine. Its firewall decides which providers get through (SECONDARIES in its .env)
 [Peer]
-PublicKey           = <galadriel-public>
-Endpoint            = <galadriel-ipv4>:51820
-# Only galadriel's tunnel address and the providers' addresses, for transfers and for NOTIFY, go through the
-# tunnel. The same list is in named.conf (the secondaries ACL) and the relay's .env (SECONDARIES). These are Hetzner's:
-# add the second provider's.
-# Never add galadriel's public address (a routing loop) or 0.0.0.0/0.
-AllowedIPs          = 10.18.7.1/32, 213.239.242.238/32, 213.133.100.103/32, 193.47.99.3/32
+PublicKey           = <remote-public>
+Endpoint            = <remote-ipv4>:51820
+AllowedIPs          = 0.0.0.0/0
 # Keeps the router's NAT open, and starts the tunnel again after home's address changes
 PersistentKeepalive = 25

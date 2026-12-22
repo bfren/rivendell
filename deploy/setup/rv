@@ -1,0 +1,131 @@
+#!/bin/sh
+# Rivendell's helper, for home and the remote. Run it without a command to see what it does.
+#
+# The files are made by the image below, as root, so that they get the right owners.
+
+image=quay.io/bfren/rivendell-setup:0.1.0 # the same as Version, which DeployTests checks
+cd "$(dirname "$0")" || exit 1
+
+setup() {
+    tty=
+    [ -t 0 ] && tty=-it
+    # the host's network, so that it can see the machine's own address
+    docker run --rm $tty --network host -v "$PWD:/rivendell" "$image" "$@"
+}
+
+good() { echo "ok:      $*"; }
+bad() { echo "PROBLEM: $*"; failed=1; }
+
+# Look at what is running, and not only at the files. The remote also asks home for a zone, if there is one
+check() {
+    failed=0
+    setup check || failed=1
+    if [ -f .env ]; then end=relay; else end=wg; fi
+
+    states=$(docker compose ps --all --format '{{.Service}} {{.State}} {{.Health}}')
+    [ -n "$states" ] || { bad "Nothing is running. Run: docker compose up -d --wait"; return 1; }
+    while read -r service state health; do
+        case "$state $health" in
+            "running healthy" | "running ") good "$service is running" ;;
+            "running starting") failed=1; echo "wait:    $service is still starting. Run this again in a minute" ;;
+            *) bad "$service is $state $health. To see why: docker compose logs --tail 30 $service" ;;
+        esac
+    done <<END
+$states
+END
+
+    last=$(docker compose exec -T $end wg show wg-rivendell latest-handshakes 2>/dev/null < /dev/null | awk '{ print $2; exit }')
+    if [ "${last:-0}" -gt 0 ] && [ $(($(date +%s) - last)) -lt 200 ]; then
+        good "the tunnel is up"
+    elif [ $end = wg ]; then
+        bad "The remote isn't answering, so the tunnel is down. Check there that:
+         - UDP 51820 is allowed in the cloud provider's firewall, and forwarded if the machine is behind NAT.
+           ufw makes no difference, because Docker opens its ports ahead of it;
+         - ./rv check there shows the same two public keys as here."
+    else
+        bad "Nothing has arrived from home, so the tunnel is down. Check that:
+         - UDP 51820 is allowed in the cloud provider's firewall, and forwarded if this machine is behind NAT.
+           ufw makes no difference, because Docker opens its ports ahead of it;
+         - ./rv check at home shows the same two public keys as here."
+    fi
+
+    if [ $end = relay ]; then check_remote "$1"; else check_home; fi
+    [ $failed = 0 ] && echo && echo "Everything here works."
+    return $failed
+}
+
+check_remote() {
+    # BIND answers this about itself, whatever zones it has
+    if [ -n "$(ask_home CH TXT version.bind)" ]; then
+        good "home answers"
+    else
+        bad "Home doesn't answer. Run ./rv check there."
+        return
+    fi
+    [ -n "$1" ] || return 0
+    case "$(ask_home SOA "$1")" in
+        *" "*" "[0-9]*) good "home answers for $1" ;;
+        *) bad "Home doesn't answer for $1. Add it to Rivendell, wait a minute and run this again." ;;
+    esac
+}
+
+# dig writes its errors where the answer goes, and they start with ;
+ask_home() {
+    docker compose exec -T relay dig +short +time=3 +tries=2 @10.18.7.2 -p 5353 "$@" 2>/dev/null < /dev/null | grep -v '^;'
+}
+
+# BIND writes down why it turns a provider away. A refusal names the zone, so it is forgotten once the same provider
+# copies that zone. A wrong name or secret doesn't, and could be for any zone, so it is shown with its time (#65).
+check_home() {
+    found=$(docker compose logs --no-log-prefix --since 30m bind 2>/dev/null | awk '
+        # who asked, and for which zone: a provider asks for every zone from the same address
+        function asked(line) { sub(/#.*/, "", line); sub(/.* /, "", line); return line " " zone($0) }
+        function zone(line) { sub(/^[^\047]*\047/, "", line); sub(/\/.*/, "", line); return line }
+        function key(line) { sub(/.*\/key /, "", line); sub(/ .*/, "", line); return line }
+        / 10\.18\.7\.[12]#/ { next } # our own checks
+        /tsig verify failure/ {
+            name = $0; sub(/.*: TSIG /, "", name); sub(/: tsig verify.*/, "", name)
+            state[name] = /BADKEY/ ? "unknown" : (/BADTIME/ ? "clock" : "secret"); time[name] = substr($2, 1, 5)
+        }
+        /zone transfer .* denied/ { refused[asked($0)] = /\/key / ? "unused " key($0) : "keyless -" }
+        /[AI]XFR (started|ended)/ && /\/key / {
+            state[key($0)] = / ended/ ? "copied" : "started"; time[key($0)] = substr($2, 1, 5)
+            if (/ ended/) delete refused[asked($0)]
+        }
+        END {
+            for (name in state) print state[name], name, time[name]
+            for (who in refused) print refused[who], who
+        }')
+    [ -n "$found" ] || { echo "note:    no provider has asked for a zone in the last 30 minutes"; return; }
+    while read -r state name from zone; do
+        # for a wrong key, this is when it last happened
+        seen="This was at $from in the log of BIND. If you have put it right since then, ignore it."
+        case $state in
+            copied) good "a provider copied a zone with the key $name" ;;
+            started) bad "A provider began to copy a zone with the key $name, but hasn't finished. Run this again in a
+         minute. If it still says so, the copy is being cut off on the way." ;;
+            keyless) bad "A provider at $from asked for $zone without a key. At the provider, enter the TSIG key's name,
+         algorithm and secret that ./rv provider printed." ;;
+            unknown) bad "A provider uses the key name $name, which home doesn't have. $seen
+         Use the name that ./rv provider printed, at the provider. If the provider chose the name itself, run:
+         ./rv provider $name" ;;
+            unused) bad "A provider asked for $zone with the key $name, but Rivendell doesn't use that key for it.
+         In Rivendell, under Providers, set TSIG key name to $name and save. Then choose
+         that provider for the zone." ;;
+            secret) bad "The provider that uses the key $name has the wrong secret. $seen
+         To see the right one: ./rv provider $name" ;;
+            clock) bad "The clock here, or at the provider that uses the key $name, is wrong. $seen" ;;
+        esac
+    done <<END
+$found
+END
+}
+
+case "${1:-help}" in
+    home | remote) setup "$@" ;;
+    provider)
+        setup "$@" || exit
+        if [ -f .env ]; then docker compose up -d --wait; else docker compose restart bind; fi ;;
+    check) check "$2" ;;
+    *) setup ;;
+esac
