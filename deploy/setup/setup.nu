@@ -53,8 +53,11 @@ def "main home" [
     print $"\nHome's public key, for the remote:  ($public)\n"
     fill "<remote-public>" $remote_key "The remote's public key, which 'remote' prints" $wg_key --not $public
     fill "<remote-ipv4>" $remote_ip "The remote's public IPv4 address" (ip_pattern)
-    # Rivendell needs it too: Hetzner's key names have it in them
-    open --raw $compose | str replace "<remote-ipv4>" (remote_address) | save --force --raw $compose
+    # Rivendell needs it too: the names of keys for Hetzner have it in them. The remote may have moved since last time
+    let address = remote_address
+    open --raw $compose
+    | str replace --regex 'Rivendell__PrimaryAddress=\S+' $"Rivendell__PrimaryAddress=($address)"
+    | save --force --raw $compose
     print "\nHome's files are ready."
 }
 
@@ -107,13 +110,21 @@ then says what to do. This command is only for the remote."
 
 # The remote's public address, from the tunnel's settings, or asked for if they have a name instead
 def remote_address []: nothing -> string {
-    let host = open --raw $tunnel | parse --regex '(?m)^\s*Endpoint\s*=\s*(?<it>\S+):\d+' | get --optional 0.it
+    let host = endpoint
     if $host == null or $host == "<remote-ipv4>" { stop "v/wg/wg-rivendell.conf has no Endpoint yet. Run 'home' again." }
     if $host =~ (ip_pattern) { return $host }
     # WireGuard takes a name as well, but a provider needs the address
-    let kept = open --raw $compose | parse --regex 'Rivendell__PrimaryAddress=(?<it>[0-9.]+)' | get --optional 0.it
+    let kept = kept_address
     if $kept != null { return $kept }
     value null $"The public IPv4 address of ($host)" (ip_pattern)
+}
+
+def endpoint []: nothing -> any {
+    open --raw $tunnel | parse --regex '(?m)^\s*Endpoint\s*=\s*(?<it>\S+):\d+' | get --optional 0.it
+}
+
+def kept_address []: nothing -> any {
+    open --raw $compose | parse --regex 'Rivendell__PrimaryAddress=(?<it>[0-9.]+)' | get --optional 0.it
 }
 
 # Look for mistakes in the files
@@ -208,6 +219,22 @@ def check_home []: nothing -> list<string> {
 
     if ($compose | path exists) and (open --raw $compose | str contains "<remote-ipv4>") {
         $found ++= ["Rivendell__PrimaryAddress in docker-compose.yml is not filled in. Run 'home' again."]
+    } else if ($compose | path exists) {
+        let host = endpoint
+        let address = kept_address
+        if $host =~ (ip_pattern) and $address != null and $address != $host {
+            $found ++= [$"Rivendell__PrimaryAddress in docker-compose.yml is ($address), but the tunnel goes to ($host).
+         Run 'home' again, then docker compose up -d --wait. Then change the key of each zone at Hetzner, on the zone's
+         page: its name has the old address in it."]
+        }
+    }
+
+    # the app leaves out a provider that it has no key for, and says so in a comment
+    if ($zones_conf | path exists) {
+        for lost in (open --raw $zones_conf | parse --regex '(?m)^// (?<zone>\S+) has no secret for its key (?<name>\S+)$') {
+            $found ++= [$"($lost.zone) has lost the secret of its key ($lost.name), so BIND lets nobody copy the zone with it.
+         The zone's page in Rivendell says what to do."]
+        }
     }
 
     # before the app first starts there are no zones to include
