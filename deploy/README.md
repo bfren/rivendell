@@ -211,12 +211,19 @@ replace `rivendell.example.com` with the **host name** (step 2), and `me` with t
 
 ## Step 10 (home): add Hetzner and the first zone to Rivendell
 
-1. Add a provider called Hetzner:
-   - **Nameserver names** are those that Hetzner's console gives for a secondary zone;
-   - **Nameserver addresses** are the IPv4 addresses of those names. The containers have no IPv6, so an IPv6 address
-     always shows as `?`;
-   - **Transfer addresses** and **Notify addresses** are both the **provider addresses** (step 2);
-   - **TSIG key name** is `hetzner-xfr`, the name of the key that you made in step 7.
+1. Add a provider with these values, with one name or address on each line:
+
+   | Field | Value |
+   |---|---|
+   | **Name** | `Hetzner` |
+   | **Nameserver names** | `ns1.first-ns.de`<br>`robotns2.second-ns.de`<br>`robotns3.second-ns.com` |
+   | **Nameserver addresses** | `213.239.242.238`<br>`213.133.100.103`<br>`193.47.99.3` |
+   | **Transfer addresses** | The same three addresses |
+   | **Notify addresses** | The same three addresses |
+   | **TSIG key name** | `hetzner-xfr`, the name of the key that you made in step 7 |
+
+   These are Hetzner's [secondary name servers](https://docs.hetzner.com/networking/dns/overview/). Leave out their IPv6
+   addresses: the containers have no IPv6, so those would always show as `?`.
 2. Add the **first zone** (step 2), and choose that provider for it. The list of zones soon shows a ✓ for home. Hetzner
    has no copy until step 13.
 

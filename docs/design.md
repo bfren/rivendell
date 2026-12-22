@@ -211,7 +211,7 @@ With a key, the remote can only delay or drop traffic. DNSSEC would also expose 
 | Set-up | Create a *secondary* zone. Primary = the remote's IPv4 address, port 53. TSIG `hetzner-xfr` (hmac-sha256). Scriptable via Cloud API (`mode: secondary`). |
 | Pulls from | Hetzner secondary NS addresses (confirm) |
 | Auth | TSIG + source IP (the remote's firewall) |
-| NS names to publish | As shown in the Console for the secondary zone (docs list ns1.first-ns.de, robotns2.second-ns.de, robotns3.second-ns.com; confirm) |
+| NS names to publish | ns1.first-ns.de, robotns2.second-ns.de, robotns3.second-ns.com ([docs](https://docs.hetzner.com/networking/dns/overview/), checked 22 December 2026; confirm with a real zone) |
 | Constraint | The zone's NS records must include Hetzner's nameservers. |
 | Pre-signed DNSSEC | Unverified: test in Phase 0 |
 
