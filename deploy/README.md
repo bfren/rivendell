@@ -364,6 +364,31 @@ Then, using a key name of its own in place of `hetzner-xfr`:
 5. Add the provider to Rivendell, as in step 10, and choose it for each zone that it should serve.
 6. Add those zones at the provider, as in step 13.
 
+### Hurricane Electric
+
+[Hurricane Electric](https://dns.he.net) is free. These are its values for step 5 above, checked in DNS on 22 December
+2026:
+
+| Field | Value |
+|---|---|
+| **Name** | `Hurricane Electric` |
+| **Nameserver names** | `ns1.he.net`<br>`ns2.he.net`<br>`ns3.he.net`<br>`ns4.he.net`<br>`ns5.he.net` |
+| **Nameserver addresses** | `216.218.130.2`<br>`216.218.131.2`<br>`216.218.132.2`<br>`216.66.1.2`<br>`216.66.80.18` |
+| **Transfer addresses** | `216.218.133.2` |
+| **Notify addresses** | `216.218.130.2` |
+| **TSIG key name** | `he-xfr` |
+
+Only `216.218.130.2` (`ns1.he.net`) and `216.218.133.2` (`slave.dns.he.net`) go in the three places above and in the
+remote's firewall. Rivendell only checks the other nameservers, and doesn't need the tunnel for that.
+
+Nobody has tried this with Rivendell yet, so use a spare domain first, and check that:
+
+- its page for adding a zone names the same two addresses. Which does which job comes from
+  [its forum](https://forums.he.net/?topic=4371), where the answers differ;
+- it accepts an hmac-sha256 key;
+- it takes the zone before the registrar lists its nameservers. Some users say that it doesn't;
+- it copies changes soon enough. It was said in 2019 to ignore NOTIFY for a zone that changes every hour or more.
+
 ## The BIND image
 
 BIND runs from `quay.io/bfren/bind`. [Its README](https://github.com/bfren/docker-bind#readme) says how it treats the
