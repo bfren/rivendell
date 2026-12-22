@@ -8,11 +8,10 @@ const keys = "/rivendell/v/keys"
 const named = "/rivendell/named.conf"
 const env_file = "/rivendell/.env"
 const zones_conf = "/rivendell/v/bind/zones.conf"
+const compose = "/rivendell/docker-compose.yml"
 
 const octet = '(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)'
 const wg_key = '^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$'
-const key_name = '(?i)^[a-z0-9_]([a-z0-9_-]*[a-z0-9])?(\.[a-z0-9_]([a-z0-9_-]*[a-z0-9])?)*$'
-const zone_name = '^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z0-9-]+$'
 
 # Show what the commands do
 def main [] {
@@ -20,32 +19,19 @@ def main [] {
     print ""
     print "  home                        make the files at home"
     print "  remote                      make the files on the remote machine"
-    print "  provider hetzner ZONE       set up Hetzner, and show what to enter in Rivendell and at Hetzner"
-    print "  provider hurricane ZONE     the same for Hurricane Electric"
-    print "  provider NAME               at home: make a key with this name for any other provider, or show it again"
-    print "  provider ADDRESS,ADDRESS    on the remote: let any other provider in"
+    print "  provider hurricane          on the remote: let Hurricane Electric in"
+    print "  provider ADDRESS,ADDRESS    on the remote: let any other provider in. Hetzner is let in already"
     print "  check                       look for anything that is wrong, and say what to do about it"
     print ""
     print "Run each as ./rv COMMAND, in /data/rivendell. The steps are here, and how to upgrade:"
     print "https://github.com/bfren/rivendell/blob/main/deploy/README.md"
 }
 
-# What each provider needs. Hetzner names the key itself, and Hurricane Electric wants a name that nobody else has.
+# The addresses to let in: those that each provider transfers from or takes NOTIFY at. DeployTests checks that they are
+# the ones that Rivendell uses (#69)
 const providers = {
-    hetzner: {
-        title: "Hetzner"
-        names: [ns1.first-ns.de robotns2.second-ns.de robotns3.second-ns.com]
-        addresses: ["213.239.242.238" "213.133.100.103" "193.47.99.3"]
-        transfers: ["213.239.242.238" "213.133.100.103" "193.47.99.3"]
-        notifies: ["213.239.242.238" "213.133.100.103" "193.47.99.3"]
-    }
-    hurricane: {
-        title: "Hurricane Electric"
-        names: [ns1.he.net ns2.he.net ns3.he.net ns4.he.net ns5.he.net]
-        addresses: ["216.218.130.2" "216.218.131.2" "216.218.132.2" "216.66.1.2" "216.66.80.18"]
-        transfers: ["216.218.133.2"]
-        notifies: ["216.218.130.2"]
-    }
+    hetzner: ["213.239.242.238" "213.133.100.103" "193.47.99.3"]
+    hurricane: ["216.218.133.2" "216.218.130.2"]
 }
 
 # Make the files at home
@@ -60,13 +46,15 @@ def "main home" [
     add_file rv rv "755"
     folders [v v/keys v/named] "0:0" "755"
     folders [v/data v/bind] "1000:1000" "755"
-    make_key rndc-key
+    make_key
     for file in (glob $"($keys)/*.key") { protect $file }
     let public = tunnel_key "home.conf.example" "<home-private>"
 
     print $"\nHome's public key, for the remote:  ($public)\n"
     fill "<remote-public>" $remote_key "The remote's public key, which 'remote' prints" $wg_key --not $public
     fill "<remote-ipv4>" $remote_ip "The remote's public IPv4 address" (ip_pattern)
+    # Rivendell needs it too: Hetzner's key names have it in them
+    open --raw $compose | str replace "<remote-ipv4>" (remote_address) | save --force --raw $compose
     print "\nHome's files are ready."
 }
 
@@ -101,73 +89,27 @@ def "main remote" [
     print "NAT, so forward those ports to it as well as allowing them in the cloud provider's firewall."
 }
 
-# Set a provider up, on the machine that this runs on
+# Let a provider in, on the remote
 def "main provider" [
-    provider?: string   # hetzner or hurricane, or for another, its key's name at home, and its addresses on the remote
-    zone?: string       # The zone that it will serve
+    provider?: string   # hetzner, hurricane, or the addresses of another
 ] {
     need_root
-    if not (is_home) {
-        let question = "hetzner, hurricane, or the addresses that it transfers from and takes NOTIFY at"
-        let provider = value $provider $question $"^\(hetzner|hurricane|(ip_text)\(\\s*,\\s*(ip_text)\)*)$"
-        let ips = if $provider in $providers {
-            let it = $providers | get $provider
-            $it.transfers ++ $it.notifies
-        } else {
-            $provider | split row "," | str trim
-        }
-        write_env SECONDARIES (secondaries | append $ips | uniq | str join ",")
-        print $"The relay lets these in: (secondaries | str join ', ')"
-        return
+    if (is_home) {
+        stop "Rivendell makes the keys itself. In your browser, add the provider and choose it for a zone. The zone's page
+then says what to do. This command is only for the remote."
     }
-
-    let old = open --raw $named
-    if $old =~ 'acl "secondaries"' { stop "These files are from an older version. Upgrade them first, as deploy/README.md says." }
-    # BIND ignores case in a key's name, and two files whose names differ only by case would define one key twice
-    let provider = value $provider "hetzner, hurricane, or a name for another provider's key" $key_name | str lowercase
-    if $provider not-in $providers {
-        if $provider in [rndc rndc-key] { stop $"'($provider)' is the key that controls BIND. Use another name." }
-        make_key $provider
-        show_key $provider
-        return
-    }
-
-    let it = $providers | get $provider
-    let zone = value $zone "The zone that it will serve, e.g. example.com" $zone_name
-    let remote = open --raw $tunnel | parse --regex '(?m)^\s*Endpoint\s*=\s*(?<ip>[0-9.]+):' | get --optional 0.ip
-    if $remote == null { stop "v/wg/wg-rivendell.conf has no Endpoint yet. Run 'home' again." }
-    let name = if $provider == "hetzner" { $"($zone).($remote)" } else { unique_name $zone }
-    make_key $name
-
-    print $"\n== In Rivendell, under Providers: add this, or edit it if it is there"
-    # a provider in Rivendell has one key, and these two want a different one for each zone
-    print $"Name:                  ($it.title) for ($zone)"
-    print $"Nameserver names:      ($it.names | str join ' ')"
-    print $"Nameserver addresses:  ($it.addresses | str join ' ')"
-    print $"Transfer addresses:    ($it.transfers | str join ' ')"
-    print $"Notify addresses:      ($it.notifies | str join ' ')"
-    print $"TSIG key name:         ($name)"
-    print $"\nThen add ($zone), or edit it, and choose this provider for it. Do that before the next part."
-    print $"\n== At ($it.title): add ($zone) as a secondary \(slave) zone"
-    print $"Primary \(master):      ($remote), port 53"
-    show_key $name
-    if $provider == "hetzner" { print "Hetzner doesn't ask for the key's name, because it always uses that one." }
+    let question = "hetzner, hurricane, or the addresses that it transfers from and takes NOTIFY at"
+    let provider = value $provider $question $"^\(hetzner|hurricane|(ip_text)\(\\s*,\\s*(ip_text)\)*)$"
+    let ips = if $provider in $providers { $providers | get $provider } else { $provider | split row "," | str trim }
+    write_env SECONDARIES (secondaries | append $ips | uniq | str join ",")
+    print $"The relay lets these in: (secondaries | str join ', ')"
 }
 
-# The name made for this zone before, or a new one
-def unique_name [zone: string]: nothing -> string {
-    let made = glob $"($keys)/*.($zone).key" | path basename | str replace --regex '\.key$' ""
-    let made = $made | where $it =~ '^[0-9a-f]{8}-[0-9a-f-]{27}\.'
-    # the names for a subdomain end with this zone as well
-    let made = $made | where ($it | str substring 37..) == $zone
-    if ($made | is-empty) { $"(random uuid).($zone)" } else { $made | first }
-}
-
-def show_key [name: string] {
-    let secret = open --raw $"($keys)/($name).key" | parse --regex 'secret "(?<secret>[^"]+)"' | get 0.secret
-    print $"TSIG key name:         ($name)"
-    print "TSIG algorithm:        hmac-sha256"
-    print $"TSIG secret:           ($secret)"
+# The remote's public address, from the tunnel's settings
+def remote_address []: nothing -> string {
+    let ip = open --raw $tunnel | parse --regex '(?m)^\s*Endpoint\s*=\s*(?<ip>[0-9.]+):' | get --optional 0.ip
+    if $ip == null { stop "v/wg/wg-rivendell.conf has no Endpoint yet. Run 'home' again." }
+    $ip
 }
 
 # Look for mistakes in the files
@@ -188,7 +130,8 @@ def "main upgrade" [] {
     let at_home = is_home
     let from = if $at_home { "primary" } else { "relay" }
     for file in (if $at_home { [docker-compose.yml named.conf rivendell.nft] } else { [docker-compose.yml] }) {
-        replace $file (open --raw $"/setup/($from)/($file)")
+        let text = open --raw $"/setup/($from)/($file)"
+        replace $file (if $at_home { $text | str replace "<remote-ipv4>" (remote_address) } else { $text })
     }
     replace rv (open --raw /setup/rv)
 
@@ -259,24 +202,15 @@ def check_home []: nothing -> list<string> {
     }
     if not ($named | path exists) or not ($tunnel | path exists) { return $found }
 
-    # named-checkconf says nothing about a missing key that is used only for transfers
-    let made = (
-        glob $"($keys)/*.key"
-        | each {|x| open --raw $x | parse --regex 'key "(?<name>[^"]+)"' | get name }
-        | flatten
-        | str lowercase
-    )
-    let zones = if ($zones_conf | path exists) { open --raw $zones_conf } else { "" }
-    let used = $zones | parse --regex 'key "(?<name>[^"]+)"' | get name | uniq
-    for name in ($used | where ($it | str lowercase) not-in $made) {
-        $found ++= [$"A zone uses the key ($name), which is not in v/keys. BIND refuses every change until it is."]
+    if ($compose | path exists) and (open --raw $compose | str contains "<remote-ipv4>") {
+        $found ++= ["Rivendell__PrimaryAddress in docker-compose.yml is not filled in. Run 'home' again."]
     }
 
     # before the app first starts there are no zones to include
     let conf = open --raw $named
     let test = mktemp --tmpdir
     let include = '(?m)^include .*zones\.conf.*$'
-    let now = if $zones != "" { $conf } else { $conf | str replace --regex $include "" }
+    let now = if ($zones_conf | path exists) { $conf } else { $conf | str replace --regex $include "" }
     $now | save --force --raw $test
     let checked = do { ^named-checkconf $test } | complete
     if $checked.exit_code != 0 {
@@ -363,19 +297,18 @@ def folders [names: list<string>, owner: string, mode: string] {
     }
 }
 
-# Make a TSIG key, unless there is one already, and let only root and BIND read it
-def make_key [name: string] {
-    let file = if $name == "rndc-key" { "rndc.key" } else { $"($name).key" }
-    let path = $keys | path join $file
+# Make the key that controls BIND, unless there is one already, and let only root and BIND read it
+def make_key [] {
+    let path = $keys | path join rndc.key
     if ($path | path exists) {
-        print $"Keeping v/keys/($file)."
+        print "Keeping v/keys/rndc.key."
         protect $path
         return
     }
-    let key = ^tsig-keygen -a hmac-sha256 $name
+    let key = ^tsig-keygen -a hmac-sha256 rndc-key
     ^install -m 640 -o 0 -g 1000 /dev/null $path
     $"($key)\n" | save --force --raw $path
-    print $"Made v/keys/($file)."
+    print "Made v/keys/rndc.key."
 }
 
 # Let only root and BIND read a key

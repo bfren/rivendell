@@ -105,15 +105,14 @@ check_home() {
             started) bad "A provider began to copy a zone with the key $name, but hasn't finished. Run this again in a
          minute. If it still says so, the copy is being cut off on the way." ;;
             keyless) bad "A provider at $from asked for $zone without a key. At the provider, enter the TSIG key's name,
-         algorithm and secret that ./rv provider printed." ;;
+         algorithm and secret that the zone's page in Rivendell shows." ;;
             unknown) bad "A provider uses the key name $name, which home doesn't have. $seen
-         Use the name that ./rv provider printed, at the provider. If the provider chose the name itself, run:
-         ./rv provider $name" ;;
+         At the provider, use the name that the zone's page in Rivendell shows. If the provider chose the name
+         itself, change it on that page instead." ;;
             unused) bad "A provider asked for $zone with the key $name, but Rivendell doesn't use that key for it.
-         In Rivendell, under Providers, set TSIG key name to $name and save. Then choose
-         that provider for the zone." ;;
+         At the provider, use the key that the zone's page in Rivendell shows." ;;
             secret) bad "The provider that uses the key $name has the wrong secret. $seen
-         To see the right one: ./rv provider $name" ;;
+         The zone's page in Rivendell shows the right one." ;;
             clock) bad "The clock here, or at the provider that uses the key $name, is wrong. $seen" ;;
         esac
     done <<END
@@ -125,7 +124,7 @@ case "${1:-help}" in
     home | remote) setup "$@" ;;
     provider)
         setup "$@" || exit
-        if [ -f .env ]; then docker compose up -d --wait; else docker compose restart bind; fi ;;
+        docker compose up -d --wait ;;
     check) check "$2" ;;
     *) setup ;;
 esac
