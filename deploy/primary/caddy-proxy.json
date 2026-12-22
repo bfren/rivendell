@@ -1,0 +1,43 @@
+[
+  {
+    "match": [{ "path": ["/outpost.goauthentik.io/*"] }],
+    "handle": [{ "handler": "reverse_proxy", "upstreams": [{ "dial": "authentik:9000" }] }],
+    "terminal": true
+  },
+  {
+    "handle": [
+      { "handler": "headers", "request": { "delete": ["X-Authentik-Username"] } },
+      {
+        "handler": "reverse_proxy",
+        "upstreams": [{ "dial": "authentik:9000" }],
+        "rewrite": { "method": "GET", "uri": "/outpost.goauthentik.io/auth/caddy" },
+        "headers": {
+          "request": {
+            "set": {
+              "X-Forwarded-Method": ["{http.request.method}"],
+              "X-Forwarded-Uri": ["{http.request.uri}"]
+            }
+          }
+        },
+        "handle_response": [
+          {
+            "match": { "status_code": [2] },
+            "routes": [
+              {
+                "match": [{ "not": [{ "vars": { "{http.reverse_proxy.header.X-Authentik-Username}": [""] } }] }],
+                "handle": [
+                  {
+                    "handler": "headers",
+                    "request": {
+                      "set": { "X-Authentik-Username": ["{http.reverse_proxy.header.X-Authentik-Username}"] }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+]

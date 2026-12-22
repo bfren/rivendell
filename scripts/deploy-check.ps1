@@ -8,7 +8,7 @@
     machines.
     Passes only if:
       - the relay stops if a setting is missing or wrong, or its firewall can't be loaded;
-      - Caddy reaches the app, which refuses a user name that a browser sent;
+      - Caddy and bfren/caddy-proxy reach the app, which refuses a user name that a browser sent;
       - a provider gets a new zone, with its key, and is told of a change;
       - the app sees that both home and the provider are up to date;
       - nobody else gets an answer, and a provider without the key gets no zone;
@@ -39,6 +39,7 @@ $relayImage = "$registry/rivendell-relay:$version"
 $tunnelImage = "$registry/rivendell-tunnel:$version"
 $appImage = "$registry/rivendell:$version"
 $bind = (Select-String 'image: (.+/bind:.+)' deploy/primary/docker-compose.yml).Matches[0].Groups[1].Value # the one home will run
+$proxy = 'quay.io/bfren/caddy-proxy:2.0'
 $dind = 'docker:29-dind'
 $remote = '198.51.100.10'
 $homeIp = '198.51.100.20'
@@ -90,6 +91,8 @@ if (-not $NoBuild) {
     docker pull --quiet $bind
     if ($LASTEXITCODE -ne 0) { throw 'The BIND image could not be pulled.' }
     docker pull --quiet caddy:2
+    docker pull --quiet $proxy
+    if ($LASTEXITCODE -ne 0) { throw 'The proxy images could not be pulled.' }
 }
 
 Write-Host '== Settings that the relay must refuse' -ForegroundColor Cyan
@@ -136,7 +139,7 @@ try {
         docker cp --quiet deploy "check-${name}:/data/rivendell/src/deploy"
     }
     $images = @{ remote = $relayImage
-        home = "$tunnelImage $appImage $bind caddy:2" }
+        home = "$tunnelImage $appImage $bind caddy:2 $proxy" }
     foreach ($name in $images.Keys) {
         docker run --rm -v /var/run/docker.sock:/var/run/docker.sock --entrypoint sh $dind `
             -c "docker save $($images[$name]) | docker exec -i check-$name docker load"
@@ -175,6 +178,35 @@ cat >> /Caddyfile <<'END'
 END
 docker run -d --name caddy --restart unless-stopped --network rivendell --network-alias authentik -p 80:80 \
     -v /Caddyfile:/etc/caddy/Caddyfile:ro caddy:2
+
+# bfren/caddy-proxy, as in step 10, asking the same pretend Authentik
+mkdir -p /data/proxy/ssl /data/proxy/sites
+cd /data/proxy
+cat > docker-compose.yml <<'END'
+services:
+  proxy:
+    image: $proxy
+    restart: unless-stopped
+    ports:
+      - "443:443"
+    environment:
+      - BF_PROXY_DOMAIN=proxy.example.com
+      - BF_PROXY_USE_INTERNAL_CA=1
+    volumes:
+      - ./ssl:/ssl
+      - ./sites:/sites
+    networks:
+      - rivendell
+networks:
+  rivendell:
+    external: true
+END
+install -d -o 1000 -g 1000 sites/rivendell.example.com.d
+install -m 644 /data/rivendell/caddy-proxy.json sites/rivendell.example.com.d/10-authentik.json
+echo '{ "domains": [ { "primary": "rivendell.example.com", "upstream": "http://rivendell:8080" } ] }' > ssl/conf.json
+echo '127.0.0.1 rivendell.example.com' >> /etc/hosts
+docker compose up -d --wait
+docker compose exec -T proxy proxy-regenerate
 "@ | Out-Null
     Invoke-In 'check-remote' @"
 cd /data/rivendell
@@ -196,6 +228,11 @@ docker compose up -d --no-build --wait
     Wait-For 'Caddy runs' 'check-home' 'wget -qO- http://127.0.0.1/healthz 2>&1; wget -S -qO- http://127.0.0.1/ 2>&1' '401'
     $forged = Invoke-WebRequest "$base/" -Headers @{ 'X-authentik-username' = 'forged' } -SkipHttpErrorCheck
     Assert-That "a browser can't choose its user name" ($forged.StatusCode -eq 401) $forged.StatusCode
+
+    $get = 'wget --no-check-certificate -S -qO- https://rivendell.example.com/ 2>&1'
+    Wait-For 'bfren/caddy-proxy lets in a user that Authentik knows' 'check-home' "$get --header 'Cookie: check-user=1'" ' 200 '
+    $forged = Invoke-In 'check-home' "$get --header 'X-Authentik-Username: forged' || true"
+    Assert-That "and there a browser can't choose its user name either" ($forged -match ' 401 ' -and $forged -notmatch ' 200 ') $forged
 
     $elsewhere = Invoke-WebRequest "$base/providers/new" -Method Post -Body @{ name = 'x' } -Headers ($user + @{ 'Sec-Fetch-Site' = 'cross-site' }) -SkipHttpErrorCheck
     Assert-That "another site can't send a form" ($elsewhere.StatusCode -eq 403) $elsewhere.StatusCode
@@ -261,7 +298,7 @@ httpd -p 80 -h /www
     Write-Host '== The firewalls' -ForegroundColor Cyan
     $relay = 'docker exec rivendell-relay-relay-1'
     $open = { param($target, $port) "nc -z -w 3 $target $port && echo open || echo closed" }
-    # the check in step 11 of deploy/README.md
+    # the check in step 13 of deploy/README.md
     $dig = 'cd /data/rivendell && docker compose exec -T relay dig +short @10.18.7.2 -p 5353 SOA example.com'
     Assert-That 'home answers the relay through the tunnel' ((Invoke-In 'check-remote' $dig) -match 'ns1.example.net')
     Assert-That 'the tunnel reaches BIND' ((Invoke-In 'check-remote' "$relay sh -c '$(& $open 10.18.7.2 5353)'") -eq 'open')
