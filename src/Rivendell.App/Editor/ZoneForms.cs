@@ -223,7 +223,7 @@ public static class ZoneForms
 			.Add(ProblemField.Retry, Form.Text(zone.Soa.Retry))
 			.Add(ProblemField.Expire, Form.Text(zone.Soa.Expire))
 			.Add(ProblemField.NegativeTtl, Form.Text(zone.Soa.Minimum))
-			.Add(ProblemField.Providers, string.Join(',', zone.Providers.Select(x => Form.Text(x.Id)))));
+			.Add(ProblemField.Providers, string.Join(',', zone.Providers.Select(x => Form.Text(x.Provider.Id)))));
 
 	private static FormModel SettingsForm(Zone zone, ImmutableArray<Provider> providers, FormValues values)
 	{
@@ -233,7 +233,12 @@ public static class ZoneForms
 			"Save",
 			Links.Zone(zone.Id),
 			[
-				Form.Providers(providers, values),
+				Form.Providers(providers, values) with
+				{
+					Hint = "The first one's first nameserver is named in the SOA record. Those added later go last. " +
+						"A provider that you untick loses its key for this zone at once, and can't copy it any more. " +
+						"If you choose it again later, it gets a new key, which you must enter there again.",
+				},
 				Form.Ttl(ProblemField.DefaultTtl, "Default TTL", values[ProblemField.DefaultTtl]) with
 				{
 					Hint = "What a new record starts with. It does not change the records there are.",
@@ -296,7 +301,7 @@ public static class ZoneForms
 			Warning =
 				"First remove the zone's nameservers at the registrar, and wait for the old ones to age out. Until " +
 				"then, someone else could add the zone at a provider and answer for it. This also deletes the zone's " +
-				"records and history, and Rivendell does not check the registrar for you.",
+				"records, history and its keys at the providers, and Rivendell does not check the registrar for you.",
 		};
 
 	// the first label of an RNAME is the part before the @

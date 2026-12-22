@@ -1,10 +1,12 @@
 // Rivendell: DNS Zone Manager for BIND
 // Copyright (c) bfren - licensed under https://mit.bfren.dev/2026
 
+using System.Security.Cryptography;
 using Rivendell.Bind;
 using Rivendell.Data;
 using Rivendell.Domain;
 using Wrap;
+using Wrap.Extensions;
 
 namespace Rivendell.App;
 
@@ -13,6 +15,10 @@ namespace Rivendell.App;
 /// </summary>
 public static class Deps
 {
+	// as many as hmac-sha256 makes, which is what tsig-keygen uses
+	private const int KeyBytes =
+		32;
+
 	/// <summary>
 	/// Return the dependencies of <see cref="GetStatus"/>: the real SQLite database, <c>dig</c> and the system clock.
 	/// </summary>
@@ -100,7 +106,8 @@ public static class Deps
 			Check: (zone, text, ct) => ZoneFiles.CheckZoneAsync(paths, run, zone, text, ct),
 			Compile: (zone, text, ct) => ZoneFiles.CompileZoneAsync(paths, run, zone, text, ct),
 			Publish: publish,
-			Seen: seen);
+			Seen: seen,
+			PrimaryAddress: settings.PrimaryAddress);
 	}
 
 	/// <summary>
@@ -131,6 +138,8 @@ public static class Deps
 			RemoveFiles: zone => ZoneFiles.RemoveZone(paths, zone),
 			Reconfig: ct => Rndc.ReconfigAsync(run, ct),
 			Reload: (zone, ct) => Rndc.ReloadAsync(run, zone, ct),
+			MakeKey: (kind, zone) => TsigKey.NameFor(kind, zone, settings.PrimaryAddress, Guid.NewGuid())
+				.Map(name => new TsigKey(name, Convert.ToBase64String(RandomNumberGenerator.GetBytes(KeyBytes)))),
 			RequestCheck: requestCheck,
 			Now: () => DateTimeOffset.UtcNow);
 	}

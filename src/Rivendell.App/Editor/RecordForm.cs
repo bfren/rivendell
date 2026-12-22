@@ -149,6 +149,7 @@ public static class RecordForm
 			zone,
 			pending.Contains(zone.Name),
 			deps.Seen(zone.Id),
+			deps.PrimaryAddress,
 			Build(zone, recordId, type, values).With(own),
 			recordId,
 			refused);

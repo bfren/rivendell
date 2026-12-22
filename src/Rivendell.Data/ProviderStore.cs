@@ -18,7 +18,7 @@ namespace Rivendell.Data;
 public static class ProviderStore
 {
 	private const string Columns =
-		"p.id, p.name, p.ns_names, p.ns_addresses, p.transfer_ips, p.notify_ips, p.tsig_key";
+		"p.id, p.kind, p.name, p.ns_names, p.ns_addresses, p.transfer_ips, p.notify_ips";
 
 	/// <summary>
 	/// Load every provider, in order of name.
@@ -60,20 +60,20 @@ public static class ProviderStore
 			(string, object?)[] values =
 			[
 				("$id", provider.Id),
+				("$kind", ToText(provider.Kind)),
 				("$name", provider.Name),
 				("$ns_names", ToJson(provider.NsNames)),
 				("$ns_addresses", ToJson(provider.NsAddresses)),
 				("$transfer_ips", ToJson(provider.TransferIps)),
 				("$notify_ips", ToJson(provider.NotifyIps)),
-				("$tsig_key", provider.TsigKey),
 			];
 
 			if (provider.Id <= 0)
 			{
 				var id = await tx.ScalarAsync(
 					"""
-					INSERT INTO provider (name, ns_names, ns_addresses, transfer_ips, notify_ips, tsig_key)
-					VALUES ($name, $ns_names, $ns_addresses, $transfer_ips, $notify_ips, $tsig_key)
+					INSERT INTO provider (kind, name, ns_names, ns_addresses, transfer_ips, notify_ips)
+					VALUES ($kind, $name, $ns_names, $ns_addresses, $transfer_ips, $notify_ips)
 					RETURNING id
 					""",
 					ct,
@@ -84,8 +84,8 @@ public static class ProviderStore
 			var changed = await tx.ExecuteAsync(
 				"""
 				UPDATE provider
-				SET name = $name, ns_names = $ns_names, ns_addresses = $ns_addresses, transfer_ips = $transfer_ips,
-				    notify_ips = $notify_ips, tsig_key = $tsig_key
+				SET kind = $kind, name = $name, ns_names = $ns_names, ns_addresses = $ns_addresses,
+				    transfer_ips = $transfer_ips, notify_ips = $notify_ips
 				WHERE id = $id
 				""",
 				ct,
@@ -94,41 +94,61 @@ public static class ProviderStore
 		});
 
 	/// <summary>
-	/// Load the providers of one zone, in the zone's own order.
+	/// Load the providers of one zone with its keys, in the zone's own order.
 	/// </summary>
 	/// <param name="tx">The transaction.</param>
 	/// <param name="zoneId">The zone's ID.</param>
 	/// <param name="ct">Cancellation token.</param>
 	/// <returns>The providers, or a failure if any of them can't be read.</returns>
-	internal static Task<Result<ImmutableArray<Provider>>> ForZoneAsync(
+	internal static Task<Result<ImmutableArray<ZoneProvider>>> ForZoneAsync(
 		SqliteTransaction tx,
 		long zoneId,
 		CancellationToken ct) =>
 		Sql.TryAsync(() => tx.QueryAsync(
 			$"""
-			SELECT {Columns}
+			SELECT {Columns}, zp.tsig_key, zp.tsig_secret
 			FROM provider p
 			JOIN zone_provider zp ON zp.provider_id = p.id
 			WHERE zp.zone_id = $zone_id
 			ORDER BY zp.position
 			""",
-			Map,
+			row => Map(row).Map(x => new ZoneProvider(x, new(row.GetString(7), row.GetText(8).ToMaybe()))),
 			ct,
 			("$zone_id", zoneId)));
 
 	private static Result<Provider> Map(SqliteDataReader row) =>
-		from nsNames in FromJson(row.GetString(2), DomainName.Parse)
-		from nsAddresses in FromJson(row.GetString(3), Address)
-		from transferIps in FromJson(row.GetString(4), Address)
-		from notifyIps in FromJson(row.GetString(5), Address)
+		from kind in ParseKind(row.GetString(1))
+		from nsNames in FromJson(row.GetString(3), DomainName.Parse)
+		from nsAddresses in FromJson(row.GetString(4), Address)
+		from transferIps in FromJson(row.GetString(5), Address)
+		from notifyIps in FromJson(row.GetString(6), Address)
 		select new Provider(
 			row.GetInt64(0),
-			row.GetString(1),
+			kind,
+			row.GetString(2),
 			nsNames,
 			nsAddresses,
 			transferIps,
-			notifyIps,
-			row.GetString(6));
+			notifyIps);
+
+	// written out, not ToString(), so renaming a kind in code can't change what the database holds
+	private static string ToText(ProviderKind kind) =>
+		kind switch
+		{
+			ProviderKind.Other => "other",
+			ProviderKind.Hetzner => "hetzner",
+			ProviderKind.HurricaneElectric => "hurricane",
+			_ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown kind of provider."),
+		};
+
+	private static Result<ProviderKind> ParseKind(string text) =>
+		text switch
+		{
+			"other" => ProviderKind.Other,
+			"hetzner" => ProviderKind.Hetzner,
+			"hurricane" => ProviderKind.HurricaneElectric,
+			_ => R.Fail("'{Kind}' is not a kind of provider", text),
+		};
 
 	private static Result<IPAddress> Address(string text) =>
 		R.Try(() => IPAddress.Parse(text));

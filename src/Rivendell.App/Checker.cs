@@ -137,7 +137,7 @@ public sealed class Checker(CheckDeps deps)
 		var home = deps.HomeSerial(zone.Name, ct);
 		var registrar = deps.Delegation(zone.Name, ct);
 		var nameservers = await Task.WhenAll(zone.Providers
-			.SelectMany(x => x.NsAddresses)
+			.SelectMany(x => x.Provider.NsAddresses)
 			.Distinct()
 			.Select(async x => KeyValuePair.Create(x, await deps.Serial(x, zone.Name, ct))));
 

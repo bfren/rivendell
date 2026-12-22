@@ -45,6 +45,15 @@ public static class Links
 		string.Create(CultureInfo.InvariantCulture, $"/zones/{zoneId}{page}");
 
 	/// <summary>
+	/// Return the address of the form that changes the name of a zone's key at a provider.
+	/// </summary>
+	/// <param name="zoneId">The zone's ID.</param>
+	/// <param name="providerId">The provider's ID.</param>
+	/// <returns>The address.</returns>
+	public static string ZoneKey(long zoneId, long providerId) =>
+		Zone(zoneId, string.Create(CultureInfo.InvariantCulture, $"/providers/{providerId}/key"));
+
+	/// <summary>
 	/// Return the address of a record's form.
 	/// </summary>
 	/// <param name="zoneId">The zone's ID.</param>

@@ -53,7 +53,7 @@ public static class StatusView
 		return
 		[
 			Pill("Home ", Home(zone, serials).Mark),
-			.. zone.Providers.Select(x => ProviderPill(x, serials)),
+			.. zone.Providers.Select(x => ProviderPill(x.Provider, serials)),
 			Pill("Registrar ", Registrar(zone, seen).Mark),
 		];
 	}
@@ -73,7 +73,7 @@ public static class StatusView
 				fSome: x => "Checked " + x.At.ToString("u", F.DisplayCulture)),
 			[
 				Row("Home", Home(zone, serials)),
-				.. zone.Providers.SelectMany(x => Nameservers(x, serials)),
+				.. zone.Providers.SelectMany(x => Nameservers(x.Provider, serials)),
 				Row("Registrar", Registrar(zone, seen)),
 			]);
 	}

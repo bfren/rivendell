@@ -20,6 +20,36 @@ public static class Db
 		SQLitePCL.Batteries_V2.Init();
 
 	/// <summary>
+	/// Let only the app's own user read the database, because it holds the secrets of the providers' keys (#69). Call
+	/// before anything opens it: SQLite gives its other files the same mode. This does nothing on Windows.
+	/// </summary>
+	/// <param name="connectionString">The SQLite connection string.</param>
+	/// <returns>True, or a failure if a file's mode can't be set.</returns>
+	public static Result<bool> Protect(string connectionString) =>
+		R.Try(() =>
+		{
+			if (OperatingSystem.IsWindows())
+			{
+				return true;
+			}
+
+			const UnixFileMode mode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+			var path = new SqliteConnectionStringBuilder(connectionString).DataSource;
+			using (new FileStream(
+				path,
+				new FileStreamOptions { Mode = FileMode.OpenOrCreate, Access = FileAccess.ReadWrite, UnixCreateMode = mode }))
+			{
+			}
+
+			foreach (var file in new[] { path, path + "-wal", path + "-shm" }.Where(File.Exists))
+			{
+				File.SetUnixFileMode(file, mode);
+			}
+
+			return true;
+		});
+
+	/// <summary>
 	/// The SQLite library version — proves the native library loads.
 	/// </summary>
 	public static async Task<Result<string>> VersionAsync(string connectionString, CancellationToken ct)

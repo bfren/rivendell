@@ -2,6 +2,7 @@
 // Copyright (c) bfren - licensed under https://mit.bfren.dev/2026
 
 using System.Collections.Immutable;
+using System.Net;
 using Rivendell.Bind;
 using Rivendell.Data;
 using Rivendell.Domain;
@@ -22,6 +23,7 @@ namespace Rivendell.App;
 /// <param name="Compile">Runs <c>named-compilezone</c> on the text of a zone file from another server.</param>
 /// <param name="Publish">Makes a change, as <see cref="Publisher.PublishAsync"/> does.</param>
 /// <param name="Seen">Returns what the last status check found about a zone, given its ID.</param>
+/// <param name="PrimaryAddress">The remote's public IPv4 address, if it has been set.</param>
 public sealed record EditorDeps(
 	Func<CancellationToken, Task<Result<ImmutableArray<Zone>>>> Zones,
 	Func<long, CancellationToken, Task<Result<Zone>>> Zone,
@@ -32,4 +34,5 @@ public sealed record EditorDeps(
 	Func<DomainName, string, CancellationToken, Task<Result<ZoneCheck>>> Check,
 	Func<DomainName, string, CancellationToken, Task<Result<CompiledZone>>> Compile,
 	Func<PublishRequest, Task<Result<Published>>> Publish,
-	Func<long, Maybe<Observation>> Seen);
+	Func<long, Maybe<Observation>> Seen,
+	Maybe<IPAddress> PrimaryAddress);

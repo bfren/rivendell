@@ -105,6 +105,21 @@ internal static class EditorPages
 		from reply in Respond.Submitted(submitted, Views.Form)
 		select reply;
 
+	public static HandlerAsync ZoneKey(EditorDeps deps) => req =>
+		from zone in req.Route<long>("zone")
+		from provider in req.Route<long>("provider")
+		from form in ProviderSetups.KeyAsync(zone, provider, deps, req.Cancellation)
+		from reply in Reply.Html(Views.Form(form))
+		select reply;
+
+	public static HandlerAsync SaveZoneKey(EditorDeps deps) => req =>
+		from zone in req.Route<long>("zone")
+		from provider in req.Route<long>("provider")
+		from values in Parse.FormAsync(req)
+		from submitted in ProviderSetups.SaveKeyAsync(zone, provider, values, deps, req.Cancellation)
+		from reply in Respond.Submitted(submitted, Views.Form)
+		select reply;
+
 	public static HandlerAsync Removal(EditorDeps deps) => req =>
 		from zone in req.Route<long>("zone")
 		from form in ZoneForms.RemovalAsync(zone, deps, req.Cancellation)
@@ -161,8 +176,11 @@ internal static class EditorPages
 		from reply in Reply.Html(Views.Providers(list))
 		select reply;
 
-	public static Result<Reply> NewProvider(Req _) =>
-		Reply.Html(Views.Form(ProviderPages.New()));
+	/// <summary>
+	/// The query holds what has been typed so far, when the form is loaded again for another provider.
+	/// </summary>
+	public static Result<Reply> NewProvider(Req req) =>
+		Reply.Html(Views.Form(ProviderPages.New(Parse.Query(req))));
 
 	public static HandlerAsync AddProvider(EditorDeps deps) => req =>
 		from values in Parse.FormAsync(req)

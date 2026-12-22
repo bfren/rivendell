@@ -151,6 +151,7 @@ public sealed record Saved(
 /// <param name="RemoveFiles">Deletes the files of a removed zone.</param>
 /// <param name="Reconfig">Makes BIND read <c>zones.conf</c>.</param>
 /// <param name="Reload">Makes BIND read a zone's file.</param>
+/// <param name="MakeKey">Makes the key for a provider to copy a zone with.</param>
 /// <param name="RequestCheck">Asks for a status check, without waiting for it.</param>
 /// <param name="Now">The time.</param>
 public sealed record PublishDeps(
@@ -167,6 +168,7 @@ public sealed record PublishDeps(
 	Func<DomainName, Result<bool>> RemoveFiles,
 	Func<CancellationToken, Task<Result<bool>>> Reconfig,
 	Func<DomainName, CancellationToken, Task<Result<bool>>> Reload,
+	Func<ProviderKind, DomainName, Result<TsigKey>> MakeKey,
 	Action RequestCheck,
 	Func<DateTimeOffset> Now);
 
@@ -266,13 +268,13 @@ public static class Publish
 		request switch
 		{
 			AddZone add =>
-				from zone in WithStoredProvidersAsync(tx, add.Zone with { Id = 0 }, ct)
+				from zone in WithStoredProvidersAsync(tx, add.Zone with { Id = 0 }, deps, ct)
 				from saved in PutAsync(tx, [zone], add.Reason, deps, swaps, ct)
 				select saved,
 			EditZone edit =>
 				from old in ZoneStore.LoadAsync(tx, edit.ZoneId, ct)
 				from edited in Edit(old, edit).AsTask()
-				from zone in WithStoredProvidersAsync(tx, edited, ct)
+				from zone in WithStoredProvidersAsync(tx, edited, deps, ct)
 				from saved in PutAsync(tx, [zone], edit.Reason, deps, swaps, ct)
 				select saved,
 			RemoveZone remove =>
@@ -302,12 +304,25 @@ public static class Publish
 		select zone with { Serial = old.Serial };
 
 	// a provider may have changed since whoever asked for this loaded it, and its details go into the files
-	private static Task<Result<Zone>> WithStoredProvidersAsync(SqliteTransaction tx, Zone zone, CancellationToken ct) =>
-		from providers in zone.Providers.Select(x => ProviderStore.LoadAsync(tx, x.Id, ct)).CollectAsync()
-		select zone with { Providers = [.. providers] };
+	private static Task<Result<Zone>> WithStoredProvidersAsync(
+		SqliteTransaction tx,
+		Zone zone,
+		PublishDeps deps,
+		CancellationToken ct)
+	{
+		return
+			from providers in zone.Providers.Select(WithStoredAsync).CollectAsync()
+			select zone with { Providers = [.. providers] };
+
+		// a provider that has just been chosen has no key yet
+		Task<Result<ZoneProvider>> WithStoredAsync(ZoneProvider chosen) =>
+			from provider in ProviderStore.LoadAsync(tx, chosen.Provider.Id, ct)
+			from key in (chosen.Key == TsigKey.NotMade ? deps.MakeKey(provider.Kind, zone.Name) : chosen.Key).AsTask()
+			select new ZoneProvider(provider, key);
+	}
 
 	private static ImmutableArray<Zone> Using(ImmutableArray<Zone> zones, long providerId) =>
-		[.. zones.Where(zone => zone.Providers.Any(x => x.Id == providerId))];
+		[.. zones.Where(zone => zone.Providers.Any(x => x.Provider.Id == providerId))];
 
 	// every zone is saved before any file is touched, so only the commit can fail once the files are in place
 	private static Task<Result<Saved>> PutAsync(

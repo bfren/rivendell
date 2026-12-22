@@ -2,6 +2,7 @@
 // Copyright (c) bfren - licensed under https://mit.bfren.dev/2026
 
 using System.Collections.Immutable;
+using System.Net;
 using Rivendell.Domain;
 using Wrap;
 using Wrap.Linq;
@@ -17,6 +18,7 @@ namespace Rivendell.App;
 /// <param name="Providers">The names of its providers.</param>
 /// <param name="Pending">Whether BIND has yet to be told about a change.</param>
 /// <param name="Status">What the last status check found.</param>
+/// <param name="Setups">What to do at each provider, before it can copy the zone.</param>
 /// <param name="Problems">Problems with the whole zone.</param>
 /// <param name="Links">The other pages about the zone.</param>
 /// <param name="AddUrl">The form that adds a record.</param>
@@ -29,6 +31,7 @@ public sealed record ZonePage(
 	string Providers,
 	bool Pending,
 	StatusCard Status,
+	ImmutableArray<ProviderSetup> Setups,
 	ImmutableArray<string> Problems,
 	ImmutableArray<PageLink> Links,
 	string AddUrl,
@@ -120,7 +123,8 @@ public static class ZonePages
 	public static Task<Result<ZonePage>> ViewAsync(long zoneId, EditorDeps deps, CancellationToken ct) =>
 		from zone in deps.Zone(zoneId, ct)
 		from pending in deps.Pending(ct)
-		select Page(zone, pending.Contains(zone.Name), deps.Seen(zoneId), M.None, RecordForm.NewId, []);
+		select Page(
+			zone, pending.Contains(zone.Name), deps.Seen(zoneId), deps.PrimaryAddress, M.None, RecordForm.NewId, []);
 
 	/// <summary>
 	/// Return a zone's file.
@@ -164,6 +168,7 @@ public static class ZonePages
 	/// <param name="zone">The zone.</param>
 	/// <param name="pending">Whether BIND has yet to be told about a change.</param>
 	/// <param name="seen">What the last status check found.</param>
+	/// <param name="primary">The remote's public IPv4 address, if it has been set.</param>
 	/// <param name="form">The form that is open.</param>
 	/// <param name="recordId">The record it edits, or <see cref="RecordForm.NewId"/>.</param>
 	/// <param name="refused">What stopped a change from being saved.</param>
@@ -172,6 +177,7 @@ public static class ZonePages
 		Zone zone,
 		bool pending,
 		Maybe<Observation> seen,
+		Maybe<IPAddress> primary,
 		Maybe<FormModel> form,
 		long recordId,
 		ImmutableArray<Problem> refused)
@@ -181,9 +187,10 @@ public static class ZonePages
 			Display(zone.Name),
 			Form.Text(zone.Serial),
 			Form.Duration(zone.DefaultTtl),
-			string.Join(", ", zone.Providers.Select(x => x.Name)),
+			string.Join(", ", zone.Providers.Select(x => x.Provider.Name)),
 			pending,
 			StatusView.Card(zone, seen),
+			[.. zone.Providers.Select(x => ProviderSetups.For(zone, x, primary, seen))],
 			Problems: [.. found.Errors.Where(x => x.RecordId is None).Select(x => x.Message)],
 			Links:
 			[
@@ -238,7 +245,7 @@ public static class ZonePages
 	}
 
 	private static IEnumerable<(string Type, RecordRow Row)> Nameservers(Zone zone) =>
-		from provider in zone.Providers
+		from provider in zone.Providers.Select(x => x.Provider)
 		from name in provider.NsNames
 		select ("NS", new RecordRow(
 			OwnerName.Apex.Value,

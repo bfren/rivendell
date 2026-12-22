@@ -13,13 +13,12 @@
     </div>
     <div class="table-responsive">
         <table class="table card-table">
-            <thead><tr><th>Name</th><th>Nameservers</th><th>TSIG key</th><th>Zones</th></tr></thead>
+            <thead><tr><th>Name</th><th>Nameservers</th><th>Zones</th></tr></thead>
             <tbody>
                 {~@ each provider in list.Providers ~}
                 <tr>
                     <td><a href="{~ provider.Url ~}">{~ provider.Name ~}</a></td>
                     <td>{~ provider.Nameservers ~}</td>
-                    <td>{~ provider.TsigKey ~}</td>
                     <td>{~ provider.Zones ~}</td>
                 </tr>
                 {~@ /each ~}
