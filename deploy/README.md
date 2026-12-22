@@ -26,7 +26,7 @@ works.
 
 ## Step 2: write down these values
 
-You have the first four now. The steps that make the others say so.
+You have the first five now. The steps that make the others say so.
 
 | Value | What it is | Made in | Used in |
 |---|---|---|---|
@@ -34,9 +34,9 @@ You have the first four now. The steps that make the others say so.
 | **first zone** | The first domain you will add. The relay asks home for it, to check that home answers | | 9, 10, 11, 12 |
 | **ntfy URL** | An [ntfy](https://ntfy.sh) topic for alerts, which refuses anyone without a token | | 10 |
 | **ntfy token** | A token for that topic | | 10 |
+| **provider addresses** | Hetzner's DNS servers: `213.239.242.238`, `213.133.100.103` and `193.47.99.3` | | 9, 11 |
 | **home private key**, **home public key** | Home's WireGuard keys | 4 | 6, 10 |
 | **remote private key**, **remote public key** | The remote's WireGuard keys | 5 | 6, 10 |
-| **provider addresses** | The addresses that Hetzner transfers from and takes NOTIFY at | 6 | 9, 10, 11 |
 | **TSIG secret** | Proves to home that a request is from Hetzner | 7 | 12 |
 
 ## Step 3 (both): get the files
@@ -55,6 +55,9 @@ You have the first four now. The steps that make the others say so.
    ```sh
    cp src/deploy/primary/* .
    ```
+
+   You now have `compose.yml`, `named.conf` (BIND's configuration), `rivendell.nft` (the firewall) and
+   `Caddyfile.snippet`. None of them needs editing.
 
 3. On the remote, copy these:
 
@@ -100,8 +103,6 @@ It prints the **remote private key** and the **remote public key**.
    - replace `<home-private>` with the **home private key** (step 4);
    - replace `<remote-public>` with the **remote public key** (step 5);
    - replace `<remote-ipv4>` with the **remote IP** (step 2).
-3. Look at the `secondaries` list near the top of `named.conf`. These are the **provider addresses**. They are already
-   Hetzner's, and already in `AllowedIPs` in the file that you have just edited, so there is nothing to change.
 
 ## Step 7 (home): make the data folders and the DNS keys
 
@@ -143,7 +144,7 @@ It prints the **remote private key** and the **remote public key**.
    - **Nameserver names** are those that Hetzner's console gives for a secondary zone;
    - **Nameserver addresses** are the IPv4 addresses of those names. The containers have no IPv6, so an IPv6 address
      always shows as `?`;
-   - **Transfer addresses** and **Notify addresses** are both the **provider addresses** (step 6);
+   - **Transfer addresses** and **Notify addresses** are both the **provider addresses** (step 2);
    - **TSIG key name** is `hetzner-xfr`, the name of the key that you made in step 7.
 2. Add the **first zone** (step 2), and choose that provider for it. The list of zones soon shows a ✓ for home. Hetzner
    has no copy until step 12.
@@ -162,7 +163,7 @@ It prints the **remote private key** and the **remote public key**.
    - replace `<home-public>` with the **home public key** (step 4).
 3. Edit `.env` (step 3):
    - `RELAY_IP` is the **remote IP** (step 2);
-   - `SECONDARIES` is the **provider addresses** (step 6), with commas between them. Hetzner's are already there;
+   - leave `SECONDARIES` as it is: it already has the **provider addresses** (step 2);
    - `CANARY_ZONE` is the **first zone** (step 2);
    - `NTFY_URL` is the **ntfy URL** and `NTFY_TOKEN` is the **ntfy token** (step 2).
 
@@ -170,7 +171,7 @@ It prints the **remote private key** and the **remote public key**.
 
 1. In the firewall in front of the machine, such as Hetzner Cloud's:
    - allow UDP 51820 from anywhere;
-   - allow TCP and UDP 53 only from the **provider addresses** (step 6);
+   - allow TCP and UDP 53 only from the **provider addresses** (step 2);
    - keep SSH as it is, and allow nothing else over IPv6.
 2. Start the relay:
 
