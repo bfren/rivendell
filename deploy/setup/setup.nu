@@ -11,7 +11,7 @@ const zones_conf = "/rivendell/v/bind/zones.conf"
 
 const octet = '(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)'
 const wg_key = '^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$'
-const key_name = '^[a-z0-9_]([a-z0-9_-]*[a-z0-9])?(\.[a-z0-9_]([a-z0-9_-]*[a-z0-9])?)*$'
+const key_name = '(?i)^[a-z0-9_]([a-z0-9_-]*[a-z0-9])?(\.[a-z0-9_]([a-z0-9_-]*[a-z0-9])?)*$'
 const zone_name = '^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z0-9-]+$'
 
 # Show what the commands do
@@ -62,6 +62,7 @@ def "main home" [
     folders [v v/keys v/named] "0:0" "755"
     folders [v/data v/bind] "1000:1000" "755"
     make_key rndc-key
+    for file in (glob $"($keys)/*.key") { protect $file }
     let public = tunnel_key "home.conf.example" "<home-private>"
 
     print $"\nHome's public key, for the remote:  ($public)\n"
@@ -109,14 +110,14 @@ def "main provider" [
     zone?: string       # The zone that it will serve
 ] {
     need_root
-    let known = $provider in ($providers | columns)
     if not (is_home) {
-        let ips = if $known {
+        let question = "hetzner, hurricane, or the addresses that it transfers from and takes NOTIFY at"
+        let provider = value $provider $question $"^\(hetzner|hurricane|(ip_text)\(\\s*,\\s*(ip_text)\)*)$"
+        let ips = if $provider in $providers {
             let it = $providers | get $provider
             $it.transfers ++ $it.notifies
         } else {
-            let question = "hetzner, hurricane, or the addresses that it transfers from and takes NOTIFY at"
-            value $provider $question $"^(ip_text)\(\\s*,\\s*(ip_text)\)*$" | split row "," | str trim
+            $provider | split row "," | str trim
         }
         write_env SECONDARIES (secondaries | append $ips | uniq | str join ",")
         print $"The relay lets these in: (secondaries | str join ', ')"
@@ -125,10 +126,12 @@ def "main provider" [
 
     let old = open --raw $named
     if $old =~ 'acl "secondaries"' { stop "These files are from an older version. Run ./rivendell upgrade first." }
-    if not $known {
-        let name = value $provider "A name for the provider's key" $key_name
-        make_key $name
-        show_key $name
+    # BIND ignores case in a key's name, and two files whose names differ only by case would define one key twice
+    let provider = value $provider "hetzner, hurricane, or a name for another provider's key" $key_name | str lowercase
+    if $provider not-in $providers {
+        if $provider in [rndc rndc-key] { stop $"'($provider)' is the key that controls BIND. Use another name." }
+        make_key $provider
+        show_key $provider
         return
     }
 
@@ -158,6 +161,8 @@ def "main provider" [
 def unique_name [zone: string]: nothing -> string {
     let made = glob $"($keys)/*.($zone).key" | path basename | str replace --regex '\.key$' ""
     let made = $made | where $it =~ '^[0-9a-f]{8}-[0-9a-f-]{27}\.'
+    # the names for a subdomain end with this zone as well
+    let made = $made | where ($it | str substring 37..) == $zone
     if ($made | is-empty) { $"(random uuid).($zone)" } else { $made | first }
 }
 
@@ -189,6 +194,12 @@ def "main upgrade" [] {
         replace $file (open --raw $"/setup/($from)/($file)")
     }
     replace rivendell (open --raw /setup/rivendell)
+    # 0.1.0 used this name, and Docker would choose it over docker-compose.yml
+    let before = $root | path join compose.yml
+    if ($before | path exists) {
+        ^mv $before $"($before).old"
+        print "Moved compose.yml to compose.yml.old, because docker-compose.yml takes its place."
+    }
 
     if $at_home {
         let text = open --raw $tunnel
@@ -262,10 +273,11 @@ def check_home []: nothing -> list<string> {
         glob $"($keys)/*.key"
         | each {|x| open --raw $x | parse --regex 'key "(?<name>[^"]+)"' | get name }
         | flatten
+        | str lowercase
     )
     let zones = if ($zones_conf | path exists) { open --raw $zones_conf } else { "" }
     let used = $zones | parse --regex 'key "(?<name>[^"]+)"' | get name | uniq
-    for name in ($used | where $it not-in $made) {
+    for name in ($used | where ($it | str lowercase) not-in $made) {
         $found ++= [$"A zone uses the key ($name), which is not in v/keys. BIND refuses every change until it is."]
     }
 
@@ -366,14 +378,19 @@ def make_key [name: string] {
     let path = $keys | path join $file
     if ($path | path exists) {
         print $"Keeping v/keys/($file)."
-        ^chown 0:1000 $path
-        ^chmod 640 $path
+        protect $path
         return
     }
     let key = ^tsig-keygen -a hmac-sha256 $name
     ^install -m 640 -o 0 -g 1000 /dev/null $path
     $"($key)\n" | save --force --raw $path
     print $"Made v/keys/($file)."
+}
+
+# Let only root and BIND read a key
+def protect [path: string] {
+    ^chown 0:1000 $path
+    ^chmod 640 $path
 }
 
 # Make the tunnel's settings with a new private key, unless they are there already, and return the public key
