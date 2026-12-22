@@ -496,6 +496,28 @@ public class EditorTests
 		}
 
 		[Fact]
+		public async Task Each_Record_Has_Its_Full_Name()
+		{
+			// Arrange
+			using var fixture = await PublishFixture.CreateAsync();
+			var zone = await fixture.AddAsync();
+			foreach (var name in new[] { "@", "*.dev", "_sip._tcp" })
+			{
+				Url(await RecordForm.SaveAsync(
+					zone.Id, RecordForm.NewId, Values($"type=TXT|name={name}|ttl=3600|data=x"), fixture.Editor, Ct));
+			}
+
+			// Act
+			var page = (await ZonePages.ViewAsync(zone.Id, fixture.Editor, Ct)).AssertOk();
+
+			// Assert
+			Assert.All(page.Groups.Single(x => x.Type == "NS").Rows, x => Assert.Equal("example.com.", x.FullName));
+			Assert.Equal(
+				[("*.dev", "*.dev.example.com."), ("@", "example.com."), ("_sip._tcp", "_sip._tcp.example.com.")],
+				page.Groups.Single(x => x.Type == "TXT").Rows.Select(x => (x.Name, x.FullName)));
+		}
+
+		[Fact]
 		public async Task The_Page_Shows_Warnings_Beside_Their_Records()
 		{
 			// Arrange
@@ -754,6 +776,45 @@ public class EditorTests
 			var row = Assert.Single((await ProviderPages.ViewAsync(fixture.Editor, Ct)).AssertOk().Providers);
 			Assert.Equal(("Hetzner", "ns9.example.net", "example.com"),
 				(row.Name, row.Nameservers, row.Zones));
+		}
+
+		[Fact]
+		public async Task A_Provider_With_Only_Nameserver_Addresses_Uses_Them_For_Everything()
+		{
+			// Arrange
+			using var fixture = await PublishFixture.CreateAsync();
+			var zone = await fixture.AddAsync();
+			var id = zone.Providers[0].Provider.Id;
+			var form = (await ProviderPages.EditAsync(id, fixture.Editor, Ct)).AssertOk();
+			var blank = Filled(form, "ns-addresses=192.0.2.1|transfer-ips=|notify-ips=");
+			Url(await ProviderPages.SaveAsync(id, blank, fixture.Editor, Ct));
+			var again = (await ProviderPages.EditAsync(id, fixture.Editor, Ct)).AssertOk();
+
+			// Act
+			var changed = await ProviderPages.SaveAsync(
+				id, Filled(again, "ns-addresses=192.0.2.2 2001:db8::2"), fixture.Editor, Ct);
+
+			// Assert: they stay blank on the form, so that they go on following the nameservers (#67)
+			Assert.All(["transfer-ips", "notify-ips"], x => Assert.Equal("", again.Fields.Single(f => f.Key == x).Value));
+			Url(changed);
+			Assert.Contains("also-notify { 192.0.2.2 key \"hetzner-xfr\"; };", fixture.ConfText());
+			Assert.True((await fixture.LoadAsync(zone.Id)).Serial > zone.Serial + 1);
+		}
+
+		[Fact]
+		public async Task Each_List_Says_How_To_Separate_Its_Values()
+		{
+			// Arrange
+			using var fixture = await PublishFixture.CreateAsync();
+			var zone = await fixture.AddAsync();
+
+			// Act
+			var form = (await ProviderPages.EditAsync(zone.Providers[0].Provider.Id, fixture.Editor, Ct)).AssertOk();
+
+			// Assert
+			var lists = form.Fields.Where(x => x.Kind == FieldKind.Lines).ToList();
+			Assert.Equal(4, lists.Count);
+			Assert.All(lists, x => Assert.StartsWith("One on each line. ", x.Hint, StringComparison.Ordinal));
 		}
 
 		[Fact]

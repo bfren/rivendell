@@ -1,10 +1,13 @@
 // Rivendell: Unit Tests
 // Copyright (c) bfren - licensed under https://mit.bfren.dev/2026
 
+using System.Collections.Immutable;
 using System.Net;
 using System.Text.RegularExpressions;
+using Merlin.Replies;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Rivendell.App;
 using Rivendell.Data;
 using Rivendell.Domain;
 
@@ -261,6 +264,49 @@ public sealed class SiteTests : IAsyncLifetime
 	}
 
 	[Fact]
+	public async Task Each_Record_And_Zone_File_Can_Be_Copied()
+	{
+		// Arrange
+		using var client = await StartAsync();
+		var zone = await SaveZoneAsync(text: "say \"<b>\" & go");
+
+		// Act
+		var page = await client.GetStringAsync($"/zones/{zone.Id}", Ct);
+		var file = await client.GetStringAsync($"/zones/{zone.Id}/file", Ct);
+
+		// Assert: the text is encoded, so a quote in it can't end the attribute
+		var copied = Regex.Matches(page, "data-copy=\"([^\"]*)\"[^>]+aria-label=\"Copy the ([^\"]+)\"")
+			.Select(x => (x.Groups[2].Value, WebUtility.HtmlDecode(x.Groups[1].Value)));
+		Assert.Equal(
+			[
+				("short name", "@"), ("full name", "example.com."), ("data", "ns1.first-ns.de."),
+				("short name", "@"), ("full name", "example.com."), ("data", "192.0.2.1"),
+				("short name", "@"), ("full name", "example.com."), ("data", "say \"<b>\" & go"),
+			],
+			copied);
+		Assert.Contains("data-copy-from=\"zone-text\"", file);
+		Assert.Contains("<pre id=\"zone-text\">", file);
+	}
+
+	[Theory]
+	[InlineData(true, false)]
+	[InlineData(false, true)]
+	public void The_Status_Is_Closed_With_A_Tick_Only_When_Everything_Is_Up_To_Date(bool upToDate, bool open)
+	{
+		// Arrange
+		var page = new ZonePage(
+			"example.com", "1", "1 hour", "Hetzner", Pending: false, new("Checked now", upToDate, []), [], [], [], "/new",
+			M.None, []);
+
+		// Act
+		var html = Assert.IsType<HtmlReply>(Reply.Html(Views.Zone(page)).AssertOk()).Content!;
+
+		// Assert
+		Assert.Equal(open, Regex.IsMatch(html, "<details[^>]* open>"));
+		Assert.Equal(!open, html.Contains("everything is up to date"));
+	}
+
+	[Fact]
 	public async Task A_List_With_Nothing_In_It_Shows_What_To_Do_Next_And_No_Table()
 	{
 		// Arrange
@@ -367,7 +413,7 @@ public sealed class SiteTests : IAsyncLifetime
 	}
 
 	// straight into the database, because publishing needs BIND's tools, with an earlier version in its history
-	private async Task<Zone> SaveZoneAsync(string providerName = "Hetzner")
+	private async Task<Zone> SaveZoneAsync(string providerName = "Hetzner", string text = "")
 	{
 		var name = DomainName.Parse("example.com").AssertOk();
 		return (await Db.WriteAsync(
@@ -389,7 +435,12 @@ public sealed class SiteTests : IAsyncLifetime
 						new(name, 3600, 600, 2419200, 300),
 						DnssecState.Off,
 						[new(provider, new("test-xfr", "a+b/c="))],
-						[new(-1, OwnerName.Apex, 3600, new A(IPAddress.Parse("192.0.2.1")), M.None, M.None)]),
+						[
+							new(-1, OwnerName.Apex, 3600, new A(IPAddress.Parse("192.0.2.1")), M.None, M.None),
+							.. text.Length > 0
+								? [new Domain.Record(-1, OwnerName.Apex, 3600, new Txt(text), M.None, M.None)]
+								: ImmutableArray<Domain.Record>.Empty,
+						]),
 					DateTimeOffset.UnixEpoch,
 					Ct)).AssertOk();
 				(await SnapshotStore.AddAsync(
