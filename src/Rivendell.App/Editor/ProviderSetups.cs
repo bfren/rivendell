@@ -153,14 +153,19 @@ public static class ProviderSetups
 		];
 	}
 
-	// Hetzner's addresses are in SECONDARIES as it ships
+	// Hetzner's addresses are in SECONDARIES as it ships, and rv knows Hurricane Electric's. Either can be edited here
 	private static ImmutableArray<SetupStep> LetIn(Provider provider)
 	{
 		var addresses = provider.TransferIps.Concat(provider.NotifyIps)
 			.Where(x => x.AddressFamily == AddressFamily.InterNetwork) // the relay has no IPv6
-			.Distinct();
+			.Distinct()
+			.ToArray();
+		var known = KnownProviders.All
+			.Where(x => x.Kind == provider.Kind)
+			.SelectMany(x => x.TransferIps.Concat(x.NotifyIps));
 		return provider.Kind switch
 		{
+			_ when addresses.Except(known).Any() => [Step(string.Join(',', addresses))],
 			ProviderKind.Hetzner => [],
 			ProviderKind.HurricaneElectric => [Step("hurricane")],
 			ProviderKind.Other => [Step(string.Join(',', addresses))],
@@ -215,8 +220,7 @@ public static class ProviderSetups
 				},
 				new(ProblemField.TsigSecret, "TSIG secret", FieldKind.Text, secret)
 				{
-					Hint = "Leave this empty to make a new one. If the provider uses one key for several zones, enter the " +
-						"same name and secret for each.",
+					Hint = "Leave this empty to make a new one.",
 				},
 			])
 		{

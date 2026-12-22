@@ -37,7 +37,7 @@ public sealed record TsigKey(string Name, Maybe<string> Secret)
 			ProviderKind.Hetzner => primary
 				.ToResult(() => R
 					.Fail(
-						"Hetzner's key name has the remote's public IPv4 address in it, which Rivendell doesn't know. " +
+						"The name of a key for Hetzner has the remote's public IPv4 address in it, which Rivendell doesn't know. " +
 						"Set Rivendell__PrimaryAddress in docker-compose.yml.")
 					.WithKind(FailureKind.Invalid))
 				.Map(x => $"{zone.Value}{x}"),

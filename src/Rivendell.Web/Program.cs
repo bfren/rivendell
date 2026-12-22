@@ -5,6 +5,7 @@ using Merlin;
 using Rivendell.App;
 using Rivendell.Data;
 using Rivendell.Web;
+using Wrap;
 using Wrap.Extensions;
 
 Db.Init();
@@ -19,7 +20,9 @@ Db.Protect(settings.ConnectionString)
 	.Expect("The database could not be brought up to date");
 
 // a key that is missing stops only the zones that use it, and their pages say so, so the app can still start
-(await KeyImport.RunAsync(settings, CancellationToken.None))
-	.InspectFailure(f => Console.Error.WriteLine($"The keys in {settings.KeysDirectory} could not be read: {f}"));
+(await KeyImport.RunAsync(settings, LogKeyFailure, CancellationToken.None)).InspectFailure(LogKeyFailure);
 
 await app.RunAsync();
+
+void LogKeyFailure(Failure failure) =>
+	Console.Error.WriteLine($"A key in {settings.KeysDirectory} could not be read: {failure}");

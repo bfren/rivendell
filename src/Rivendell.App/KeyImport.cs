@@ -22,13 +22,14 @@ public static class KeyImport
 	/// database is up to date and before anything is published.
 	/// </summary>
 	/// <param name="settings">App settings.</param>
+	/// <param name="log">Called for each file that can't be read. The secrets in the others are added all the same.</param>
 	/// <param name="ct">Cancellation token.</param>
 	/// <returns>
-	/// How many secrets were added, or a failure if a file can't be read or the database can't be changed. After a
+	/// How many secrets were added, or a failure if the folder can't be read or the database can't be changed. After a
 	/// failure, nothing was added.
 	/// </returns>
-	public static Task<Result<int>> RunAsync(Settings settings, CancellationToken ct) =>
-		from keys in KeyFiles.ReadAsync(settings.KeysDirectory, ct)
+	public static Task<Result<int>> RunAsync(Settings settings, Action<Failure> log, CancellationToken ct) =>
+		from keys in KeyFiles.ReadAsync(settings.KeysDirectory, log, ct)
 		from added in Db.WriteAsync(settings.ConnectionString, tx => AddAsync(tx, keys, ct), ct)
 		select added;
 

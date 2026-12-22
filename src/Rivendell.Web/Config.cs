@@ -47,7 +47,7 @@ internal static class Config
 			: throw new InvalidOperationException(
 				$"Rivendell__Relay is '{text}', but must be an address such as http://10.18.7.1:8080.");
 
-	// as strict as an address in a record, because Hetzner's key names are made from it
+	// as strict as an address in a record, because the names of keys for Hetzner are made from it
 	private static Maybe<IPAddress> ReadPrimaryAddress(string? text) =>
 		string.IsNullOrEmpty(text)
 			? M.None

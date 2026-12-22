@@ -20,7 +20,7 @@ public static class Db
 		SQLitePCL.Batteries_V2.Init();
 
 	/// <summary>
-	/// Let only the app's own user read the database, because it holds the secrets of the providers' keys (#69). Call
+	/// Let only the app's own user read the database, because it holds the secrets of the zones' keys (#69). Call
 	/// before anything opens it: SQLite gives its other files the same mode. This does nothing on Windows.
 	/// </summary>
 	/// <param name="connectionString">The SQLite connection string.</param>

@@ -107,13 +107,13 @@ public static class ZoneRules
 			// a key that isn't made yet lets nobody in, and publishing makes it: an import is checked before that
 			if (key != TsigKey.NotMade && KeyNameProblem(key.Name) is { Length: > 0 } problem)
 			{
-				yield return new(M.None, ProblemField.Providers, $"{provider.Name} {problem}");
+				yield return new(M.None, ProblemField.Providers, $"The TSIG key for {provider.Name} {problem}");
 			}
 
 			if (key.Secret.IsSomeAnd(x => !IsSecret(x)))
 			{
 				yield return new(
-					M.None, ProblemField.Providers, $"{provider.Name} has a TSIG secret that is not valid base64");
+					M.None, ProblemField.Providers, $"The TSIG key for {provider.Name} has a secret that is not valid base64");
 			}
 		}
 
@@ -121,7 +121,7 @@ public static class ZoneRules
 			.Any(x => x.Select(p => p.Key.Secret).Distinct().Count() > 1))
 		{
 			yield return new(
-				M.None, ProblemField.Providers, "Two of these providers would need a key with the same name");
+				M.None, ProblemField.Providers, "The keys for two of these providers would have the same name");
 		}
 	}
 
@@ -136,9 +136,9 @@ public static class ZoneRules
 		{
 			// it is written into zones.conf, so it must not be able to close the quotes around it
 			_ when name.Length > DomainName.MaxLength || !name.Split('.').All(Label.IsValid) =>
-				"has a TSIG key name that is not valid",
+				"has a name that is not valid",
 			_ when name.Equals(ControlKey, StringComparison.OrdinalIgnoreCase) =>
-				$"can't use the TSIG key name {ControlKey}, because that is the key that controls BIND",
+				$"can't be called {ControlKey}, because that is the key that controls BIND",
 			_ => "",
 		};
 
