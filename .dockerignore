@@ -10,4 +10,4 @@ scripts/
 deploy/**/keys/
 deploy/**/wg/
 deploy/**/*.env
-deploy/home/v/
+deploy/*/v/

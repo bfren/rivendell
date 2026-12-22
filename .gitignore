@@ -23,5 +23,5 @@ deploy/**/keys/
 deploy/**/wg/
 deploy/**/*.env
 
-# what the containers at home store: the database, zone files and signed copies
-/deploy/home/v/
+# what is mounted in the containers: keys, the database, zone files and signed copies
+/deploy/*/v/

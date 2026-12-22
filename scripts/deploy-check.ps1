@@ -4,7 +4,8 @@
     Deploy check: run both ends of the tunnel from the files in deploy/, with a pretend provider, and test them.
 
 .DESCRIPTION
-    galadriel and home are each a container that runs Docker, so the compose files run as they would on two machines.
+    The remote machine and home are each a container that runs Docker, so the compose files run as they would on two
+    machines.
     Passes only if:
       - the relay stops if a setting is missing or wrong, or its firewall can't be loaded;
       - Caddy reaches the app, which refuses a user name that a browser sent;
@@ -37,13 +38,13 @@ $version = (Get-Content Version -Raw).Trim()
 $relayImage = "$registry/rivendell-relay:$version"
 $tunnelImage = "$registry/rivendell-tunnel:$version"
 $appImage = "$registry/rivendell:$version"
-$bind = (Select-String 'image: (.+/bind:.+)' deploy/home/compose.yml).Matches[0].Groups[1].Value # the one home will run
+$bind = (Select-String 'image: (.+/bind:.+)' deploy/rivendell/compose.yml).Matches[0].Groups[1].Value # the one home will run
 $dind = 'docker:29-dind'
-$galadriel = '198.51.100.10'
+$remote = '198.51.100.10'
 $homeIp = '198.51.100.20'
 $provider = '198.51.100.53'
 $stranger = '198.51.100.66'
-$containers = 'check-galadriel', 'check-home', 'check-provider', 'check-stranger'
+$containers = 'check-remote', 'check-home', 'check-provider', 'check-stranger'
 
 # Run a script in a container, and return what it writes. Fails if the script does.
 function Invoke-In([string] $Container, [string] $Script) {
@@ -118,7 +119,7 @@ Write-Host '== Start' -ForegroundColor Cyan
 Remove-All
 try {
     docker network create --subnet 198.51.100.0/24 rivendell-check | Out-Null
-    docker run -d --privileged --name check-galadriel --network rivendell-check --ip $galadriel $dind | Out-Null
+    docker run -d --privileged --name check-remote --network rivendell-check --ip $remote $dind | Out-Null
     docker run -d --privileged --name check-home --network rivendell-check --ip $homeIp -p 127.0.0.1::80 $dind | Out-Null
     foreach ($name in 'provider', 'stranger') {
         docker run -d --name "check-$name" --network rivendell-check --ip (Get-Variable $name -ValueOnly) `
@@ -126,12 +127,12 @@ try {
     }
     if ($LASTEXITCODE -ne 0) { throw 'The containers could not be started.' }
 
-    foreach ($name in 'galadriel', 'home') {
+    foreach ($name in 'remote', 'home') {
         Wait-For "Docker runs on $name" "check-$name" 'docker ps --quiet && echo up' '^up'
         docker exec "check-$name" mkdir -p /rivendell
         docker cp --quiet deploy "check-${name}:/rivendell/deploy"
     }
-    $images = @{ galadriel = $relayImage
+    $images = @{ remote = $relayImage
         home = "$tunnelImage $appImage $bind caddy:2" }
     foreach ($name in $images.Keys) {
         docker run --rm -v /var/run/docker.sock:/var/run/docker.sock --entrypoint sh $dind `
@@ -140,38 +141,27 @@ try {
     }
 
     # the steps in deploy/README.md, with the pretend provider in place of Hetzner
-    $key = { (Invoke-In 'check-galadriel' "docker run --rm --entrypoint sh $relayImage -c 'k=`$(wg genkey); echo `$k; echo `$k | wg pubkey'") -split "`n" }
+    $key = { (Invoke-In 'check-remote' "docker run --rm --entrypoint sh $relayImage -c 'k=`$(wg genkey); echo `$k; echo `$k | wg pubkey'") -split "`n" }
     $relayKey = & $key
     $homeKey = & $key
-    Invoke-In 'check-galadriel' @"
-cd /rivendell/deploy/relay
-mkdir -p wg
-sed -e 's|<galadriel-private>|$($relayKey[0])|' -e 's|<home-public>|$($homeKey[1])|' \
-    ../wireguard/relay.conf.example > wg/wg-rivendell.conf
-sed -e 's|^RELAY_IP=.*|RELAY_IP=$galadriel|' -e 's|^SECONDARIES=.*|SECONDARIES=$provider|' \
-    -e 's|^CANARY_ZONE=.*|CANARY_ZONE=example.com|' -e 's|^NTFY_URL=.*|NTFY_URL=http://$provider/cgi-bin/ntfy|' \
-    -e 's|^NTFY_TOKEN=.*|NTFY_TOKEN=check-token|' .env.example > .env
-echo CHECK_EVERY=3sec >> .env
-chmod 600 wg/wg-rivendell.conf .env
-docker compose up -d --no-build --wait
-"@ | Out-Null
     Invoke-In 'check-home' @"
-cd /rivendell/deploy/home
-mkdir -p wg keys v/data v/bind v/named
-sed -e 's|<home-private>|$($homeKey[0])|' -e 's|<galadriel-public>|$($relayKey[1])|' -e 's|<galadriel-ipv4>|$galadriel|' \
-    -e 's|213.239.242.238/32.*|$provider/32|' ../wireguard/home.conf.example > wg/wg-rivendell.conf
+cd /rivendell/deploy/rivendell
+install -d -m 700 v/wg
+install -m 600 ../wireguard/home.conf.example v/wg/wg-rivendell.conf
+sed -i -e 's|<home-private>|$($homeKey[0])|' -e 's|<remote-public>|$($relayKey[1])|' -e 's|<remote-ipv4>|$remote|' \
+    -e 's|213.239.242.238/32.*|$provider/32|' v/wg/wg-rivendell.conf
 sed -i -e 's|213.239.242.238; .*193.47.99.3;|$provider;|' named.conf
-for key in hetzner-xfr rndc-key; do
-    docker run --rm --entrypoint tsig-keygen $bind -a hmac-sha256 `$key > keys/`${key%-key}.key
-done
+mkdir -p v/keys v/data v/bind v/named
 chown 1000:1000 v/data v/bind
-chown root:1000 keys/*
-chmod 640 keys/*
-chmod 600 wg/wg-rivendell.conf
+keygen="docker run --rm --entrypoint tsig-keygen $appImage -a hmac-sha256"
+`$keygen hetzner-xfr > v/keys/hetzner-xfr.key
+`$keygen rndc-key > v/keys/rndc.key
+chown root:1000 v/keys/*.key
+chmod 640 v/keys/*.key
 docker compose up -d --no-build --wait
 
 # Caddy, with the snippet and a pretend Authentik that lets a browser in if it has the right cookie
-sed 's|^rivendell.bfn.sh|:80|' Caddyfile.snippet > /Caddyfile
+sed 's|^rivendell.example.com|:80|' Caddyfile.snippet > /Caddyfile
 cat >> /Caddyfile <<'END'
 :9000 {
 	@user header Cookie *check-user*
@@ -181,6 +171,18 @@ cat >> /Caddyfile <<'END'
 END
 docker run -d --name caddy --restart unless-stopped --network rivendell --network-alias authentik -p 80:80 \
     -v /Caddyfile:/etc/caddy/Caddyfile:ro caddy:2
+"@ | Out-Null
+    Invoke-In 'check-remote' @"
+cd /rivendell/deploy/relay
+install -d -m 700 v/wg
+install -m 600 ../wireguard/relay.conf.example v/wg/wg-rivendell.conf
+install -m 600 .env.example .env
+sed -i -e 's|<remote-private>|$($relayKey[0])|' -e 's|<home-public>|$($homeKey[1])|' v/wg/wg-rivendell.conf
+sed -i -e 's|^RELAY_IP=.*|RELAY_IP=$remote|' -e 's|^SECONDARIES=.*|SECONDARIES=$provider|' \
+    -e 's|^CANARY_ZONE=.*|CANARY_ZONE=example.com|' -e 's|^NTFY_URL=.*|NTFY_URL=http://$provider/cgi-bin/ntfy|' \
+    -e 's|^NTFY_TOKEN=.*|NTFY_TOKEN=check-token|' .env
+echo CHECK_EVERY=3sec >> .env
+docker compose up -d --no-build --wait
 "@ | Out-Null
 
     Write-Host '== The app, through Caddy' -ForegroundColor Cyan
@@ -204,7 +206,7 @@ docker run -d --name caddy --restart unless-stopped --network rivendell --networ
     Assert-That 'BIND loads a new zone' ($saved -match 'example.com' -and $saved -notmatch 'BIND has not been told yet') $saved
 
     Write-Host '== The provider' -ForegroundColor Cyan
-    $tsig = Invoke-In 'check-home' 'cat /rivendell/deploy/home/keys/hetzner-xfr.key'
+    $tsig = Invoke-In 'check-home' 'cat /rivendell/deploy/rivendell/v/keys/hetzner-xfr.key'
     $secret = [regex]::Match($tsig, 'secret "([^"]+)"').Groups[1].Value
     Invoke-In 'check-provider' @"
 mkdir -p /zones /www/cgi-bin
@@ -215,7 +217,7 @@ options {
     directory "/zones"; pid-file none; listen-on { $provider; }; listen-on-v6 { none; };
     recursion no; dnssec-validation no; notify no;
 };
-zone "example.com" { type secondary; file "example.com"; primaries { $galadriel key "hetzner-xfr"; }; };
+zone "example.com" { type secondary; file "example.com"; primaries { $remote key "hetzner-xfr"; }; };
 END
 named -u named -L /tmp/named.log
 cat > /www/cgi-bin/ntfy <<'END'
@@ -231,7 +233,7 @@ httpd -p 80 -h /www
     # it would look by itself only after the SOA refresh time, an hour
     Wait-For 'the provider is told of a change, and copies it' 'check-provider' "dig +short @$provider www.example.com" '192.0.2.1' 30
     $log = Invoke-In 'check-provider' 'grep "received notify" /tmp/named.log'
-    Assert-That "NOTIFY comes from galadriel's address, with the key" ($log -match [regex]::Escape($galadriel) -and $log -match 'hetzner-xfr') $log
+    Assert-That "NOTIFY comes from the remote's address, with the key" ($log -match [regex]::Escape($remote) -and $log -match 'hetzner-xfr') $log
 
     # the app asks home directly, and the provider through the tunnel
     $end = (Get-Date).AddSeconds(90)
@@ -242,11 +244,11 @@ httpd -p 80 -h /www
     } while (-not $seen -and (Get-Date) -lt $end)
     Assert-That 'the app sees that home and the provider are up to date' $seen $page
 
-    $axfr = "dig +tries=1 +time=3 @$galadriel AXFR example.com"
+    $axfr = "dig +tries=1 +time=3 @$remote AXFR example.com"
     $withKey = "$axfr -y hmac-sha256:hetzner-xfr:$secret"
     Assert-That 'a transfer with the key works' ((Invoke-In 'check-provider' $withKey) -match '192\.0\.2\.1')
     Assert-That 'a transfer without the key is refused' ((Invoke-In 'check-provider' "$axfr || true") -match 'Transfer failed')
-    foreach ($query in $withKey, "dig +tries=1 +time=3 @$galadriel SOA example.com", "dig +tcp +tries=1 +time=3 @$galadriel SOA example.com") {
+    foreach ($query in $withKey, "dig +tries=1 +time=3 @$remote SOA example.com", "dig +tcp +tries=1 +time=3 @$remote SOA example.com") {
         $answer = Invoke-In 'check-stranger' "$query || true"
         Assert-That 'a stranger gets no answer' ($answer -match 'timed out|no servers could be reached' -and $answer -notmatch 'status:') $answer
     }
@@ -254,9 +256,12 @@ httpd -p 80 -h /www
     Write-Host '== The firewalls' -ForegroundColor Cyan
     $relay = 'docker exec rivendell-relay-relay-1'
     $open = { param($target, $port) "nc -z -w 3 $target $port && echo open || echo closed" }
-    Assert-That 'the tunnel reaches BIND' ((Invoke-In 'check-galadriel' "$relay sh -c '$(& $open 10.18.7.2 5353)'") -eq 'open')
+    # the check in step 11 of deploy/README.md
+    $dig = 'cd /rivendell/deploy/relay && docker compose exec -T relay dig +short @10.18.7.2 -p 5353 SOA example.com'
+    Assert-That 'home answers the relay through the tunnel' ((Invoke-In 'check-remote' $dig) -match 'ns1.example.net')
+    Assert-That 'the tunnel reaches BIND' ((Invoke-In 'check-remote' "$relay sh -c '$(& $open 10.18.7.2 5353)'") -eq 'open')
     foreach ($port in 8080, 953) {
-        Assert-That "the tunnel can't reach port $port at home" ((Invoke-In 'check-galadriel' "$relay sh -c '$(& $open 10.18.7.2 $port)'") -eq 'closed')
+        Assert-That "the tunnel can't reach port $port at home" ((Invoke-In 'check-remote' "$relay sh -c '$(& $open 10.18.7.2 $port)'") -eq 'closed')
     }
     # from a neighbour on the same Docker network, which is all that Caddy is
     Assert-That 'Caddy reaches the app' ((Invoke-In 'check-home' "docker exec caddy sh -c '$(& $open rivendell 8080)'") -eq 'open')
@@ -266,12 +271,12 @@ httpd -p 80 -h /www
     Assert-That 'home is told its own address' ($address -match "\t$([regex]::Escape($homeIp)):\d+$") $address
     # these addresses are for documentation, so the app must refuse this one, but naming it proves that it asked
     Wait-For 'and the app asks for it' 'check-home' 'docker logs rivendell-app-1 2>&1' "sees home at $([regex]::Escape($homeIp))," 90
-    Assert-That "galadriel's host can't ask for it" ((Invoke-In 'check-galadriel' (& $open 172.30.53.2 8080)) -eq 'closed')
-    Assert-That 'and nor can a stranger' ((Invoke-In 'check-stranger' (& $open $galadriel 8080)) -eq 'closed')
+    Assert-That "the remote's host can't ask for it" ((Invoke-In 'check-remote' (& $open 172.30.53.2 8080)) -eq 'closed')
+    Assert-That 'and nor can a stranger' ((Invoke-In 'check-stranger' (& $open $remote 8080)) -eq 'closed')
 
     Write-Host '== Restarts' -ForegroundColor Cyan
-    $soa = "dig +short +tries=1 +time=2 @$galadriel SOA example.com"
-    Invoke-In 'check-home' 'cd /rivendell/deploy/home && docker compose restart wg' | Out-Null
+    $soa = "dig +short +tries=1 +time=2 @$remote SOA example.com"
+    Invoke-In 'check-home' 'cd /rivendell/deploy/rivendell && docker compose restart wg' | Out-Null
     Wait-For 'the provider gets answers after WireGuard restarts' 'check-provider' $soa 'ns1.example.net'
     Wait-For 'and so does the app' 'check-home' 'wget -S -qO- http://127.0.0.1/ 2>&1' '401'
 
