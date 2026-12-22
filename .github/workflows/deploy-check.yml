@@ -1,0 +1,42 @@
+name: Deploy check
+
+on:
+  pull_request: # only what the check is for, because it is slow; so main can't require it, as it does aot-smoke
+    paths:
+      - ".github/workflows/deploy-check.yml"
+      - "Dockerfile"
+      - "Version"
+      - "deploy/**"
+      - "overlay/**"
+      - "scripts/deploy-check.ps1"
+  push: # and after a merge, what is in the app, which can break it too, such as the login header (#74)
+    branches: [main]
+    paths:
+      - ".github/workflows/deploy-check.yml"
+      - "Directory.Packages.props"
+      - "Dockerfile"
+      - "Version"
+      - "deploy/**"
+      - "overlay/**"
+      - "scripts/deploy-check.ps1"
+      - "src/**"
+  workflow_dispatch:
+
+concurrency: # a newer push cancels the superseded run
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  deploy-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+    -
+      name: Checkout
+      uses: actions/checkout@v7
+    -
+      name: Build the images, run both ends of the tunnel and test them
+      run: pwsh scripts/deploy-check.ps1
