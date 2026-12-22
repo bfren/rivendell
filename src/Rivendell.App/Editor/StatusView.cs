@@ -30,8 +30,9 @@ public sealed record StatusRow(string Name, StatusPill Pill, ImmutableArray<stri
 /// View model for the status of a zone.
 /// </summary>
 /// <param name="Checked">When it was last checked.</param>
+/// <param name="UpToDate">Whether every row is green.</param>
 /// <param name="Rows">Home BIND, then each provider's nameservers, then the registrar.</param>
-public sealed record StatusCard(string Checked, ImmutableArray<StatusRow> Rows);
+public sealed record StatusCard(string Checked, bool UpToDate, ImmutableArray<StatusRow> Rows);
 
 /// <summary>
 /// Turns what a status check found into what the pages show.
@@ -67,15 +68,18 @@ public static class StatusView
 	internal static StatusCard Card(Zone zone, Maybe<Observation> seen)
 	{
 		var serials = Serials(zone, seen);
+		ImmutableArray<StatusRow> rows =
+		[
+			Row("Home", Home(zone, serials)),
+			.. zone.Providers.SelectMany(x => Nameservers(x.Provider, serials)),
+			Row("Registrar", Registrar(zone, seen)),
+		];
 		return new(
 			seen.Match(
 				fNone: () => "Not checked yet",
 				fSome: x => "Checked " + x.At.ToString("u", F.DisplayCulture)),
-			[
-				Row("Home", Home(zone, serials)),
-				.. zone.Providers.SelectMany(x => Nameservers(x.Provider, serials)),
-				Row("Registrar", Registrar(zone, seen)),
-			]);
+			rows.All(x => x.Pill == Pill("", Mark.Same)),
+			rows);
 	}
 
 	// the serials say nothing about a change made after they were looked up
