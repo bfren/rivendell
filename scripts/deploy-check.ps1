@@ -282,7 +282,7 @@ cp -p /tmp/conf.json ssl/conf.json
     Invoke-In 'check-provider' "dig +tries=1 +time=3 @$remote AXFR example.com || true" | Out-Null
     Invoke-In 'check-provider' "${axfr}:strange-key:$unused || true; ${axfr}:unused-key:$unused || true" | Out-Null
     $told = Invoke-In 'check-home' $check
-    Assert-That 'check finds a provider that uses no key' ($told -match "at $([regex]::Escape($provider)) asked for a zone without a key") $told
+    Assert-That 'check finds a provider that uses no key' ($told -match "at $([regex]::Escape($provider)) asked for example.com without a key") $told
     Assert-That 'check names a key that home does not have' ($told -match 'uses the key name strange-key,') $told
     Assert-That 'check names a key that Rivendell does not use' ($told -match 'with the key unused-key, but Rivendell') $told
 
@@ -318,7 +318,7 @@ httpd -p 80 -h /www
         $told = Invoke-In "check-$name" $check
         Assert-That "check finds the tunnel up at $name" ($told -match 'the tunnel is up') $told
         if ($name -eq 'home') { Assert-That 'and that the provider has copied the zone' ($told -match 'copied a zone with the key hetzner-xfr') $told }
-        if ($name -eq 'home') { Assert-That 'and forgets that it once used no key' ($told -notmatch 'without a key') $told }
+        if ($name -eq 'home') { Assert-That 'and forgets that it was refused before' ($told -notmatch 'without a key|unused-key') $told }
         else { Assert-That 'and nothing wrong' ($told -match 'Everything here works' -and $told -match 'home answers') $told }
     }
     $told = Invoke-In 'check-remote' 'cd /data/rivendell; ./rv check example.com 2>&1 || true'

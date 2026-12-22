@@ -25,9 +25,8 @@ def main [] {
     print "  provider NAME               at home: make a key with this name for any other provider, or show it again"
     print "  provider ADDRESS,ADDRESS    on the remote: let any other provider in"
     print "  check                       look for anything that is wrong, and say what to do about it"
-    print "  upgrade                     replace the files with this version's, and keep every key and setting"
     print ""
-    print "Run each as ./rv COMMAND, in /data/rivendell. The steps are in"
+    print "Run each as ./rv COMMAND, in /data/rivendell. The steps are here, and how to upgrade:"
     print "https://github.com/bfren/rivendell/blob/main/deploy/README.md"
 }
 
@@ -123,7 +122,7 @@ def "main provider" [
     }
 
     let old = open --raw $named
-    if $old =~ 'acl "secondaries"' { stop "These files are from an older version. Run ./rv upgrade first." }
+    if $old =~ 'acl "secondaries"' { stop "These files are from an older version. Upgrade them first, as deploy/README.md says." }
     # BIND ignores case in a key's name, and two files whose names differ only by case would define one key twice
     let provider = value $provider "hetzner, hurricane, or a name for another provider's key" $key_name | str lowercase
     if $provider not-in $providers {
@@ -183,7 +182,7 @@ def "main check" [] {
     exit 1
 }
 
-# Replace the files with this version's, and keep the keys and settings
+# Replace the files with this version's, and keep the keys and settings. It isn't in rv, which runs the old version
 def "main upgrade" [] {
     need_root
     let at_home = is_home

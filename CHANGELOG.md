@@ -6,7 +6,7 @@ All notable changes to Rivendell are listed here. The format follows [Keep a Cha
 
 ### Added
 
-- `./rv`, a helper for each machine, from the new `rivendell-setup` image. It makes the keys and settings, sets up Hetzner or Hurricane Electric and shows what to enter where, and upgrades the files. `./rv check` says what is wrong with a running system, such as a blocked port or a wrong key, and what to do about it ([#65](https://github.com/bfren/rivendell/issues/65)).
+- `./rv`, a helper for each machine, from the new `rivendell-setup` image. It makes the keys and settings, sets up Hetzner or Hurricane Electric and shows what to enter where. `./rv check` says what is wrong with a running system, such as a blocked port or a wrong key, and what to do about it ([#65](https://github.com/bfren/rivendell/issues/65)).
 
 ### Changed
 
