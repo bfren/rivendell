@@ -24,7 +24,7 @@
     <td class="text-end">
         {~@ if row.Actions is Some actions ~}
         <a class="btn btn-sm" href="{~ actions.EditUrl ~}">Edit</a>
-        <form class="d-inline" method="post" action="{~ actions.DeleteUrl ~}" hx-confirm="{~ actions.Confirm ~}">
+        <form class="d-inline" method="post" action="{~ actions.DeleteUrl ~}" hx-boost="true" hx-confirm="{~ actions.Confirm ~}">
             <button class="btn btn-sm btn-ghost-danger" type="submit">Delete</button>
         </form>
         {~@ /if ~}
