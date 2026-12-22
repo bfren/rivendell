@@ -4,6 +4,11 @@ All notable changes to Rivendell are listed here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+### Changed
+
+- The steps in [deploy/README.md](deploy/README.md) are in the order that they are done in, `deploy/home/` is now `deploy/rivendell/`, and `wg` and `keys` are now in `v`: see "Upgrading" there before updating from 0.1.0 ([#65](https://github.com/bfren/rivendell/issues/65)).
+- The files in `deploy/` and the docs use generic names: the machine that runs the relay is "the remote", not galadriel, and the Caddy example uses `rivendell.example.com` ([#65](https://github.com/bfren/rivendell/issues/65)).
+
 ## [0.1.0] - 2026-12-22
 
 The first release. Versions before 1.0 may change without notice. It runs on Merlin 1.0.0-rc.4 and Wrap 3.0.0-rc.4, and v1 follows once a real domain has run on it for a week ([design §10](docs/design.md#10-delivery)).

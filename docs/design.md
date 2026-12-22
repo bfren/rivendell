@@ -2,7 +2,7 @@
 
 *Draft 4 — 20 December 2026*
 
-Rivendell is a small, self-hosted web interface for managing authoritative DNS zones. Its zone editor works much like 1984 FreeDNS. The zones live on a **hidden primary** BIND server on the home network, which also signs them. They are served to the world only by external secondary providers (Hetzner and a second one, §3.5). Those providers reach home through a public relay (galadriel) that forwards packets and holds no DNS data of its own.
+Rivendell is a small, self-hosted web interface for managing authoritative DNS zones. Its zone editor works much like 1984 FreeDNS. The zones live on a **hidden primary** BIND server on the home network, which also signs them. They are served to the world only by external secondary providers (Hetzner and a second one, §3.5). Those providers reach home through a public relay that forwards packets and holds no DNS data of its own. The relay runs on a cloud server or any other machine with a public IPv4 address, called **the remote** here.
 
 Like the Hidden Valley, the source of truth is never visible from outside. Only its messengers are.
 
@@ -27,7 +27,7 @@ From a security review of the relay ([#34](https://github.com/bfren/rivendell/is
 ### Changes since draft 1
 
 - Signing now happens **at home**, with a signature policy tuned to outlast the secondaries' SOA expire.
-- Galadriel is reduced to **WireGuard + nftables + a health check**. It runs no BIND and holds no zones or keys.
+- The remote is reduced to **WireGuard + nftables + a health check**. It runs no BIND and holds no zones or keys.
 - Home BIND listens **only on the tunnel address, port 5353**.
 - Migration steps are generic, not tied to a specific domain.
 
@@ -72,38 +72,38 @@ From a security review of the relay ([#34](https://github.com/bfren/rivendell/is
 │                                     │                            │
 └─────────────────────────────────────┼────────────────────────────┘
                                       │ WireGuard (started from home)
-                                      │ only routes: galadriel + provider IPs
+                                      │ only routes: remote + provider IPs
                                       ▼
-                galadriel (public IPv4) — no DNS software
+                remote (public IPv4) — no DNS software
                 nftables: provider IPs → :53  ⇒  DNAT to 10.18.7.2:5353
-                          home → providers    ⇒  masquerade as galadriel
+                          home → providers    ⇒  masquerade as the remote
                 health check → ntfy if home stops answering
                                       │
                      ┌────────────────┴────────────────┐
                      ▼                                 ▼
               Hetzner DNS secondary              second provider (§3.5)
-              primary = galadriel IP, TSIG       primary = galadriel IP, TSIG
+              primary = remote IP, TSIG          primary = remote IP, TSIG
                      └──────────── NS at registrar ────┘
                                 (Namecheap, + DS)
 ```
 
-The providers believe their primary is galadriel. Every packet they send there is passed down the tunnel, and **home BIND answers it**. Galadriel never parses DNS. If home is off, the providers' requests get no reply, exactly as with a router port-forward to a switched-off server.
+The providers believe their primary is the remote. Every packet they send there is passed down the tunnel, and **home BIND answers it**. The remote never parses DNS. If home is off, the providers' requests get no reply, exactly as with a router port-forward to a switched-off server.
 
 ### Why this shape
 
 | Decision | Reason |
 |---|---|
 | Hidden primary + signer at home | One source of truth, with keys that never leave the house. |
-| Galadriel as packet forwarder, not a DNS server | It gives the providers a stable public address and hides the home IP (which may change), without exposing home or holding any state. With signing at home, a relaying BIND on galadriel would add nothing. |
-| No cache or relay copy on galadriel | The secondaries are the cache. They keep serving their full copy until SOA expire. A galadriel cache answering their SOA checks would reset their expire timers and keep them serving indefinitely, even after signatures lapse. |
+| The remote as packet forwarder, not a DNS server | It gives the providers a stable public address and hides the home IP (which may change), without exposing home or holding any state. With signing at home, a relaying BIND on the remote would add nothing. |
+| No cache or relay copy on the remote | The secondaries are the cache. They keep serving their full copy until SOA expire. A cache there answering their SOA checks would reset their expire timers and keep them serving indefinitely, even after signatures lapse. |
 | Database as source of truth; zone files rendered from it | This gives record IDs, history and restore, templates and validation before anything reaches BIND. It avoids the BIND journal and freeze/thaw that dynamic zones need. |
-| IPv4-only transfer path | Providers are configured with galadriel's IPv4 address. One address family keeps the forwarding rules and ACLs simple. (The providers still serve the zone over both IPv4 and IPv6.) |
+| IPv4-only transfer path | Providers are configured with the remote's IPv4 address. One address family keeps the forwarding rules and ACLs simple. (The providers still serve the zone over both IPv4 and IPv6.) |
 
 ### Data flow for one change
 
 1. User saves a record. The app validates it, bumps the serial, renders the zone file, runs `named-checkzone`, swaps the file into place atomically, stores a snapshot and commits.
-2. `rndc reload <zone>`. BIND re-signs the changed data inline and sends NOTIFY to each provider. NOTIFY leaves through the tunnel and is masqueraded as galadriel.
-3. Each provider queries galadriel for the SOA, then IXFR/AXFR. Galadriel DNATs this to home BIND, which answers with the signed zone.
+2. `rndc reload <zone>`. BIND re-signs the changed data inline and sends NOTIFY to each provider. NOTIFY leaves through the tunnel and is masqueraded as the remote.
+3. Each provider queries the remote for the SOA, then IXFR/AXFR. The remote DNATs this to home BIND, which answers with the signed zone.
 4. The status checker sees the new serial on every provider nameserver.
 
 ---
@@ -117,9 +117,9 @@ The providers believe their primary is galadriel. Every packet they send there i
 
 ### 3.2 WireGuard
 
-The tunnel's addresses are `10.18.7.1` (galadriel) and `10.18.7.2` (home). The configurations of both ends are in [`deploy/wireguard`](../deploy/wireguard). Home starts the tunnel, so galadriel's has no endpoint for it. Home sends only galadriel's tunnel address and the providers' addresses (for transfers and for NOTIFY, which can differ) through the tunnel: never galadriel's public address, which would make a routing loop, or everything.
+The tunnel's addresses are `10.18.7.1` (the remote) and `10.18.7.2` (home). The configurations of both ends are in [`deploy/wireguard`](../deploy/wireguard). Home starts the tunnel, so the remote's has no endpoint for it. Home sends only the remote's tunnel address and the providers' addresses (for transfers and for NOTIFY, which can differ) through the tunnel: never the remote's public address, which would make a routing loop, or everything.
 
-Both ends run `wg-quick` in a container, with nothing installed on either host. The files hold Hetzner's addresses, and the second provider's must be added (§3.5). Keep galadriel's `AllowedIPs` for home as narrow as it is here.
+Both ends run `wg-quick` in a container, with nothing installed on either host. The files hold Hetzner's addresses, and the second provider's must be added (§3.5). Keep the remote's `AllowedIPs` for home as narrow as it is here.
 
 Because the provider IPs are in home's `AllowedIPs`, two things follow:
 
@@ -130,11 +130,11 @@ So home BIND sees each provider's real IP, which keeps ACLs meaningful.
 
 #### Home's network and firewall
 
-The tunnel is a way into home from a public machine. Whoever controls galadriel holds its tunnel key and can forge the providers' addresses inside the tunnel. So the rule is: **the only thing the tunnel can reach is BIND on port 5353.**
+The tunnel is a way into home from a public machine. Whoever controls the remote holds its tunnel key and can forge the providers' addresses inside the tunnel. So the rule is: **the only thing the tunnel can reach is BIND on port 5353.**
 
 WireGuard, BIND and the app share one container's network (`network_mode: service:wg`). BIND can then listen on `10.18.7.2`, and the app can use rndc on loopback. No ports are published on the home host, so the tunnel can't reach the host or the LAN, and the LAN can't reach BIND or the app. Only Caddy reaches the app, over a Docker network that holds nothing else (§4.10).
 
-The rules loaded in that network are in [`deploy/home/rivendell.nft`](../deploy/home/rivendell.nft).
+The rules loaded in that network are in [`deploy/rivendell/rivendell.nft`](../deploy/rivendell/rivendell.nft).
 
 - **The filter is needed even though nothing else is published**, because the app listens in the same network and the tunnel could otherwise reach it.
 - **Load the rules before the tunnel starts**, and stop the container if they fail to load, as on the relay (§3.3).
@@ -143,18 +143,18 @@ The rules loaded in that network are in [`deploy/home/rivendell.nft`](../deploy/
 - **If the WireGuard container restarts, the other two must too**, because its network is a new one. Compose does this (`restart: true`) when it is Compose that restarts it, but Docker's own `docker restart` or restart policy doesn't. A reboot of the host is fine ([#36](https://github.com/bfren/rivendell/issues/36)).
 - **It uses a smaller build of the relay's image**, without the checks. `bfren/wireguard` isn't used at either end: it is a server that writes its own configuration, and it has no nftables ([#36](https://github.com/bfren/rivendell/issues/36)).
 
-### 3.3 Galadriel (forwarder only)
+### 3.3 The remote (forwarder only)
 
-The relay is one container, so galadriel needs only Docker and a kernel with WireGuard built in (Linux ≥ 5.6). The tunnel interface, the nftables table and the health check all live in the **container's own network**. Running it directly on the host was dropped: the host's other services and Docker's own rules would need a wider and more fragile rule set ([#34](https://github.com/bfren/rivendell/issues/34)).
+The relay is one container, so the remote needs only Docker and a kernel with WireGuard built in (Linux ≥ 5.6). The tunnel interface, the nftables table and the health check all live in the **container's own network**. Running it directly on the host was dropped: the host's other services and Docker's own rules would need a wider and more fragile rule set ([#34](https://github.com/bfren/rivendell/issues/34)).
 
 The files are in [`deploy/relay`](../deploy/relay): the rules are in [`rivendell.nft`](../deploy/relay/relay/etc/rivendell/rivendell.nft).
 
 - The table is `inet`, so its drop policies cover IPv6 as well. Nothing here uses IPv6.
-- The **masquerade** applies only to traffic home *starts*: NOTIFY, and the app's status checks of these addresses (§4.8). It makes NOTIFY come from galadriel's IP, which is the address the providers transfer from. Replies to forwarded requests are un-NATed by conntrack automatically.
+- The **masquerade** applies only to traffic home *starts*: NOTIFY, and the app's status checks of these addresses (§4.8). It makes NOTIFY come from the remote's IP, which is the address the providers transfer from. Replies to forwarded requests are un-NATed by conntrack automatically.
 - The **UDP limit** is there because a UDP source address can be forged, so anyone could send queries "from" a provider, and home would send the larger answers to it. TCP isn't limited, because its handshake proves the address. A flood can use up the allowance and delay the providers' SOA checks, but transfers use TCP. Home BIND limits its answers too (§3.4). The numbers are starting points.
 - **Hetzner Cloud firewall:** allow UDP 51820 from anywhere, TCP/UDP 53 from the `secondaries` addresses only, and SSH as now. Allow nothing to the relay's ports over IPv6.
-- Inbound: provider → galadriel:53 → Docker publishes it into the container → container nftables DNAT → WireGuard → home. With Docker's iptables publishing, external source IPs are preserved, so filtering on `@secondaries` still works inside the container (verify, §12).
-- Outbound NOTIFY: home → WireGuard → container masquerade → Docker masquerade → leaves from galadriel's IP.
+- Inbound: provider → remote:53 → Docker publishes it into the container → container nftables DNAT → WireGuard → home. With Docker's iptables publishing, external source IPs are preserved, so filtering on `@secondaries` still works inside the container (verify, §12).
+- Outbound NOTIFY: home → WireGuard → container masquerade → Docker masquerade → leaves from the remote's IP.
 - **Start-up** happens in this order, and the container stops if any step fails, so it never forwards packets without its rules:
   1. Check that every entry in `SECONDARIES`, and `HOME_TUNNEL_IP`, is an IPv4 address, that there is at least one secondary, and that `HOME_PORT` is a port.
   2. Write them to a file that the rules include, and load the rules.
@@ -164,11 +164,11 @@ The files are in [`deploy/relay`](../deploy/relay): the rules are in [`rivendell
 - **The check is a loop and not a cron job:** with only `NET_ADMIN`, the base image's cron runs no jobs, and doesn't say so ([#36](https://github.com/bfren/rivendell/issues/36)).
 - **ntfy:** alerts are sent with an access token (`Authorization: Bearer …`), read from `.env`. The topic must refuse anonymous reading and writing. Otherwise anyone who learns its address could read the alerts, or send a false "recovered".
 
-The same provider IP list appears in galadriel's nftables set, home's `AllowedIPs` and home BIND's ACLs. The app renders all three from its provider table on a *Providers → Config snippets* page, so they stay consistent. Galadriel's copy is pasted in by hand; it rarely changes.
+The same provider IP list appears in the remote's nftables set, home's `AllowedIPs` and home BIND's ACLs. The app renders all three from its provider table on a *Providers → Config snippets* page, so they stay consistent. The remote's copy is pasted in by hand; it rarely changes.
 
 ### 3.4 Home BIND (primary + signer)
 
-The configuration is [`deploy/home/named.conf`](../deploy/home/named.conf).
+The configuration is [`deploy/rivendell/named.conf`](../deploy/rivendell/named.conf).
 
 Rendered `zones.conf`, one block per zone:
 
@@ -199,18 +199,18 @@ Notes:
 
 ### 3.5 External secondaries
 
-**Every provider must support TSIG on transfers.** Without a key, the only check is the sender's address, and whoever controls galadriel can forge that in both directions:
+**Every provider must support TSIG on transfers.** Without a key, the only check is the sender's address, and whoever controls the remote can forge that in both directions:
 
 - They could copy a zone from home.
 - They could send the provider a **false zone**, and so change any record, including the CAA and ACME records that protect certificates (§5.3). For an unsigned zone, nothing would show it.
 
-With a key, galadriel can only delay or drop traffic. DNSSEC would also expose a false zone, but it comes later (v1.1), and it doesn't protect transfers.
+With a key, the remote can only delay or drop traffic. DNSSEC would also expose a false zone, but it comes later (v1.1), and it doesn't protect transfers.
 
 | | Hetzner DNS (Hetzner Console) |
 |---|---|
-| Set-up | Create a *secondary* zone. Primary = galadriel IPv4, port 53. TSIG `hetzner-xfr` (hmac-sha256). Scriptable via Cloud API (`mode: secondary`). |
+| Set-up | Create a *secondary* zone. Primary = the remote's IPv4 address, port 53. TSIG `hetzner-xfr` (hmac-sha256). Scriptable via Cloud API (`mode: secondary`). |
 | Pulls from | Hetzner secondary NS addresses (confirm) |
-| Auth | TSIG + source IP (galadriel firewall) |
+| Auth | TSIG + source IP (the remote's firewall) |
 | NS names to publish | As shown in the Console for the secondary zone (docs list ns1.first-ns.de, robotns2.second-ns.de, robotns3.second-ns.com; confirm) |
 | Constraint | The zone's NS records must include Hetzner's nameservers. |
 | Pre-signed DNSSEC | Unverified: test in Phase 0 |
@@ -511,7 +511,7 @@ How the checks work:
 - **The registrar's nameservers** are the ones the parent zone lists. A resolver is used only to find the parent's servers. It can't be asked for the list itself, because it can return the zone's own NS records, which would match even when the registrar is out of date. For the same reason, a parent server that also serves the zone, and so answers from it, gives ?.
 - **Home BIND's address** is the setting `Rivendell__HomeServer`.
 
-An **ntfy** alert fires if any provider is stale for more than an hour, a reload is pending, or signatures have less than 7 days left. (Alerts about home itself being down come from galadriel, §3.3.)
+An **ntfy** alert fires if any provider is stale for more than an hour, a reload is pending, or signatures have less than 7 days left. (Alerts about home itself being down come from the remote, §3.3.)
 
 ### 4.9 Screens
 
@@ -542,7 +542,7 @@ How the pages work ([#16](https://github.com/bfren/rivendell/issues/16)):
 
 ### 4.10 Auth and request safety
 
-- Caddy (LAN-only hostname, e.g. `rivendell.bfn.sh`) uses forward-auth to Authentik. The app can be reached only over a Docker network that it shares with Caddy and nothing else (§3.2), so the identity headers can't be forged from elsewhere.
+- Caddy (LAN-only hostname, e.g. `rivendell.example.com`) uses forward-auth to Authentik. The app can be reached only over a Docker network that it shares with Caddy and nothing else (§3.2), so the identity headers can't be forged from elsewhere.
 - The app serves HTTP only, because Caddy handles HTTPS. Merlin uses `CreateSlimBuilder`, which leaves Kestrel's HTTPS support out, and adding it with `UseKestrelHttpsConfiguration()` makes the binary about a third bigger (10.8 MB to 14.6 MB). So a local `launchSettings.json`, which git ignores, must have only an `http://` address, or the app won't start ([#12](https://github.com/bfren/rivendell/pull/12)).
 - A change sent by another site is refused (`Hook.Csrf()`), because the browser adds the user's sign-in to it by itself. The check reads the `Sec-Fetch-Site` header, or `Origin` from an older browser, so there is no token, cookie or key to keep. A GET is never refused, so a GET must not change anything. Behind Caddy the app sees HTTP, so a browser too old to send `Sec-Fetch-Site` over HTTPS gets a 403: forwarded headers would fix that, but every current browser sends it.
 - Single user means no roles. The app simply refuses requests without the proxy identity header, `X-authentik-username` unless `Rivendell__UserHeader` names another. Caddy must remove that header from what browsers send. Only `/healthz` answers without it.
@@ -567,28 +567,28 @@ The app started on ASP.NET Core minimal APIs and RazorSlices, and moved to [Merl
 ### 5.1 Home IP (v1)
 
 - **Detection (IPv4).** Every 60 s Rivendell asks the relay, at `http://10.18.7.1:8080`, which address home's tunnel comes from. The relay answers with the output of `wg show wg-rivendell endpoints`.
-  - It listens only inside the tunnel, so WireGuard authenticates both ends and galadriel has no public web service.
+  - It listens only inside the tunnel, so WireGuard authenticates both ends and the remote has no public web service.
   - The relay must run the command for each request, not keep a copy. The request itself arrives through the tunnel, so WireGuard has already seen home's current address by then.
-  - An address that isn't public counts as a failed check. It would mean that Docker on galadriel had hidden the real one (§12).
+  - An address that isn't public counts as a failed check. It would mean that Docker on the remote had hidden the real one (§12).
   - The relay is a public machine, so its answer isn't trusted: the app waits 5 s at most, reads 1 kB at most and follows no redirects.
   - The address is the setting `Rivendell__Relay`.
 - **IPv4 only.** No AAAA record needs DDNS, and neither the tunnel nor the app's container can see home's IPv6 address (§3.2). If one ever does, a script on the home host could send the address to the app instead ([#37](https://github.com/bfren/rivendell/issues/37)).
-- **Trust.** Galadriel still decides which address is published, so whoever controls it could send visitors elsewhere. §5.3 stops them getting certificates for those names.
+- **Trust.** The remote still decides which address is published, so whoever controls it could send visitors elsewhere. §5.3 stops them getting certificates for those names.
 - **Debounce:** an address counts when it is the same as the last one seen, which is kept in the database. So a new address needs two checks, but after a restart one is enough if it hasn't changed. A failed check in between changes nothing.
 - **Update:** every record with `ddns = 'home'` gets the new address. A single publish request is queued per affected zone. One that can't be published is logged and tried again at the next check, and doesn't stop the others.
 - **Restoring an earlier version** (§4.9) also brings back the home address of that time. So each check must compare every DDNS record with the home IP, and not only act when the IP changes.
 - **TTL:** 300 s is suggested for DDNS records (§4.6). End-to-end, a change usually reaches the providers within two minutes, and resolvers within TTL + 1 minute.
 - **Editing a record** keeps the address it has in the database, unless another was typed, because home's address may have changed since the form was opened. One typed into a DDNS record is published, until the next check that finds home's address.
 - AAAA records marked as DDNS are left alone. They are not deleted, and the editor no longer offers DDNS for them.
-- A home IP change doesn't affect publishing at all. The tunnel re-establishes from home (keepalive), and the providers only ever see galadriel's address.
+- A home IP change doesn't affect publishing at all. The tunnel re-establishes from home (keepalive), and the providers only ever see the remote's address.
 
 ### 5.2 Other clients (later, optional)
 
-A dyndns2-compatible `/nic/update` endpoint, exposed only through galadriel and proxied over the tunnel to the app. Each record has its own token (stored hashed), with rate limiting. This would need an extra forwarding rule and a small reverse proxy on galadriel, and an exception to the rule that the tunnel reaches only BIND (§3.2). The rest of the UI stays LAN-only.
+A dyndns2-compatible `/nic/update` endpoint, exposed only through the remote and proxied over the tunnel to the app. Each record has its own token (stored hashed), with rate limiting. This would need an extra forwarding rule and a small reverse proxy on the remote, and an exception to the rule that the tunnel reaches only BIND (§3.2). The rest of the UI stays LAN-only.
 
 ### 5.3 Certificates for DDNS names
 
-Rivendell doesn't request certificates. Caddy does, through [docker-caddy-proxy](https://github.com/bfren/docker-caddy-proxy), which automates the DNS challenge. Whoever controls galadriel could point a DDNS name at their own server and pass the HTTP challenge. CAA records ([RFC 8657](https://www.rfc-editor.org/rfc/rfc8657)) stop that, and Let's Encrypt has [honoured them since December 2022](https://community.letsencrypt.org/t/enabling-acme-caa-account-and-method-binding/189588). So each zone that holds DDNS records gets:
+Rivendell doesn't request certificates. Caddy does, through [docker-caddy-proxy](https://github.com/bfren/docker-caddy-proxy), which automates the DNS challenge. Whoever controls the remote could point a DDNS name at their own server and pass the HTTP challenge. CAA records ([RFC 8657](https://www.rfc-editor.org/rfc/rfc8657)) stop that, and Let's Encrypt has [honoured them since December 2022](https://community.letsencrypt.org/t/enabling-acme-caa-account-and-method-binding/189588). So each zone that holds DDNS records gets:
 
 ```
 @  CAA  0 issue "letsencrypt.org; validationmethods=dns-01; accounturi=https://acme-v02.api.letsencrypt.org/acme/acct/<id>"
@@ -597,7 +597,7 @@ Rivendell doesn't request certificates. Caddy does, through [docker-caddy-proxy]
 - **Every certificate in the zone must then use the DNS challenge and that account.** The proxy uses the HTTP challenge by default, so set `BF_PROXY_ACME_CHALLENGE=dns`, or `"challenge": "dns"` for each domain. A name whose certificate comes from elsewhere needs a CAA record of its own.
 - **Each host name needs an `_acme-challenge` CNAME** in Rivendell, pointing to a zone that Hetzner hosts as primary (the proxy's `BF_PROXY_DNS_OVERRIDE_ZONE`). The proxy creates the challenge records through Hetzner's API, which can't write to Rivendell's own zones, because they are secondary there.
 - **If the proxy's ACME account is replaced**, change the `accounturi` too, or renewals fail.
-- This works only because every provider uses TSIG (§3.5). Otherwise galadriel could forge the CAA record as well.
+- This works only because every provider uses TSIG (§3.5). Otherwise the remote could forge the CAA record as well.
 
 ---
 
@@ -643,11 +643,11 @@ The UI enforces the order. The DS is never shown as "ready" until every provider
 | Rendered zone files / `zones.conf` | home volume | not needed (re-renderable from DB) |
 | DNSSEC keys (`key-directory`) | **home only** | **restic to Storage Box: essential** |
 | TSIG keys, one per provider (`hetzner-xfr`, …) | home + the provider | password manager |
-| ntfy access token | `.env` on galadriel | regenerate if lost |
+| ntfy access token | `.env` on the remote | regenerate if lost |
 | `rndc` key | home (app + BIND) | regenerate if lost |
 | WireGuard private keys | each host | regenerate if lost |
 
-Generate TSIG and rndc keys with `tsig-keygen -a hmac-sha256 <name>`. `.gitignore` leaves out `*.key`, `deploy/**/keys/`, `deploy/**/wg/` and `deploy/**/*.env`.
+Generate TSIG and rndc keys with `tsig-keygen -a hmac-sha256 <name>`. `.gitignore` leaves out `*.key`, everything mounted from `deploy/*/v/`, `deploy/**/keys/`, `deploy/**/wg/` and `deploy/**/*.env`.
 
 ---
 
@@ -655,13 +655,13 @@ Generate TSIG and rndc keys with `tsig-keygen -a hmac-sha256 <name>`. `.gitignor
 
 | Failure | What happens | Mitigation |
 |---|---|---|
-| Home down / broadband outage | No edits or DDNS. Providers keep serving the signed zone for up to 28 days (SOA expire); signatures stay valid ≥ 30 days. | Galadriel health check → ntfy |
+| Home down / broadband outage | No edits or DDNS. Providers keep serving the signed zone for up to 28 days (SOA expire); signatures stay valid ≥ 30 days. | The remote's health check → ntfy |
 | Home IP changes | Tunnel re-establishes; providers unaffected; DDNS republishes | §5 |
-| Galadriel down | Providers can't refresh. They keep serving until expire; no updates reach them in the meantime | Monitoring; galadriel holds no state, so rebuild from `deploy/relay` |
-| Galadriel compromised | The attacker can stop updates reaching the providers, and choose the address of DDNS records. They can't reach anything at home except BIND (§3.2), change other records (§3.5) or get certificates (§5.3). | Rebuild galadriel with new WireGuard keys; check the DDNS records |
+| The remote down | Providers can't refresh. They keep serving until expire; no updates reach them in the meantime | Monitoring; the remote holds no state, so rebuild from `deploy/relay` |
+| The remote compromised | The attacker can stop updates reaching the providers, and choose the address of DDNS records. They can't reach anything at home except BIND (§3.2), change other records (§3.5) or get certificates (§5.3). | Rebuild the remote with new WireGuard keys; check the DDNS records |
 | Bad data published | `named-checkzone` blocks syntax and integrity errors; semantic mistakes fixed via History → Restore | Snapshots on every publish |
 | A provider stale or broken | Others keep answering; resolvers retry | Status pills + ntfy; remove its NS at the registrar if prolonged |
-| Provider changes its transfer IPs | Its transfers are dropped by galadriel's firewall | Status shows it stale; update provider config, re-paste snippets |
+| Provider changes its transfer IPs | Its transfers are dropped by the remote's firewall | Status shows it stale; update provider config, re-paste snippets |
 | DNSSEC keys lost | Zone bogus until the DS is replaced | Back up `key-directory`; documented emergency procedure |
 | DS at parent but zone unsigned | Zone bogus | Lifecycle state machine (§6.2) |
 | Outage longer than 28 days | Secondaries stop answering (SERVFAIL); still not bogus, as signatures outlive expire | Raise expire (and the signature timers) if long absences are expected |
@@ -676,7 +676,7 @@ Inventory first: for each domain, record its registrar, current DNS host, DNSSEC
 2. **Import:** paste the current zone (e.g. from FreeDNS's *axfr* view) into Rivendell → preview → save. Start unsigned, with both providers.
 3. **Hetzner secondary:** create it; Rivendell's status shows Hetzner in sync. Compare answers between the old host and Hetzner record by record (a "compare with live" check in the app).
 4. **Registrar:** set NS to the **Hetzner names only**. Wait for the old delegation to age out (parent NS TTL plus the old host's NS TTL, often 1 day).
-5. **Second provider:** add the zone there as a secondary of galadriel. If the zone is currently a FreeDNS *primary*, delete it from FreeDNS, but **only after step 4**. FreeDNS warns that a deleted zone still delegated to its nameservers can be claimed by any other FreeDNS user.
+5. **Second provider:** add the zone there as a secondary of the remote. If the zone is currently a FreeDNS *primary*, delete it from FreeDNS, but **only after step 4**. FreeDNS warns that a deleted zone still delegated to its nameservers can be claimed by any other FreeDNS user.
 6. **Registrar:** NS = both providers' names. Check the status pills.
 7. **DDNS:** retire whatever updates the old host and flag those records `ddns = 'home'`. Add the CAA record and the `_acme-challenge` names (§5.3).
 8. **DNSSEC:** after a week of stable running, follow §6.2.
@@ -687,7 +687,7 @@ Inventory first: for each domain, record its registrar, current DNS host, DNSSEC
 
 ### v1 (as soon as possible): enough to move domains off their current host
 
-- **Phase 0, plumbing:** relay container on galadriel, WireGuard, home BIND on `10.18.7.2:5353`, a hand-written test zone on a spare domain, Hetzner and the second provider pulling through galadriel, galadriel health check → ntfy, simulated home outage. Answers every §12 item except the DNSSEC ones.
+- **Phase 0, plumbing:** relay container on the remote, WireGuard, home BIND on `10.18.7.2:5353`, a hand-written test zone on a spare domain, Hetzner and the second provider pulling through the remote, the remote's health check → ntfy, simulated home outage. Answers every §12 item except the DNSSEC ones.
 - **App:**
   - Zones and records CRUD for A, AAAA, CNAME, MX, TXT, SRV and CAA, with validation.
   - Publish pipeline, NS generation, `zones.conf` rendering.
@@ -730,7 +730,7 @@ Hetzner Cloud API provisioning; editing TLSA, SSHFP, HTTPS and delegation NS/DS;
 | Data access | Microsoft.Data.Sqlite + hand-written mapping |
 | DNS checks | `dig` |
 | Signing | At home (§6) |
-| Relay | galadriel, single container, no DNS software (§3.3) |
+| Relay | on the remote, single container, no DNS software (§3.3) |
 | Providers | Only those that support TSIG (§3.5) |
 | Home network | WireGuard, BIND and the app share one container network, and the tunnel reaches only BIND (§3.2) |
 | Home IP | Asked of the relay, inside the tunnel; IPv4 only (§5.1) |
@@ -750,7 +750,7 @@ Hetzner Cloud API provisioning; editing TLSA, SSHFP, HTTPS and delegation NS/DS;
 Phase 0 must confirm each of these.
 
 - [ ] Hetzner secondary zones: exact NS names to publish and the **source IPs of their SOA/AXFR queries** (the docs list secondary NS addresses, but not explicitly as transfer sources).
-- [ ] Hetzner accepts NOTIFY arriving from galadriel's IP (masqueraded), keyed with TSIG.
+- [ ] Hetzner accepts NOTIFY arriving from the remote's IP (masqueraded), keyed with TSIG.
 - [ ] Hetzner serves a **pre-signed** zone correctly (DNSKEY, RRSIG, NSEC intact).
 - [ ] Second provider: **TSIG on transfers**, and the algorithm; whether it accepts a NOTIFY signed with the key; which NS names serve secondary zones; source IPs of their transfers; whether they react to NOTIFY, at which IP and how often; pre-signed DNSSEC served correctly.
 - [ ] 1984: whether slave zones support TSIG. If not, it can't be used (§3.5).
@@ -758,7 +758,7 @@ Phase 0 must confirm each of these.
 - [x] BIND: `also-notify { <ip> key "<name>"; }`, and `notify-source 10.18.7.2` with the tunnel route. *Confirmed 20 December 2026 with BIND 9.20.30 at both ends (`scripts/deploy-check.ps1`): NOTIFY arrives from the relay's address, signed with the key.*
 - [ ] `rndc zonestatus` output fields for inline-signed zones (unsigned vs signed serial).
 - [x] `named-checkzone` flags that restrict integrity checks to in-zone data (no network). *`-i local`. The default, `full`, looks up the targets of MX, SRV and NS records outside the zone. Confirmed 19 December 2026 with BIND 9.20.30, and tested in `Tests.Rivendell.Bind`.*
-- [ ] Relay container: provider source IPs survive Docker's port publishing (iptables DNAT, not the userland proxy), so the `@secondaries` filter works inside the container. The same for UDP 51820, or the relay would report the wrong home address (§5.1). *Both hold between two local Docker hosts (20 December 2026, `scripts/deploy-check.ps1`); galadriel itself is still to be checked.*
+- [ ] Relay container: provider source IPs survive Docker's port publishing (iptables DNAT, not the userland proxy), so the `@secondaries` filter works inside the container. The same for UDP 51820, or the relay would report the wrong home address (§5.1). *Both hold between two local Docker hosts (20 December 2026, `scripts/deploy-check.ps1`); the remote itself is still to be checked.*
 - [x] The rules at both ends (§3.2, §3.3), with real WireGuard and BIND 9.20.30 in local containers. *Confirmed 20 December 2026. A provider's queries and transfers reach BIND, and other addresses get no answer. From the relay, the app and other ports in home's network can't be reached. Caddy reaches only the app. NOTIFY and status checks leave from the relay's address. The relay reports home's new port at once after it changes. A flood of 1,151 queries from one port in 3 s is cut to 99, but all of one got through with the limit after the established rule.*
 - [x] The health check's test (§3.3). *Confirmed 20 December 2026 with dig 9.20.30: it passes when home answers, and fails when BIND refuses, when BIND is stopped and when home is gone.*
 - [x] The relay's hardening. *Confirmed 20 December 2026: `bfren/alpine-s6` starts with only `NET_ADMIN` and with `no-new-privileges`, and can then load rules and make a WireGuard interface. With a read-only root it fails.*
