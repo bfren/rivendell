@@ -18,6 +18,9 @@ internal sealed class PublishFixture : IDisposable
 	internal static readonly DateTimeOffset Now =
 		new(2026, 12, 19, 12, 0, 0, TimeSpan.Zero);
 
+	internal static readonly IPAddress Primary =
+		IPAddress.Parse("198.51.100.1");
+
 	private readonly DirectoryInfo folder =
 		Directory.CreateTempSubdirectory("rivendell-tests-");
 
@@ -36,10 +39,16 @@ internal sealed class PublishFixture : IDisposable
 	internal BindPaths Paths =>
 		new(Path.Combine(folder.FullName, "bind"));
 
+	/// <summary>
+	/// Gets the folder of the keys that were made before the app made them.
+	/// </summary>
+	internal string Keys =>
+		Path.Combine(folder.FullName, "keys");
+
 	internal PublishDeps Deps { get; set; }
 
-	private Settings Settings =>
-		new(Database, Paths.Directory, new(IPAddress.Loopback, 5353), new("http://127.0.0.1:1"));
+	internal Settings Settings =>
+		new(Database, Paths.Directory, new(IPAddress.Loopback, 5353), new("http://127.0.0.1:1"), Primary, Keys);
 
 	/// <summary>
 	/// Gets the dependencies of the zone, record and provider pages, with the same database, files and tools.
@@ -96,7 +105,7 @@ internal sealed class PublishFixture : IDisposable
 			? (await WriteAsync(tx => ProviderStore.SaveAsync(tx, Hetzner with { Id = 0 }, Ct))).AssertOk()
 			: saved[0];
 		return new(
-			With(Rec(-1, "www", "A", "192.0.2.1")) with { Name = Name(name), Serial = 0, Providers = [provider] },
+			With(Rec(-1, "www", "A", "192.0.2.1")) with { Name = Name(name), Serial = 0, Providers = [Use(provider)] },
 			PublishReason.Import);
 	}
 
@@ -152,7 +161,7 @@ internal sealed class PublishFixture : IDisposable
 		var providers = (await Db.ReadAsync(Database, tx => ProviderStore.AllAsync(tx, Ct), Ct)).AssertOk();
 		var zones = (await Deps.Zones(Ct)).AssertOk();
 		var state = providers
-			.Select(x => $"{x.Name} {string.Join(' ', x.NsNames)} {string.Join(' ', x.TransferIps)} {x.TsigKey}")
+			.Select(x => $"{x.Name} {string.Join(' ', x.NsNames)} {string.Join(' ', x.TransferIps)}")
 			.ToList();
 		foreach (var zone in zones)
 		{

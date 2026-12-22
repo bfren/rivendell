@@ -1,6 +1,7 @@
 // Rivendell: Unit Tests
 // Copyright (c) bfren - licensed under https://mit.bfren.dev/2026
 
+using System.Net;
 using Rivendell.Data;
 using Rivendell.Domain;
 using static Rivendell.App.Tests.PublishFixture;
@@ -24,7 +25,7 @@ public class EditProviderTests
 		var otherText = fixture.ZoneText("example.net");
 
 		// Act
-		var result = await fixture.PublishAsync(new EditProvider(com.Providers[0].Id, NewNameserverAndKey));
+		var result = await fixture.PublishAsync(new EditProvider(com.Providers[0].Provider.Id, NewDetails));
 
 		// Assert
 		var published = result.AssertOk();
@@ -34,15 +35,14 @@ public class EditProviderTests
 		{
 			var saved = await fixture.LoadAsync(zone.Id);
 			Assert.Equal(zone.Serial + 1, saved.Serial);
-			Assert.Equal("ns9.example.net.", Assert.Single(saved.Providers[0].NsNames).Value);
+			Assert.Equal("ns9.example.net.", Assert.Single(saved.Providers[0].Provider.NsNames).Value);
 			Assert.Equal(["provider", "import"], (await fixture.HistoryAsync(zone.Id)).Select(x => x.Reason));
 			Assert.Equal(ZoneFile.Render(saved), fixture.ZoneText(zone.Name.Value.TrimEnd('.')));
 		}
 
 		Assert.Equal(other.Serial, (await fixture.LoadAsync(other.Id)).Serial);
 		Assert.Equal(otherText, fixture.ZoneText("example.net"));
-		Assert.Contains("new-xfr", fixture.ConfText());
-		Assert.DoesNotContain("hetzner-xfr", fixture.ConfText());
+		Assert.Contains("also-notify { 192.0.2.9 key \"hetzner-xfr\"; };", fixture.ConfText());
 		Assert.Equal(
 			[
 				"named-checkzone", "named-checkzone", "named-checkconf",
@@ -84,7 +84,7 @@ public class EditProviderTests
 		};
 
 		// Act
-		var result = await fixture.PublishAsync(new EditProvider(zone.Providers[0].Id, NewNameserverAndKey));
+		var result = await fixture.PublishAsync(new EditProvider(zone.Providers[0].Provider.Id, NewDetails));
 
 		// Assert
 		Assert.Equal("it is broken", result.AssertFailure().ToString());
@@ -130,7 +130,7 @@ public class EditProviderTests
 		};
 
 		// Act
-		var result = await fixture.PublishAsync(new EditProvider(zone.Providers[0].Id, NewNameserverAndKey));
+		var result = await fixture.PublishAsync(new EditProvider(zone.Providers[0].Provider.Id, NewDetails));
 
 		// Assert
 		Assert.Equal("it is broken", result.AssertOk().NotReloaded.AssertSome().ToString());
@@ -163,7 +163,7 @@ public class EditProviderTests
 		using var fixture = await PublishFixture.CreateAsync();
 		var zone = await fixture.AddAsync();
 		var before = await fixture.StateAsync();
-		var id = zone.Providers[0].Id;
+		var id = zone.Providers[0].Provider.Id;
 
 		// Act
 		var refused = await fixture.PublishAsync(new EditProvider(id, _ => R.Fail("no")));
@@ -176,8 +176,8 @@ public class EditProviderTests
 	}
 
 	// changes both the zone files and zones.conf
-	private static Result<Provider> NewNameserverAndKey(Provider provider) =>
-		provider with { NsNames = [Name("ns9.example.net")], TsigKey = "new-xfr" };
+	private static Result<Provider> NewDetails(Provider provider) =>
+		provider with { NsNames = [Name("ns9.example.net")], NotifyIps = [IPAddress.Parse("192.0.2.9")] };
 
 	private static async Task<Provider> SaveAsync(PublishFixture fixture, Provider provider) =>
 		(await fixture.WriteAsync(tx => ProviderStore.SaveAsync(tx, provider with { Id = 0 }, Ct))).AssertOk();
@@ -188,7 +188,7 @@ public class EditProviderTests
 	private static async Task<Zone> AddWithAsync(PublishFixture fixture, string name, params Provider[] providers)
 	{
 		var add = await fixture.NewZoneAsync(name);
-		var zone = add.Zone with { Providers = [.. providers] };
+		var zone = add.Zone with { Providers = [.. providers.Select(x => Use(x))] };
 		var published = (await fixture.PublishAsync(add with { Zone = zone })).AssertOk();
 		fixture.Calls.Clear();
 		return published.Zones[0];

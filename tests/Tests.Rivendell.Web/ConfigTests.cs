@@ -2,6 +2,7 @@
 // Copyright (c) bfren - licensed under https://mit.bfren.dev/2026
 
 using Microsoft.Extensions.Configuration;
+using Wrap.Extensions;
 
 namespace Rivendell.Web.Tests;
 
@@ -33,6 +34,23 @@ public class ConfigTests
 	[InlineData("file:///etc/passwd")]
 	public void A_Relay_That_Can_Not_Be_Read_Stops_The_App(string value) =>
 		Assert.Throws<InvalidOperationException>(() => Config.ReadSettings(With(value, "Relay")));
+
+	[Theory]
+	[InlineData(null, "")]
+	[InlineData("", "")]
+	[InlineData("192.0.2.1", "192.0.2.1")]
+	public void The_Primary_Address_Is_Read_If_There_Is_One(string? value, string expected) =>
+		Assert.Equal(
+			expected,
+			Config.ReadSettings(With(value, "PrimaryAddress")).PrimaryAddress.Match(
+				fNone: () => "", fSome: x => x.ToString()));
+
+	[Theory]
+	[InlineData("<remote-ipv4>")] // not filled in
+	[InlineData("2001:db8::1")]
+	[InlineData("192.0.2")]
+	public void A_Primary_Address_That_Can_Not_Be_Read_Stops_The_App(string value) =>
+		Assert.Throws<InvalidOperationException>(() => Config.ReadSettings(With(value, "PrimaryAddress")));
 
 	private static IConfigurationRoot With(string? value, string key = "HomeServer") =>
 		new ConfigurationBuilder()

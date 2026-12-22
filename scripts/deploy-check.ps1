@@ -10,7 +10,8 @@
       - the setup image makes files that work, and finds a key that is in the wrong place;
       - the relay stops if a setting is missing or wrong, or its firewall can't be loaded;
       - Caddy and bfren/caddy-proxy reach the app, which refuses a user name that a browser sent;
-      - a provider gets a new zone, with its key, and is told of a change;
+      - a zone added only through the app, with a key that the app made, is copied by a provider, which is told of a
+        change;
       - the app sees that both home and the provider are up to date;
       - nobody else gets an answer, and a provider without the key gets no zone;
       - the tunnel reaches nothing at home but BIND;
@@ -158,7 +159,6 @@ try {
     $relayKey = & $key 'remote' 'remote'
     Invoke-In 'check-home' @"
 $setup home --remote-key $relayKey --remote-ip $remote
-$setup provider hetzner-xfr
 cd /data/rivendell
 docker compose up -d --no-build --wait
 
@@ -262,35 +262,46 @@ cp -p /tmp/conf.json ssl/conf.json
         (Invoke-WebRequest "$base$Path" -Method Post -Body $Form -Headers $user -SkipHttpErrorCheck).Content
     }
     $saved = Send-Form '/providers/new' @{
-        name = 'Hetzner'; nameservers = 'ns1.example.net'; 'ns-addresses' = $provider
-        'transfer-ips' = $provider; 'notify-ips' = $provider; 'tsig-key' = 'hetzner-xfr'
+        kind = 'Other'; name = 'Pretend'; nameservers = 'ns1.example.net'; 'ns-addresses' = $provider
+        'transfer-ips' = $provider; 'notify-ips' = $provider
     }
-    Assert-That 'a provider can be added' ($saved -match 'hetzner-xfr') $saved
+    Assert-That 'a provider can be added' ($saved -match 'Pretend') $saved
+    $saved = Send-Form '/providers/new' @{ kind = 'Hetzner' }
+    Assert-That 'and so can Hetzner, with nothing to fill in' ($saved -match 'robotns2.second-ns.de') $saved
     $saved = Send-Form '/zones/new' @{ name = 'example.com'; providers = '1' }
     Assert-That 'BIND loads a new zone' ($saved -match 'example.com' -and $saved -notmatch 'BIND has not been told yet') $saved
+    $paste = [Net.WebUtility]::HtmlDecode($saved)
+    $keyName = [regex]::Match($paste, 'data-copy="([0-9a-f-]{36}\.example\.com)"').Groups[1].Value
+    $secret = [regex]::Match($paste, 'data-copy="([A-Za-z0-9+/]{43}=)"').Groups[1].Value
+    Assert-That 'and its page shows what to paste at the provider' `
+        ($keyName -and $secret -and $paste -match "data-copy=""$([regex]::Escape($remote))""" -and $paste -match "rv provider $([regex]::Escape($provider))") $paste
+    $modes = Invoke-In 'check-home' 'cd /data/rivendell/v && stat -c "%a %n" bind/zones.conf data/rivendell.db'
+    Assert-That 'and nobody else can read the secret' ($modes -match '640 bind/zones.conf' -and $modes -match '600 data/rivendell.db') $modes
+
+    # Hetzner sets the name of its key, which has the remote's address in it
+    $saved = [Net.WebUtility]::HtmlDecode((Send-Form '/zones/new' @{ name = 'example.org'; providers = '2' }))
+    Assert-That "Hetzner's key has the remote's address in its name" ($saved -match "data-copy=""example\.org\.$([regex]::Escape($remote))""") $saved
 
     # what someone would run when it doesn't work, for each of the mistakes that it must explain (#65)
     $check = 'cd /data/rivendell; ./rv check 2>&1 || true'
-    $lost = Invoke-In 'check-home' "cd /data/rivendell; mv v/keys/hetzner-xfr.key .; $check; mv hetzner-xfr.key v/keys/"
-    Assert-That 'check finds a key that is in the wrong place' `
-        ($lost -match 'hetzner-xfr.key is in the wrong place' -and $lost -match 'uses the key hetzner-xfr') $lost
+    $lost = Invoke-In 'check-home' "cd /data/rivendell; cp -p v/keys/rndc.key copy.key; $check; rm copy.key"
+    Assert-That 'check finds a key that is in the wrong place' ($lost -match 'copy.key is in the wrong place') $lost
     $axfr = "dig +tries=1 +time=3 @$remote AXFR example.com -y hmac-sha256"
-    Invoke-In 'check-home' "$setup provider unused-key" | Out-Null
-    Invoke-In 'check-home' 'cd /data/rivendell && docker compose restart bind' | Out-Null
-    $unused = [regex]::Match((Invoke-In 'check-home' 'cat /data/rivendell/v/keys/unused-key.key'), 'secret "([^"]+)"').Groups[1].Value
+    # the key of another zone
+    $unusedName = "example.org.$remote"
+    $unused = [regex]::Match($saved, 'data-copy="([A-Za-z0-9+/]{43}=)"').Groups[1].Value
     Wait-For 'home answers again' 'check-provider' "dig +short +tries=1 +time=2 @$remote SOA example.com" 'ns1.example.net'
     # one at a time, because only the last refusal for a zone is shown
     Invoke-In 'check-provider' "dig +tries=1 +time=3 @$remote AXFR example.com || true" | Out-Null
     $told = Invoke-In 'check-home' $check
     Assert-That 'check finds a provider that uses no key' ($told -match "at $([regex]::Escape($provider)) asked for example.com without a key") $told
-    Invoke-In 'check-provider' "${axfr}:strange-key:$unused || true; ${axfr}:unused-key:$unused || true" | Out-Null
+    Invoke-In 'check-provider' "${axfr}:strange-key:$unused || true; ${axfr}:${unusedName}:$unused || true" | Out-Null
     $told = Invoke-In 'check-home' $check
     Assert-That 'check names a key that home does not have' ($told -match 'uses the key name strange-key,') $told
-    Assert-That 'check names a key that Rivendell does not use' ($told -match 'with the key unused-key, but Rivendell') $told
+    Assert-That 'check names a key that Rivendell does not use' ($told -match "with the key $([regex]::Escape($unusedName)), but Rivendell") $told
 
     Write-Host '== The provider' -ForegroundColor Cyan
-    $tsig = Invoke-In 'check-home' 'cat /data/rivendell/v/keys/hetzner-xfr.key'
-    $secret = [regex]::Match($tsig, 'secret "([^"]+)"').Groups[1].Value
+    $tsig = "key ""$keyName"" { algorithm hmac-sha256; secret ""$secret""; };"
     Invoke-In 'check-provider' @"
 mkdir -p /zones /www/cgi-bin
 chown named /zones
@@ -300,7 +311,7 @@ options {
     directory "/zones"; pid-file none; listen-on { $provider; }; listen-on-v6 { none; };
     recursion no; dnssec-validation no; notify no;
 };
-zone "example.com" { type secondary; file "example.com"; primaries { $remote key "hetzner-xfr"; }; };
+zone "example.com" { type secondary; file "example.com"; primaries { $remote key "$keyName"; }; };
 END
 named -u named -L /tmp/named.log
 cat > /www/cgi-bin/ntfy <<'END'
@@ -319,27 +330,27 @@ httpd -p 80 -h /www
     foreach ($name in 'home', 'remote') {
         $told = Invoke-In "check-$name" $check
         Assert-That "check finds the tunnel up at $name" ($told -match 'the tunnel is up') $told
-        if ($name -eq 'home') { Assert-That 'and that the provider has copied the zone' ($told -match 'copied a zone with the key hetzner-xfr') $told }
-        if ($name -eq 'home') { Assert-That 'and forgets that it was refused before' ($told -notmatch 'without a key|unused-key') $told }
+        if ($name -eq 'home') { Assert-That 'and that the provider has copied the zone' ($told -match "copied a zone with the key $([regex]::Escape($keyName))") $told }
+        if ($name -eq 'home') { Assert-That 'and forgets that it was refused before' ($told -notmatch "without a key|$([regex]::Escape($unusedName))") $told }
         else { Assert-That 'and nothing wrong' ($told -match 'Everything here works' -and $told -match 'home answers') $told }
     }
     $told = Invoke-In 'check-remote' 'cd /data/rivendell; ./rv check example.com 2>&1 || true'
     Assert-That 'check finds a zone that home has' ($told -match 'home answers for example.com') $told
     $told = Invoke-In 'check-remote' 'cd /data/rivendell; ./rv check other.example 2>&1 || true'
     Assert-That 'check says that home does not have a zone' ($told -match "Home doesn't answer for other.example") $told
-    Assert-That "NOTIFY comes from the remote's address, with the key" ($log -match [regex]::Escape($remote) -and $log -match 'hetzner-xfr') $log
+    Assert-That "NOTIFY comes from the remote's address, with the key" ($log -match [regex]::Escape($remote) -and $log -match [regex]::Escape($keyName)) $log
 
     # the app asks home and the provider directly, and not through the tunnel (design §3.3)
     $end = (Get-Date).AddSeconds(90)
     do {
         Start-Sleep -Seconds 2
         $page = [Net.WebUtility]::HtmlDecode((Invoke-WebRequest "$base/" -Headers $user).Content)
-        $seen = $page -match 'Home ✓' -and $page -match 'Hetzner 1/1 ✓'
+        $seen = $page -match 'Home ✓' -and $page -match 'Pretend 1/1 ✓'
     } while (-not $seen -and (Get-Date) -lt $end)
     Assert-That 'the app sees that home and the provider are up to date' $seen $page
 
     $axfr = "dig +tries=1 +time=3 @$remote AXFR example.com"
-    $withKey = "$axfr -y hmac-sha256:hetzner-xfr:$secret"
+    $withKey = "$axfr -y hmac-sha256:${keyName}:$secret"
     Assert-That 'a transfer with the key works' ((Invoke-In 'check-provider' $withKey) -match '192\.0\.2\.1')
     Assert-That 'a transfer without the key is refused' ((Invoke-In 'check-provider' "$axfr || true") -match 'Transfer failed')
     foreach ($query in $withKey, "dig +tries=1 +time=3 @$remote SOA example.com", "dig +tcp +tries=1 +time=3 @$remote SOA example.com") {

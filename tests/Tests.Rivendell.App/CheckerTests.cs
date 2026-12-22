@@ -19,7 +19,7 @@ public class CheckerTests
 		IPAddress.Parse("192.0.2.53");
 
 	private static readonly Zone Example =
-		With() with { Providers = [Hetzner with { NsAddresses = [Address] }] };
+		With() with { Providers = [Use(Hetzner with { NsAddresses = [Address] })] };
 
 	[Fact]
 	public async Task Every_Zone_Is_Checked_At_The_Start_And_Failed_Lookups_Are_Kept()

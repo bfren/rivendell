@@ -28,7 +28,7 @@ public class ProviderStoreTests
 		using var db = await TestDb.CreateAsync();
 		var saved = await SaveAsync(db, Hetzner with { Id = 0 });
 
-		var changed = saved with { Name = "Hetzner DNS", TransferIps = [], TsigKey = "new-xfr" };
+		var changed = saved with { Name = "Hetzner DNS", TransferIps = [], Kind = ProviderKind.HurricaneElectric };
 		await SaveAsync(db, changed);
 
 		var all = (await db.ReadAsync(tx => ProviderStore.AllAsync(tx, TestDb.Ct))).AssertOk();
@@ -77,7 +77,7 @@ public class ProviderStoreTests
 	// records compare an ImmutableArray by reference, so compare the lists by their items
 	private static void AssertSame(Provider expected, Provider actual)
 	{
-		Assert.Equal((expected.Id, expected.Name, expected.TsigKey), (actual.Id, actual.Name, actual.TsigKey));
+		Assert.Equal((expected.Id, expected.Name, expected.Kind), (actual.Id, actual.Name, actual.Kind));
 		Assert.Equal(expected.NsNames, actual.NsNames);
 		Assert.Equal(expected.NsAddresses, actual.NsAddresses);
 		Assert.Equal(expected.TransferIps, actual.TransferIps);

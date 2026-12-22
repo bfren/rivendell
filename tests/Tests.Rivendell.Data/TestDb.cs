@@ -54,12 +54,13 @@ internal sealed class TestDb : IDisposable
 	internal async Task<Zone> SaveAsync(Zone zone, DateTimeOffset now = default)
 	{
 		var known = (await ReadAsync(tx => ProviderStore.AllAsync(tx, Ct))).AssertOk();
-		var providers = new List<Provider>();
-		foreach (var provider in zone.Providers)
+		var providers = new List<ZoneProvider>();
+		foreach (var (provider, key) in zone.Providers)
 		{
-			providers.Add(
+			providers.Add(new(
 				known.FirstOrDefault(x => x.Name == provider.Name)
-				?? (await WriteAsync(tx => ProviderStore.SaveAsync(tx, provider with { Id = 0 }, Ct))).AssertOk());
+					?? (await WriteAsync(tx => ProviderStore.SaveAsync(tx, provider with { Id = 0 }, Ct))).AssertOk(),
+				key));
 		}
 
 		var ready = zone with { Providers = [.. providers] };

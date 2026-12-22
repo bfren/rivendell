@@ -11,12 +11,14 @@
     <None Include="..\..\src\Rivendell.Web\wwwroot\**" LinkBase="wwwroot" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
-  <!-- The files that name the images, so that DeployTests can compare them with the version. -->
+  <!-- The files that name the images, so that DeployTests can compare them with the version, and those that name the providers' addresses. -->
   <ItemGroup>
     <None Include="..\..\Version" Link="Version" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\deploy\README.md" Link="deploy\README.md" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\deploy\primary\docker-compose.yml" Link="deploy\primary\docker-compose.yml" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\deploy\setup\rv" Link="deploy\setup\rv" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\deploy\setup\setup.nu" Link="deploy\setup\setup.nu" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\deploy\relay\.env.example" Link="deploy\relay\.env.example" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\deploy\relay\docker-compose.yml" Link="deploy\relay\docker-compose.yml" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 

@@ -44,21 +44,27 @@ internal static class Zones
 
 	internal static readonly Provider Hetzner = new(
 		Id: 1,
+		ProviderKind.Hetzner,
 		Name: "Hetzner",
 		NsNames: [Name("ns1.first-ns.de"), Name("robotns2.second-ns.de")],
 		NsAddresses: [],
 		TransferIps: [IPAddress.Parse("213.239.242.238")],
-		NotifyIps: [IPAddress.Parse("213.239.242.238"), IPAddress.Parse("213.133.100.103")],
-		TsigKey: "hetzner-xfr");
+		NotifyIps: [IPAddress.Parse("213.239.242.238"), IPAddress.Parse("213.133.100.103")]);
 
 	internal static readonly Provider FreeDns = new(
 		Id: 2,
+		ProviderKind.Other,
 		Name: "1984",
 		NsNames: [Name("ns0.1984.is")],
 		NsAddresses: [],
 		TransferIps: [IPAddress.Parse("93.95.224.6")],
-		NotifyIps: [IPAddress.Parse("93.95.224.6")],
-		TsigKey: "1984-xfr");
+		NotifyIps: [IPAddress.Parse("93.95.224.6")]);
+
+	/// <summary>
+	/// A provider as a zone uses it, with a key.
+	/// </summary>
+	internal static ZoneProvider Use(Provider provider, string key = "", string secret = "c2VjcmV0c2VjcmV0") =>
+		new(provider, new(key.Length > 0 ? key : provider.Name.ToLowerInvariant() + "-xfr", secret));
 
 	internal static DomainName Name(string name) =>
 		DomainName.Parse(name).AssertOk();
@@ -74,6 +80,6 @@ internal static class Zones
 			DefaultTtl: 3600,
 			Soa: new(Name("hostmaster.example.com"), 3600, 600, 2419200, 300),
 			Dnssec: DnssecState.Off,
-			Providers: [Hetzner, FreeDns],
+			Providers: [Use(Hetzner), Use(FreeDns)],
 			Records: [.. records]);
 }

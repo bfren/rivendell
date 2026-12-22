@@ -29,8 +29,6 @@ public sealed class BindContainer : IAsyncLifetime
 			dnssec-validation no;
 			notify no;
 		};
-		key "hetzner-xfr" { algorithm hmac-sha256; secret "c2VjcmV0c2VjcmV0"; };
-		key "1984-xfr" { algorithm hmac-sha256; secret "c2VjcmV0c2VjcmV0"; };
 		dnssec-policy "rivendell" { keys { csk lifetime unlimited algorithm ecdsap256sha256; }; };
 		""";
 

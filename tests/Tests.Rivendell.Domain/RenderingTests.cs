@@ -89,7 +89,7 @@ public class RenderingTests
 		Zone[] zones =
 		[
 			With(),
-			With() with { Name = Name("another.example"), Providers = [FreeDns], Dnssec = DnssecState.Secure },
+			With() with { Name = Name("another.example"), Providers = [Use(FreeDns)], Dnssec = DnssecState.Secure },
 		];
 
 		// Act
@@ -98,6 +98,10 @@ public class RenderingTests
 		// Assert
 		Assert.Equal(
 			Lf("""
+                key "1984-xfr" { algorithm hmac-sha256; secret "c2VjcmV0c2VjcmV0"; };
+
+                key "hetzner-xfr" { algorithm hmac-sha256; secret "c2VjcmV0c2VjcmV0"; };
+
                 zone "another.example" {
                     type primary;
                     file "/var/lib/rivendell/bind/zones/another.example.db";
@@ -139,7 +143,7 @@ public class RenderingTests
 	public void ZonesConf_Needs_Only_A_Key_To_Allow_Transfers()
 	{
 		// Arrange
-		var zone = With() with { Providers = [FreeDns with { TransferIps = [], NotifyIps = [] }] };
+		var zone = With() with { Providers = [Use(FreeDns with { TransferIps = [], NotifyIps = [] })] };
 
 		// Act
 		var result = ZonesConf.Render([zone], new("/bind"));
@@ -149,31 +153,85 @@ public class RenderingTests
 		Assert.Contains("also-notify {  };\n", result);
 	}
 
-	// BIND ignores case in key names, so named-checkconf refuses the second as a duplicate (#41)
 	[Fact]
-	public void RenderCheck_Defines_A_Key_Once_When_Its_Case_Differs()
+	public void Two_Zones_At_One_Provider_Each_Use_Only_Their_Own_Key()
 	{
 		// Arrange
-		var zone = With() with { Providers = [Hetzner, FreeDns with { TsigKey = "HETZNER-xfr" }] };
+		Zone[] zones =
+		[
+			With() with { Providers = [Use(FreeDns, "com-key", "YQ==")] },
+			With() with { Name = Name("example.org"), Providers = [Use(FreeDns, "org-key", "Yg==")] },
+		];
 
 		// Act
-		var result = ZonesConf.RenderCheck([zone], "/bind/zones.conf.tmp");
+		var result = ZonesConf.Render(zones, new("/bind"));
 
 		// Assert
-		Assert.Single(result.Split('\n'), x => x.StartsWith("key ", StringComparison.Ordinal));
+		var blocks = result.Split("zone \"");
+		Assert.Contains("key \"com-key\" { algorithm hmac-sha256; secret \"YQ==\"; };\n", blocks[0]);
+		Assert.Contains("key \"org-key\" { algorithm hmac-sha256; secret \"Yg==\"; };\n", blocks[0]);
+		Assert.Contains("allow-transfer { key \"com-key\"; };", blocks[1]);
+		Assert.Contains("also-notify { 93.95.224.6 key \"com-key\"; };", blocks[1]);
+		Assert.DoesNotContain("org-key", blocks[1]);
+		Assert.Contains("allow-transfer { key \"org-key\"; };", blocks[2]);
+		Assert.DoesNotContain("com-key", blocks[2]);
+	}
+
+	// whoever controls the relay can forge an address, so a transfer must never depend on one alone (#41)
+	[Fact]
+	public void A_Provider_Without_A_Key_Can_Not_Copy_The_Zone()
+	{
+		// Act
+		var result = ZonesConf.Render([With() with { Providers = [new(FreeDns, TsigKey.NotMade)] }], new("/bind"));
+
+		// Assert
+		Assert.Contains("allow-transfer {  };\n", result);
+		Assert.Contains("also-notify {  };\n", result);
+	}
+
+	// BIND refuses the whole configuration if it names a key that isn't defined, and then every later change too (#69)
+	[Fact]
+	public void A_Key_With_No_Secret_Is_Not_Named()
+	{
+		// Act
+		var result = ZonesConf.Render(
+			[With() with { Providers = [Use(Hetzner), new(FreeDns, new("lost-key", M.None))] }], new("/bind"));
+
+		// Assert
+		Assert.Contains("allow-transfer { key \"hetzner-xfr\"; };", result);
+		Assert.DoesNotContain("lost-key", result);
+	}
+
+	// BIND ignores case in key names, so it would refuse the second as a duplicate (#41). One with another secret is
+	// kept, so that it does
+	[Theory]
+	[InlineData("YQ==", 1)]
+	[InlineData("Yg==", 2)]
+	public void A_Key_That_Two_Zones_Share_Is_Defined_Once(string secret, int count)
+	{
+		// Arrange
+		Zone[] zones =
+		[
+			With() with { Providers = [Use(Hetzner, "shared", "YQ==")] },
+			With() with { Name = Name("example.org"), Providers = [Use(Hetzner, "SHARED", secret)] },
+		];
+
+		// Act
+		var result = ZonesConf.Render(zones, new("/bind"));
+
+		// Assert
+		Assert.Equal(count, result.Split('\n').Count(x => x.StartsWith("key ", StringComparison.Ordinal)));
 	}
 
 	[Fact]
-	public void RenderCheck_Defines_Each_Key_Once_And_Includes_The_File()
+	public void RenderCheck_Defines_The_Policy_And_Includes_The_File()
 	{
 		// Act
-		var result = ZonesConf.RenderCheck([With(), With()], "/bind/zones.conf.tmp");
+		var result = ZonesConf.RenderCheck("/bind/zones.conf.tmp");
 
 		// Assert
 		Assert.Equal(
 			Lf("""
-                key "hetzner-xfr" { algorithm hmac-sha256; secret "AAAA"; };
-                key "1984-xfr" { algorithm hmac-sha256; secret "AAAA"; };
                 dnssec-policy "rivendell" { keys { csk lifetime unlimited algorithm ecdsap256sha256; }; };
                 include "/bind/zones.conf.tmp";
 

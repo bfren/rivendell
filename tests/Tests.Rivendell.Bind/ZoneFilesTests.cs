@@ -54,6 +54,34 @@ public sealed class ZoneFilesTests : IDisposable
 		Assert.False(File.Exists(ZonePath));
 	}
 
+	// the file holds the keys, and BIND reads it as another user in the same group (#69)
+	[Fact]
+	public async Task Nobody_But_The_Group_Can_Read_The_Configuration()
+	{
+		if (OperatingSystem.IsWindows()) // the analyser only understands this, and not SkipWhen
+		{
+			Assert.Skip("Windows has no file modes.");
+			return;
+		}
+
+		// Arrange: as the last version left them
+		await File.WriteAllTextAsync(Paths.ConfPath, "", Ct);
+		await File.WriteAllTextAsync(Paths.ConfPath + ".tmp", "", Ct);
+		await File.WriteAllTextAsync(Paths.ConfPath + ".prev", "", Ct);
+
+		// Act: twice, so that the previous file has keys in it too
+		foreach (var zone in new[] { With(), With() with { Name = Name("example.org") } })
+		{
+			(await ZoneFiles.PutConfAsync(
+				Paths, (_, _, _) => R.Wrap(new ProcessOutput(0, "", "")).AsTask(), [zone], Ct)).AssertOk();
+		}
+
+		// Assert
+		const UnixFileMode expected = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead;
+		Assert.Equal(expected, File.GetUnixFileMode(Paths.ConfPath));
+		Assert.Equal(expected, File.GetUnixFileMode(Paths.ConfPath + ".prev"));
+	}
+
 	// BIND is another user in the same group, and writes its signed copies and journals beside the zone files (#28)
 	[Fact]
 	public async Task The_Zones_Folder_Can_Be_Written_To_By_The_Group()

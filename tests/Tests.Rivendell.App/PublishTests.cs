@@ -60,13 +60,40 @@ public class PublishTests
 
 		// Act
 		var result = await fixture.PublishAsync(
-			new EditZone(zone.Id, x => x with { Providers = [.. x.Providers, other] }, PublishReason.Edit));
+			new EditZone(zone.Id, x => x with { Providers = [.. x.Providers, new(other, TsigKey.NotMade)] }, PublishReason.Edit));
 
 		// Assert
-		result.AssertOk();
-		Assert.Contains("key \"1984-xfr\";", fixture.ConfText());
+		// the new provider's key is made with the change, and the other keeps its own
+		var keys = result.AssertOk().Zones[0].Providers.Select(x => x.Key).ToArray();
+		Assert.Equal(zone.Providers[0].Key, keys[0]);
+		Assert.Matches("^[0-9a-f-]{36}\\.example\\.com$", keys[1].Name);
+		Assert.Equal(32, Convert.FromBase64String(keys[1].Secret.AssertSome()).Length);
+		Assert.Contains(
+			$"key \"{keys[1].Name}\" {{ algorithm hmac-sha256; secret \"{keys[1].Secret.AssertSome()}\"; }};\n",
+			fixture.ConfText());
+		Assert.Contains($"allow-transfer {{ key \"hetzner-xfr\"; key \"{keys[1].Name}\"; }};", fixture.ConfText());
 		Assert.Contains("IN NS ns0.1984.is.\n", fixture.ZoneText());
 		Assert.Contains("rndc reconfig", fixture.Calls);
+	}
+
+	[Fact]
+	public async Task A_Key_That_Can_Not_Be_Made_Stops_The_Change()
+	{
+		// Arrange
+		using var fixture = await PublishFixture.CreateAsync();
+		var zone = await fixture.AddAsync();
+		var (zoneText, confText) = (fixture.ZoneText(), fixture.ConfText());
+		var other = (await fixture.WriteAsync(tx => ProviderStore.SaveAsync(tx, FreeDns with { Id = 0 }, Ct)))
+			.AssertOk();
+		fixture.Deps = fixture.Deps with { MakeKey = (_, _) => R.Fail("no key") };
+
+		// Act
+		var result = await fixture.PublishAsync(new EditZone(
+			zone.Id, x => x with { Providers = [.. x.Providers, new(other, TsigKey.NotMade)] }, PublishReason.Edit));
+
+		// Assert
+		Assert.Equal("no key", result.AssertFailure().ToString());
+		await fixture.AssertUnchangedAsync(zone, zoneText, confText);
 	}
 
 	[Fact]
@@ -76,7 +103,7 @@ public class PublishTests
 		using var fixture = await PublishFixture.CreateAsync();
 		var zone = await fixture.AddAsync();
 		var old = zone.Providers[0];
-		(await fixture.PublishAsync(new EditProvider(old.Id, x => x with { NsNames = [Name("ns9.example.net")] })))
+		(await fixture.PublishAsync(new EditProvider(old.Provider.Id, x => x with { NsNames = [Name("ns9.example.net")] })))
 			.AssertOk();
 
 		// Act
@@ -175,8 +202,8 @@ public class PublishTests
 		var (zoneText, confText) = (fixture.ZoneText(), fixture.ConfText());
 		fixture.Broken.Add(tool);
 
-		// Act: a new key changes zones.conf, so both checks run
-		var provider = zone.Providers[0] with { TsigKey = "new-xfr" };
+		// Act: a new address changes zones.conf, so both checks run
+		var provider = zone.Providers[0].Provider with { NotifyIps = [] };
 		(await fixture.WriteAsync(tx => ProviderStore.SaveAsync(tx, provider, Ct))).AssertOk();
 		var result = await fixture.PublishAsync(SetAddress(zone, "192.0.2.2"));
 
@@ -193,7 +220,7 @@ public class PublishTests
 		using var fixture = await PublishFixture.CreateAsync();
 		var zone = await fixture.AddAsync();
 		var (zoneText, confText) = (fixture.ZoneText(), fixture.ConfText());
-		var provider = zone.Providers[0] with { TsigKey = "new-xfr" };
+		var provider = zone.Providers[0].Provider with { NotifyIps = [] };
 		(await fixture.WriteAsync(tx => ProviderStore.SaveAsync(tx, provider, Ct))).AssertOk();
 		var swapped = "";
 		fixture.Deps = fixture.Deps with
