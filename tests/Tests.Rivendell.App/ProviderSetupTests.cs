@@ -28,12 +28,13 @@ public class ProviderSetupTests
 		Assert.IsType<Done<FormModel>>(added.AssertOk());
 		Assert.Single(Assert.IsType<Again<FormModel>>(again.AssertOk()).Page.Problems);
 		var setup = Assert.Single(settings.Setups);
-		var secret = Pasted(setup)["TSIG secret"];
+		var secret = setup.Steps.SelectMany(x => x.Values).Single(x => x.Label == "TSIG secret").Value;
 		Assert.Equal(
 			[
 				("Command", "./rv check example.com"), ("Zone", "example.com"), ("Primary (master)", "198.51.100.1"),
 				("Port", "53"), ("TSIG key name", "example.com.198.51.100.1"), ("TSIG algorithm", "hmac-sha256"),
-				("TSIG secret", secret), ("Command", "./rv check"),
+				("TSIG secret", secret), ("Command", "./rv check"), ("Nameserver", "ns1.first-ns.de"),
+				("Nameserver", "robotns2.second-ns.de"), ("Nameserver", "robotns3.second-ns.com"),
 			],
 			setup.Steps.SelectMany(x => x.Values).Select(x => (x.Label, x.Value)));
 		Assert.Contains($"key \"example.com.198.51.100.1\" {{ algorithm hmac-sha256; secret \"{secret}\"; }};", fixture.ConfText());
@@ -57,6 +58,31 @@ public class ProviderSetupTests
 
 		// Assert: first, because a provider may try to copy the zone as soon as it is added there
 		Assert.Equal(command, setup.Steps[0].Values[0].Value);
+	}
+
+	// Hurricane Electric refuses a zone until its nameservers are listed at the registrar. Any other provider must copy
+	// the zone before it is listed, or it would be asked for a zone that it doesn't have (#112)
+	[Theory]
+	[InlineData("HurricaneElectric", true, "ns1.he.net", "ns2.he.net", "ns3.he.net", "ns4.he.net", "ns5.he.net")]
+	[InlineData("Hetzner", false, "ns1.first-ns.de", "robotns2.second-ns.de", "robotns3.second-ns.com")]
+	[InlineData("Other", false, "ns.example.net")]
+	public async Task Nameservers_Go_In_At_The_Registrar_Before_The_Zone_Is_Added_Only_At_Hurricane_Electric(
+		string kind,
+		bool before,
+		params string[] nameservers)
+	{
+		// Arrange
+		using var fixture = await PublishFixture.CreateAsync();
+		var (zone, _) = await AddWithAsync(fixture, kind);
+
+		// Act
+		var steps = (await ZoneForms.SettingsAsync(zone.Id, fixture.Editor, Ct)).AssertOk().Setups[0].Steps;
+
+		// Assert
+		var registrar = Assert.Single(steps, x => x.Values.Any(v => v.Label == "Nameserver"));
+		var add = Assert.Single(steps, x => x.Values.Any(v => v.Label == "Zone"));
+		Assert.Equal(nameservers, registrar.Values.Select(x => x.Value));
+		Assert.Equal(before ? steps.IndexOf(add) - 1 : steps.Length - 1, steps.IndexOf(registrar));
 	}
 
 	// the relay would drop what it sends from an address that isn't let in (#67)
@@ -399,9 +425,6 @@ public class ProviderSetupTests
 		var zone = Assert.Single((await fixture.Editor.Zones(Ct)).AssertOk());
 		return (await ZoneForms.SettingsAsync(zone.Id, fixture.Editor, Ct)).AssertOk();
 	}
-
-	private static Dictionary<string, string> Pasted(ProviderSetup setup) =>
-		setup.Steps.SelectMany(x => x.Values).Where(x => x.Label != "Command").ToDictionary(x => x.Label, x => x.Value);
 
 	private static FormValues Values(params (string Key, string Value)[] fields) =>
 		new(fields.ToImmutableDictionary(x => x.Key, x => x.Value));
