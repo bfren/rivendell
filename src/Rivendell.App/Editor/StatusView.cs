@@ -55,7 +55,7 @@ public static class StatusView
 		[
 			Pill("Home ", Home(zone, serials).Mark),
 			.. zone.Providers.Select(x => ProviderPill(x.Provider, serials)),
-			Pill("Registrar ", Registrar(zone, seen).Mark),
+			RegistrarPill("Registrar ", Registrar(zone, seen).Mark),
 		];
 	}
 
@@ -68,11 +68,12 @@ public static class StatusView
 	internal static StatusCard Card(Zone zone, Maybe<Observation> seen)
 	{
 		var serials = Serials(zone, seen);
+		var registrar = Registrar(zone, seen);
 		ImmutableArray<StatusRow> rows =
 		[
 			Row("Home", Home(zone, serials)),
 			.. zone.Providers.SelectMany(x => Nameservers(x.Provider, serials)),
-			Row("Registrar", Registrar(zone, seen)),
+			new("Registrar", RegistrarPill("", registrar.Mark), registrar.Details),
 		];
 		return new(
 			seen.Match(
@@ -163,11 +164,19 @@ public static class StatusView
 	private static StatusRow Row(string name, (Mark Mark, ImmutableArray<string> Details) found) =>
 		new(name, Pill("", found.Mark), found.Details);
 
+	// it has no serial to be out of date, and differs for as long as a migration takes (#134)
+	private static StatusPill RegistrarPill(string label, Mark mark) =>
+		mark == Mark.Different
+			? Pill(label, mark) with { Meaning = "different" }
+			: Pill(label, mark);
+
+	// each has its own symbol, for those who can't tell the colours apart
 	private static StatusPill Pill(string label, Mark mark) =>
 		mark switch
 		{
 			Mark.Same => new(label + "✓", "up to date", "bg-green-lt"),
-			Mark.Different => new(label + "✗", "different", "bg-yellow-lt"),
+			Mark.Different => new(label + "!", "out of date", "bg-yellow-lt"),
+			Mark.NotServed => new(label + "✗", "not served", "bg-red-lt"),
 			_ => new(label + "?", "not known", "bg-secondary-lt"),
 		};
 }
