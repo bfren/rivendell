@@ -4,10 +4,21 @@ All notable changes to Rivendell are listed here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+### Added
+
+- `./rv upgrade VERSION` upgrades a machine with one command: it gets the images, backs up, replaces the files, starts the new version and checks it. From 0.2.0, see [Upgrading](deploy/README.md#upgrading) ([#88](https://github.com/bfren/rivendell/issues/88)).
+
 ### Changed
 
+- The versions and the remote's address are in `.env` on each machine, which an upgrade keeps. Changes of your own to `docker-compose.yml` go in `docker-compose.override.yml`, which it never touches ([#88](https://github.com/bfren/rivendell/issues/88)).
+- `./rv check` ends by saying whether everything works, and tells warnings and what it couldn't check from real problems ([#88](https://github.com/bfren/rivendell/issues/88)).
+- The helper works in any folder, and in one without Rivendell's files it says how to find the right one ([#88](https://github.com/bfren/rivendell/issues/88)).
 - Every copy icon is faint until it is pointed at, also in the steps for a provider, and has no background ([#89](https://github.com/bfren/rivendell/issues/89)).
 - A record's full name is copied without its final dot ([#89](https://github.com/bfren/rivendell/issues/89)).
+
+### Fixed
+
+- `./rv check` no longer takes home for the remote if there is a `.env`, and so says that the tunnel is down when it isn't ([#88](https://github.com/bfren/rivendell/issues/88)).
 
 ## [0.2.0] - 2026-12-23
 

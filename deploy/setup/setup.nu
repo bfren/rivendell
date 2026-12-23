@@ -1,4 +1,4 @@
-# Makes and checks the files that Rivendell needs on each machine. /data/rivendell is mounted at /rivendell.
+# Makes and checks the files that Rivendell needs on each machine. Its folder there is mounted at /rivendell.
 #
 # It never replaces a key or a value that is already there, so every command can be run again.
 
@@ -9,6 +9,12 @@ const named = "/rivendell/named.conf"
 const env_file = "/rivendell/.env"
 const zones_conf = "/rivendell/v/bind/zones.conf"
 const compose = "/rivendell/docker-compose.yml"
+const backups = "/rivendell/backups"
+# What an upgrade replaces in each folder, from the folder of the same machine in deploy/
+const files = {
+    home: {from: "primary", names: [docker-compose.yml named.conf rivendell.nft]}
+    remote: {from: "relay", names: [docker-compose.yml]}
+}
 
 const octet = '(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)'
 const wg_key = '^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$'
@@ -22,8 +28,10 @@ def main [] {
     print "  provider hurricane          on the remote: let Hurricane Electric in"
     print "  provider ADDRESS,ADDRESS    on the remote: let any other provider in. Hetzner is let in already"
     print "  check                       look for anything that is wrong, and say what to do about it"
+    print "  check DOMAIN                on the remote: the same, and whether home answers for that domain"
+    print "  upgrade VERSION             back up, change to that version, start it and check it"
     print ""
-    print "Run each as ./rv COMMAND, in /data/rivendell. The steps are here, and how to upgrade:"
+    print "Run each as ./rv COMMAND, in Rivendell's folder. The steps are here:"
     print "https://github.com/bfren/rivendell/blob/main/deploy/README.md"
 }
 
@@ -40,9 +48,10 @@ def "main home" [
     --remote-ip: string     # The remote's public IPv4 address
 ] {
     need_root
-    if ($env_file | path exists) { stop "This folder has the remote's files in it. Run 'remote' here, not 'home'." }
+    if (find_role) == "remote" { stop "This folder has the remote's files in it. Run 'remote' here, not 'home'." }
 
-    for file in [docker-compose.yml named.conf rivendell.nft] { add_file $"primary/($file)" $file "644" }
+    for file in $files.home.names { add_file $"primary/($file)" $file "644" }
+    add_settings home "644"
     add_file rv rv "755"
     folders [v v/keys v/named] "0:0" "755"
     folders [v/data v/bind] "1000:1000" "755"
@@ -55,9 +64,7 @@ def "main home" [
     fill "<remote-ipv4>" $remote_ip "The remote's public IPv4 address" (ip_pattern)
     # Rivendell needs it too: the names of keys for Hetzner have it in them. The remote may have moved since last time
     let address = remote_address
-    open --raw $compose
-    | str replace --regex 'Rivendell__PrimaryAddress=\S+' $"Rivendell__PrimaryAddress=($address)"
-    | save --force --raw $compose
+    write_env REMOTE_IP $address
     print "\nHome's files are ready."
 }
 
@@ -69,10 +76,10 @@ def "main remote" [
     --ntfy-token: string    # The token for that topic
 ] {
     need_root
-    if ($named | path exists) { stop "This folder has home's files in it. Run 'home' here, not 'remote'." }
+    if (find_role) == "home" { stop "This folder has home's files in it. Run 'home' here, not 'remote'." }
 
     add_file "relay/docker-compose.yml" "docker-compose.yml" "644"
-    add_file "relay/.env.example" ".env" "600"
+    add_settings remote "600"
     add_file rv rv "755"
     folders [v] "0:0" "755"
     let public = tunnel_key "relay.conf.example" "<remote-private>"
@@ -88,7 +95,7 @@ def "main remote" [
 
     print "\nThe remote's files are ready. These must reach this machine from the internet:"
     print "  UDP 51820, and TCP and UDP 53"
-    print $"Its own address is (read_env (open --raw $env_file) RELAY_IP). If its public one is different, it is behind"
+    print $"Its own address is (read_env (settings) RELAY_IP). If its public one is different, it is behind"
     print "NAT, so forward those ports to it as well as allowing them in the cloud provider's firewall."
 }
 
@@ -97,7 +104,7 @@ def "main provider" [
     provider?: string   # hetzner, hurricane, or the addresses of another
 ] {
     need_root
-    if (is_home) {
+    if (role) == "home" {
         stop "Rivendell makes the keys itself. In your browser, add the provider and choose it for a zone. The zone's page
 then says what to do. This command is only for the remote."
     }
@@ -120,6 +127,7 @@ def remote_address []: nothing -> string {
 }
 
 def endpoint []: nothing -> any {
+    if not ($tunnel | path exists) { return null }
     open --raw $tunnel | parse --regex '(?m)^\s*Endpoint\s*=\s*(?<it>\S+):\d+' | get --optional 0.it
 }
 
@@ -130,59 +138,93 @@ def find_address [host: string]: nothing -> any {
     $answer.stdout | lines | where $it =~ (ip_pattern) | get --optional 0
 }
 
+# Until 0.2.0 it was in docker-compose.yml
 def kept_address []: nothing -> any {
+    let kept = read_env (settings) REMOTE_IP
+    if $kept != "" { return $kept }
+    if not ($compose | path exists) { return null }
     open --raw $compose | parse --regex 'Rivendell__PrimaryAddress=(?<it>[0-9.]+)' | get --optional 0.it
 }
 
-# Look for mistakes in the files
+# Look for mistakes in the files. It fails only if it can't look, and rv counts the lines by how they start
 def "main check" [] {
     need_root
-    let problems = if (is_home) { check_home } else { check_remote }
-    if ($problems | is-empty) {
-        print "ok:      the files are right"
-        return
-    }
+    let role = role
+    let problems = if $role == "home" { check_home } else { check_remote }
     for problem in $problems { print $"PROBLEM: ($problem)" }
-    exit 1
+    if ($problems | is-empty) { print "ok:      the files are right" }
+    for warning in ((check_strays) ++ (check_versions $role)) { print $"warning: ($warning)" }
 }
 
-# Replace the files with this version's, and keep the keys and settings. It isn't in rv, which runs the old version
-def "main upgrade" [] {
+# List the images that a machine needs for this version, one on each line, for rv to get before it upgrades
+def "main images" [
+    role: string    # home or remote
+] {
+    let from = $files | get $role | get from
+    let example = open --raw $"/setup/($from)/.env.example"
+    open --raw $"/setup/($from)/docker-compose.yml"
+    | parse --regex '(?m)^\s*image: (?<name>[^$\s]+)\$\{(?<key>\w+)'
+    | each {|x| print $"($x.name)(read_env $example $x.key)" }
+    | ignore
+}
+
+# Copy everything that an upgrade can change. Rivendell must not be running, or the database could change meanwhile
+def "main backup" [] {
     need_root
-    let at_home = is_home
-    let from = if $at_home { "primary" } else { "relay" }
-    let ip = if $at_home { remote_address } else { "" } # only home's files have the gap
-    for file in (if $at_home { [docker-compose.yml named.conf rivendell.nft] } else { [docker-compose.yml] }) {
-        replace $file (open --raw $"/setup/($from)/($file)" | str replace "<remote-ipv4>" $ip)
-    }
-    replace rv (open --raw /setup/rv)
-
-    if $at_home {
-        let text = open --raw $tunnel
-        let values = {
-            "<home-private>": '(?m)^\s*PrivateKey\s*=\s*(?<it>\S+)'
-            "<remote-public>": '(?m)^\s*PublicKey\s*=\s*(?<it>\S+)'
-            "<remote-ipv4>": '(?m)^\s*Endpoint\s*=\s*(?<it>\S+):\d+'
-        }
-        let example = open --raw /setup/wireguard/home.conf.example
-        let new = $values | transpose gap pattern | reduce --fold $example {|x, conf|
-            let it = $text | parse --regex $x.pattern | get --optional 0.it
-            if $it == null { stop $"v/wg/wg-rivendell.conf has no value for ($x.gap). Run 'home' again." }
-            $conf | str replace $x.gap $it
-        }
-        replace "v/wg/wg-rivendell.conf" $new
-    } else {
-        let mine = env_keys (open --raw $env_file)
-        for key in (env_keys (open --raw /setup/relay/.env.example) | where $it not-in $mine) {
-            print $"Add ($key) to .env. This says what it is:"
-            print "  https://github.com/bfren/rivendell/blob/main/deploy/relay/.env.example"
-        }
-    }
-    print "\nTo start the new version: docker compose pull && docker compose up -d --wait && ./rv check"
+    role | ignore
+    let version = read_env (settings) RIVENDELL_VERSION | default --empty "old"
+    let name = $"(date now | format date '%Y-%m-%d-%H%M%S')-($version)"
+    ^install -d -m 700 -o 0 -g 0 $backups $"($backups)/($name)"
+    let all = ["v" ".env" "rv"] ++ $files.home.names
+    for file in ($all | where {|x| $root | path join $x | path exists }) { ^cp -a $"($root)/($file)" $"($backups)/($name)/" }
+    print $"Backed up to backups/($name). It has your keys in it, so keep it private."
 }
 
-# Replace a file if it differs, and keep the old one beside it
-def replace [file: string, text: string] {
+# Replace the files with this version's, and keep the keys and settings
+def "main upgrade" [
+    --from-rv    # rv does the rest, so don't say how
+] {
+    need_root
+    let role = role
+    # .env first, because the address may be only in the old docker-compose.yml
+    let address = if $role == "home" { remote_address } else { "" }
+    add_settings $role (if $role == "home" { "644" } else { "600" })
+    let example = open --raw $"/setup/($files | get $role | get from)/.env.example"
+    for key in [RIVENDELL_ROLE RIVENDELL_VERSION BF_BIND_VERSION] {
+        if $key in (env_keys $example) { write_env $key (read_env $example $key) }
+    }
+    if $role == "home" { write_env REMOTE_IP $address }
+
+    let mine = $files | get $role
+    for file in $mine.names { replace $file (open --raw $"/setup/($mine.from)/($file)") --show }
+    replace rv (open --raw /setup/rv)
+    if $role == "home" { upgrade_tunnel }
+
+    for key in (env_keys $example | where {|x| (read_env (settings) $x) == "" }) {
+        print $"Fill in ($key) in .env before you start it. The lines above it say what it is."
+    }
+    if not $from_rv { print $"\nThe files are ready. To back up and start: ./rv upgrade (read_env $example RIVENDELL_VERSION)" }
+}
+
+# Home's end of the tunnel can change with a version, and its keys are in the same file
+def upgrade_tunnel [] {
+    let text = open --raw $tunnel
+    let values = {
+        "<home-private>": '(?m)^\s*PrivateKey\s*=\s*(?<it>\S+)'
+        "<remote-public>": '(?m)^\s*PublicKey\s*=\s*(?<it>\S+)'
+        "<remote-ipv4>": '(?m)^\s*Endpoint\s*=\s*(?<it>\S+):\d+'
+    }
+    let example = open --raw /setup/wireguard/home.conf.example
+    let new = $values | transpose gap pattern | reduce --fold $example {|x, conf|
+        let it = $text | parse --regex $x.pattern | get --optional 0.it
+        if $it == null { stop $"v/wg/wg-rivendell.conf has no value for ($x.gap). Run 'home' again." }
+        $conf | str replace $x.gap $it
+    }
+    replace "v/wg/wg-rivendell.conf" $new
+}
+
+# Replace a file if it differs, and keep the old one beside it. Never show what changed in one that has keys in it
+def replace [file: string, text: string, --show] {
     let path = $root | path join $file
     if not ($path | path exists) {
         let owner = ^stat -c "%u:%g" $root | split row ":"
@@ -195,6 +237,9 @@ def replace [file: string, text: string] {
     ^cp -p $path $"($path).old"
     $text | save --force --raw $path
     print $"Replaced ($file). The one that was here is now ($file).old."
+    if not $show { return }
+    print (do { ^diff -u -L $"($file).old" -L $file $"($path).old" $path } | complete | get stdout)
+    if $file == "docker-compose.yml" { print "If you had made changes to it, put them in docker-compose.override.yml.\n" }
 }
 
 
@@ -204,7 +249,7 @@ def replace [file: string, text: string] {
 
 def check_home []: nothing -> list<string> {
     mut found = check_tunnel
-    for file in [docker-compose.yml named.conf rivendell.nft] {
+    for file in $files.home.names {
         if not ($root | path join $file | path exists) { $found ++= [$"($file) is missing. Run 'home' again."] }
     }
     for folder in [v/data v/bind] {
@@ -217,26 +262,19 @@ def check_home []: nothing -> list<string> {
         let short = $file | path relative-to $root
         if (mode $short) != "0:1000 640" { $found ++= [$"($short) has the wrong owner or mode. Run 'home' again."] }
     }
-    let elsewhere = [v/keys v/named src] | each {|x| [-not -path $"($root)/($x)/*"] } | flatten
-    let astray = ^find $root -name "*.key" ...$elsewhere
-    for file in ($astray | lines) {
-        $found ++= [$"($file | path relative-to $root) is in the wrong place. Keys go in v/keys."]
-    }
     if not ($named | path exists) or not ($tunnel | path exists) { return $found }
 
-    if ($compose | path exists) and (open --raw $compose | str contains "<remote-ipv4>") {
-        $found ++= ["Rivendell__PrimaryAddress in docker-compose.yml is not filled in. Run 'home' again."]
-    } else if ($compose | path exists) {
-        let host = endpoint
-        let now = if $host == null { null } else { find_address $host }
-        let address = kept_address
-        if $host == null {
-            $found ++= ["v/wg/wg-rivendell.conf has no Endpoint, which is the remote's address and port."]
-        } else if $now != null and $address != null and $address != $now {
-            $found ++= [$"Rivendell__PrimaryAddress in docker-compose.yml is ($address), but the tunnel goes to ($now).
+    let host = endpoint
+    let address = read_env (settings) REMOTE_IP
+    let now = if $host == null { null } else { find_address $host }
+    if $host == null {
+        $found ++= ["v/wg/wg-rivendell.conf has no Endpoint, which is the remote's address and port."]
+    } else if $address == "" {
+        $found ++= ["REMOTE_IP in .env is empty. Run 'home' again."]
+    } else if $now != null and $address != $now {
+        $found ++= [$"REMOTE_IP in .env is ($address), but the tunnel goes to ($now).
          Run 'home' again, then docker compose up -d --wait. Then make a new key for each zone at Hetzner, on the zone's
          page: the name of the old one has the old address in it."]
-        }
     }
 
     # the app leaves out a provider that it has no key for, and says so in a comment
@@ -267,7 +305,7 @@ def check_remote []: nothing -> list<string> {
     if not ($root | path join docker-compose.yml | path exists) {
         $found ++= ["docker-compose.yml is missing. Run 'remote' again."]
     }
-    let settings = open --raw $env_file
+    let settings = settings
     for key in [RELAY_IP SECONDARIES NTFY_URL NTFY_TOKEN] {
         if (read_env $settings $key) == "" { $found ++= [$"($key) in .env is empty. Run 'remote' again."] }
     }
@@ -285,6 +323,25 @@ def check_remote []: nothing -> list<string> {
     }
     print $"The relay lets these in: (secondaries | str join ', ')"
     $found
+}
+
+# Keys that Rivendell doesn't use. They do no harm to it, but someone could find them there
+def check_strays []: nothing -> list<string> {
+    let known = [v/keys v/named src backups] | each {|x| [-not -path $"($root)/($x)/*"] } | flatten
+    ^find $root -name "*.key" ...$known
+    | lines
+    | each {|x| $"($x | path relative-to $root) is a key outside v/keys, which Rivendell doesn't use.
+         If it is a copy, keep it somewhere private." }
+}
+
+# A version that was changed by hand has the wrong files, and one that was upgraded has the right ones
+def check_versions [role: string]: nothing -> list<string> {
+    let mine = $files | get $role
+    let version = read_env (settings) RIVENDELL_VERSION
+    $mine.names
+    | where {|x| $root | path join $x | path exists }
+    | where {|x| (open --raw ($root | path join $x) | into string) != (open --raw $"/setup/($mine.from)/($x)") }
+    | each {|x| $"($x) isn't the one that this version comes with. To replace it: ./rv upgrade ($version)" }
 }
 
 def check_tunnel []: nothing -> list<string> {
@@ -311,13 +368,26 @@ def check_tunnel []: nothing -> list<string> {
 #======================================================================================================================
 
 def need_root [] {
-    if not ($root | path exists) { stop "Mount the folder for Rivendell: -v /data/rivendell:/rivendell" }
+    if not ($root | path exists) { stop 'Mount the folder for Rivendell: -v "$PWD:/rivendell"' }
 }
 
-def is_home []: nothing -> bool {
-    if ($named | path exists) { return true }
-    if ($env_file | path exists) { return false }
-    stop "There are no Rivendell files here yet. Run 'home' or 'remote' first."
+# Which machine this is. Until 0.2.0 it wasn't in .env, and only home had named.conf (#88)
+def find_role []: nothing -> any {
+    let role = read_env (settings) RIVENDELL_ROLE
+    if $role in ["home" "remote"] { return $role }
+    if $role != "" { stop $"RIVENDELL_ROLE in .env is '($role)', but must be home or remote." }
+    if ($named | path exists) { return "home" }
+    if (read_env (settings) RELAY_IP) != "" { return "remote" }
+    null
+}
+
+def role []: nothing -> string {
+    let found = find_role
+    if $found != null { return $found }
+    stop "Rivendell's files aren't in this folder, so nothing has been done.
+If Rivendell is already on this machine, go to its folder. This says where it was started from:
+  docker ps -a --format '{{.Names}}  {{.Label \"com.docker.compose.project.working_dir\"}}'
+Only if it has never been on this machine, run 'home' or 'remote' here: they make new keys."
 }
 
 # Copy a file, for whoever owns the folder to edit, unless there is one already
@@ -417,8 +487,27 @@ def own_address []: nothing -> any {
 # .env
 #======================================================================================================================
 
+def settings []: nothing -> string {
+    if ($env_file | path exists) { open --raw $env_file | into string } else { "" }
+}
+
+# Make .env, or add what isn't in it yet, each with the lines that say what it is. What is there stays as it is
+def add_settings [role: string, mode: string] {
+    let from = $"($files | get $role | get from)/.env.example"
+    if not ($env_file | path exists) { add_file $from ".env" $mode; return }
+    let text = settings
+    let mine = env_keys $text
+    let new = open --raw $"/setup/($from)"
+        | parse --regex '(?m)(?<it>(?:^#.*\n)*^(?<key>[A-Z_]+)=.*)$'
+        | where key not-in $mine
+    if ($new | is-empty) { return }
+    let end = if $text == "" or ($text | str ends-with "\n") { "" } else { "\n" }
+    $"($text)($end)\n($new | get it | str join "\n\n")\n" | save --force --raw $env_file
+    print $"Added ($new | get key | str join ', ') to .env."
+}
+
 def secondaries []: nothing -> list<string> {
-    read_env (open --raw $env_file) SECONDARIES | split row "," | str trim | where $it != ""
+    read_env (settings) SECONDARIES | split row "," | str trim | where $it != ""
 }
 
 def env_keys [text: string]: nothing -> list<string> {
@@ -429,6 +518,7 @@ def read_env [text: string, key: string]: nothing -> string {
     $text
     | lines
     | where ($it | str starts-with $"($key)=")
+    | reverse # the last one counts, as for Docker Compose
     | get --optional 0
     | default ""
     | str substring (($key | str length) + 1)..
@@ -436,7 +526,7 @@ def read_env [text: string, key: string]: nothing -> string {
 }
 
 def write_env [key: string, value: string] {
-    let text = open --raw $env_file
+    let text = settings
     if $key not-in (env_keys $text) { stop $"There is no ($key) in .env." }
     $text | lines | each {|x| if ($x | str starts-with $"($key)=") { $"($key)=($value)" } else { $x } } | str join "\n"
     | $in + "\n"
@@ -445,7 +535,7 @@ def write_env [key: string, value: string] {
 
 # Fill in a setting, if it is empty
 def set_env [key: string, given: any, question: string, pattern: string] {
-    if (read_env (open --raw $env_file) $key) != "" { return }
+    if (read_env (settings) $key) != "" { return }
     write_env $key (value $given $question $pattern)
 }
 
