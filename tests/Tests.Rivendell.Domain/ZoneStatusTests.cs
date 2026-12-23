@@ -20,7 +20,7 @@ public class ZoneStatusTests
 	[InlineData(5, Mark.Same)]
 	[InlineData(6, Mark.Same)] // signing raises the serial
 	[InlineData(4, Mark.Different)]
-	[InlineData(0, Mark.Different)]
+	[InlineData(0, Mark.NotServed)]
 	[InlineData(null, Mark.Unknown)]
 	public void Home_Is_Compared_With_The_Saved_Serial(int? served, Mark expected) =>
 		Assert.Equal(expected, ZoneStatus.Home(Found(served), 5));
@@ -29,8 +29,8 @@ public class ZoneStatusTests
 	[InlineData(5, 5, Mark.Same)]
 	[InlineData(4, 5, Mark.Different)]
 	[InlineData(6, 5, Mark.Different)] // ahead of home, such as after restoring a backup: it won't take new changes
-	[InlineData(0, 5, Mark.Different)]
-	[InlineData(0, null, Mark.Different)]
+	[InlineData(0, 5, Mark.NotServed)]
+	[InlineData(0, null, Mark.NotServed)]
 	[InlineData(null, 5, Mark.Unknown)]
 	[InlineData(5, null, Mark.Unknown)]
 	[InlineData(5, 0, Mark.Unknown)]
@@ -41,7 +41,9 @@ public class ZoneStatusTests
 	[InlineData(Mark.Same, Mark.Same, Mark.Same)]
 	[InlineData(Mark.Same, Mark.Unknown, Mark.Unknown)]
 	[InlineData(Mark.Unknown, Mark.Different, Mark.Different)]
-	public void One_Server_That_Is_Not_Up_To_Date_Is_Enough(Mark first, Mark second, Mark expected) =>
+	[InlineData(Mark.Different, Mark.NotServed, Mark.NotServed)]
+	[InlineData(Mark.NotServed, Mark.Unknown, Mark.NotServed)]
+	public void The_Worst_Server_Decides(Mark first, Mark second, Mark expected) =>
 		Assert.Equal(expected, ZoneStatus.All([first, second]));
 
 	[Fact]
