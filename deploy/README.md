@@ -30,8 +30,8 @@ If your user isn't in the `docker` group, put `sudo` before `docker` and `./rv`.
   private address too. ufw makes no difference, because Docker opens its ports ahead of it. Nothing needs opening or
   forwarding at home.
 - **Alerts:** an [ntfy](https://ntfy.sh) topic that refuses anyone without a token, and a token for it.
-- **A domain to start with.** Use a spare one. If it is in use, leave its nameservers alone at the registrar until step
-  7.
+- **A domain to start with.** Use a spare one. If it is in use, leave its nameservers alone at the registrar until a
+  step in Rivendell says to change them (step 6).
 
 ## Step 2: make the files
 
@@ -166,16 +166,26 @@ One provider is enough to try Rivendell, but use two for a domain that matters, 
    website and a button to copy each value. Do them in order. Rivendell has already made a key for this zone at that
    provider, and told BIND.
 
+If you use Hurricane Electric for a domain that is in use, set up another provider first, and do step 7 for it.
+Hurricane Electric refuses a zone until its nameservers are listed at your registrar, and they can't answer until it has
+copied the zone. The other provider answers meanwhile.
+
 Some of the steps are commands, to run in a **terminal** at home or on the remote, as each says.
 
 ## Step 7: change the nameservers
 
-**Rivendell, in your browser:** wait until the zone's status is green for each provider. Hurricane Electric can take up to
-an hour to start answering after it copies a zone.
+The steps in Rivendell say when to do this for each provider, with its nameservers to copy.
 
-**Your registrar's website:** list the nameservers of the providers that have copied the zone, and no others. If the
-domain is in use, check first that every record is in Rivendell. [docs/design.md](../docs/design.md) §9 has the full
-steps for moving one.
+- **Hurricane Electric:** list its nameservers **before** you add the zone there, then add the zone straight away. It
+  can take up to an hour to start answering after it copies a zone.
+- **Any other provider:** wait until the zone's status is green for it in Rivendell, and then list its nameservers.
+
+**Your registrar's website:** if the domain is in use, check that every record is in Rivendell before you change
+anything. When you list the first provider's nameservers, remove those of the old host.
+[docs/design.md](../docs/design.md) §9 has the full steps for moving a domain.
+
+**Rivendell, in your browser:** when you have finished, the zone's status is green for each provider and for the
+registrar.
 
 ## Using Caddy directly
 
