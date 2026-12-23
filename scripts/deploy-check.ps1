@@ -488,6 +488,17 @@ httpd -p 80 -h /www
     Assert-That 'home is not upgraded before the remote' `
         ($told -match "upgrade the remote first. It has $([regex]::Escape($version))\." -and
         $sums.Count -eq 2 -and $sums[0] -eq $sums[1]) $told
+    # as in a version from before the relay had this file
+    Invoke-In 'check-remote' "$relay mv /srv/address/version /srv/version" | Out-Null
+    $told = Invoke-In 'check-home' "cd /data/rivendell; ./rv upgrade $version 2>&1 || true"
+    Invoke-In 'check-remote' "$relay mv /srv/version /srv/address/version" | Out-Null
+    Assert-That 'nor if the remote is too old to say its version' ($told -match 'upgrade the remote first. It has a version that is too old') $told
+    # the tunnel can be down just after the remote is upgraded, so home must go on. It stops at the version, which isn't there
+    Invoke-In 'check-remote' 'cd /data/rivendell && docker compose stop' | Out-Null
+    $told = Invoke-In 'check-home' 'cd /data/rivendell; ./rv upgrade 0.0.0 2>&1 || true'
+    Invoke-In 'check-remote' 'cd /data/rivendell && docker compose up -d --no-build --wait' | Out-Null
+    Assert-That 'but home goes on if the remote does not answer' `
+        ($told -match "the remote didn't say which version it has" -and $told -match 'There is no version 0\.0\.0') $told
     foreach ($name in 'remote', 'home') {
         # the images are there already, so it uses those and not published ones
         $told = Invoke-In "check-$name" "cd /data/rivendell; ./rv upgrade $version 2>&1 || true; ls -A backups/*"
