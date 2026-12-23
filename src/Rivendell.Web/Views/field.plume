@@ -1,6 +1,9 @@
-<div class="mb-3">
+<div class="mb-3 col-md-{~ field.Width ~}">
     {~@ if field.Label.Length > 0 ~}
     <label class="form-label" for="{~ field.Key ~}">{~ field.Label ~}</label>
+    {~@ else if field.Width < 12 ~}
+    {~# so that it lines up with what is beside it, and not with that one's label ~}
+    <div class="form-label d-none d-md-block" aria-hidden="true">&nbsp;</div>
     {~@ /if ~}
     {~@ if field.Kind == FieldKind.Select ~}
     <select class="form-select{~ invalid ~}" id="{~ field.Key ~}" name="{~ field.Key ~}"{~ H.Attr("autofocus", field.Focus) ~}{~ H.Attr("hx-get", field.ReloadUrl) ~} hx-include="closest form" hx-sync="#main:replace" data-bs-toggle="combobox" data-bs-search="false" data-bs-container="body">

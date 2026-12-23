@@ -119,6 +119,12 @@ public sealed record FormField(string Key, string Label, FieldKind Kind, string 
 		string.Empty;
 
 	/// <summary>
+	/// Gets how many twelfths of a line it takes on a wide screen. On a narrow one, every field has a line of its own.
+	/// </summary>
+	public int Width { get; init; } =
+		12;
+
+	/// <summary>
 	/// Gets where to load the form from again when the field changes, because the other fields depend on it.
 	/// </summary>
 	public Maybe<string> ReloadUrl { get; init; }

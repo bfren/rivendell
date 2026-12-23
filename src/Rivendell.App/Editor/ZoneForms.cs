@@ -276,19 +276,21 @@ public static class ZoneForms
 				Form.Ttl(ProblemField.DefaultTtl, "Default TTL", values[ProblemField.DefaultTtl]) with
 				{
 					Hint = "What a new record starts with. It does not change the records there are.",
+					Width = 4,
 				},
 				new(ProblemField.Contact, "Contact", FieldKind.Text, values[ProblemField.Contact])
 				{
 					Hint = "An email address, which is public.",
+					Width = 8,
 				},
 				Seconds(ProblemField.Refresh, "Refresh", "How often the providers check for changes."),
 				Seconds(ProblemField.Retry, "Retry", "How long they wait after a check that failed."),
 				Seconds(ProblemField.Expire, "Expire", "How long they serve the zone without a successful check."),
-				Seconds(ProblemField.NegativeTtl, "Negative-cache TTL", "How long a missing name is remembered."),
+				Seconds(ProblemField.NegativeTtl, "Negative TTL", "How long a missing name is remembered."),
 			]);
 
 		FormField Seconds(string key, string label, string hint) =>
-			new(key, label + " (seconds)", FieldKind.Number, values[key]) { Hint = hint };
+			new(key, label + " (seconds)", FieldKind.Number, values[key]) { Hint = hint, Width = 3 };
 	}
 
 	private static Result<Zone> ReadSettings(Zone zone, ImmutableArray<Provider> providers, FormValues values)

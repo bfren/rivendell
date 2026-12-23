@@ -252,16 +252,17 @@ public static class RecordForm
 			Links.Zone(zone.Id),
 			[
 				.. recordId == NewId
-					? [Form.Select(Type, "Type", type, Types.Select(x => (x, x))) with { ReloadUrl = url }]
+					? [Form.Select(Type, "Type", type, Types.Select(x => (x, x))) with { ReloadUrl = url, Width = 3 }]
 					: ImmutableArray<FormField>.Empty,
 				new(ProblemField.Name, "Name", FieldKind.Text, values[ProblemField.Name])
 				{
 					Hint =
 						$"Relative to {ZonePages.Display(zone.Name)}. Leave it empty, or type @, for the zone itself.",
+					Width = recordId == NewId ? 5 : 8, // a saved record's type can't be changed, so it has no field
 				},
-				.. DataFields(type, url, values),
-				Form.Ttl(ProblemField.Ttl, "TTL", values[ProblemField.Ttl]),
+				Form.Ttl(ProblemField.Ttl, "TTL", values[ProblemField.Ttl]) with { Width = 4 },
 				.. WholeSetField(zone, recordId, type, values),
+				.. DataFields(type, url, values),
 				new(Comment, "Comment", FieldKind.Text, values[Comment]) { Hint = "Never published." },
 			])
 		{
@@ -273,10 +274,10 @@ public static class RecordForm
 	{
 		return type switch
 		{
-			"A" => [Data("IPv4 address"), Ddns(), new(Opened, "", FieldKind.Hidden, values[Opened])],
+			"A" => [Data("IPv4 address") with { Width = 4 }, Ddns(), new(Opened, "", FieldKind.Hidden, values[Opened])],
 			"AAAA" => [Data("IPv6 address")],
 			"CNAME" => [Target()],
-			"MX" => [Number(Priority, "Preference"), Target()],
+			"MX" => [Number(Priority, "Preference"), Target() with { Width = 10 }],
 			"TXT" =>
 				[
 					Data("Text", "Without quotes. Long text is split up when it is published.") with
@@ -284,14 +285,20 @@ public static class RecordForm
 						Kind = FieldKind.LongText,
 					},
 				],
-			"SRV" => [Number(Priority, "Priority"), Number(Weight, "Weight"), Number(Port, "Port"), Target()],
+			"SRV" =>
+				[
+					Number(Priority, "Priority"),
+					Number(Weight, "Weight"),
+					Number(Port, "Port"),
+					Target() with { Width = 6 },
+				],
 			"CAA" =>
 				[
 					Form.Select(
 						Flags,
 						"Flags",
 						values[Flags],
-						[("0", "0"), ("128", "128: refuse if the tag is not understood")]),
+						[("0", "0"), ("128", "128: refuse if the tag is not understood")]) with { Width = 4 },
 					Form.Select(
 						Tag,
 						"Tag",
@@ -300,8 +307,8 @@ public static class RecordForm
 							("issue", "issue: who can issue certificates"),
 							("issuewild", "issuewild: who can issue wildcard certificates"),
 							("iodef", "iodef: where to report a refused request"),
-						]),
-					Data("Value", "Such as letsencrypt.org, or mailto:me@example.com for iodef."),
+						]) with { Width = 4 },
+					Data("Value", "Such as letsencrypt.org, or mailto:me@example.com for iodef.") with { Width = 4 },
 				],
 			_ => [],
 		};
@@ -313,13 +320,14 @@ public static class RecordForm
 			Data("Target", "A name with no dot is in this zone. A name with a dot is already complete.");
 
 		FormField Number(string key, string label) =>
-			new(key, label, FieldKind.Number, values[key]);
+			new(key, label, FieldKind.Number, values[key]) { Width = 2 };
 
 		FormField Ddns() =>
 			Form.Tick(ProblemField.Ddns, "Use my home IP address (DDNS)", values) with
 			{
 				Hint = "Home's address replaces what is typed above within about two minutes, and whenever it changes. "
 					+ $"The TTL should be {Form.Duration(RecordTtl.Ddns)}, so that everyone soon sees a new address.",
+				Width = 8,
 				ReloadUrl = values[ProblemField.Ddns] == Form.Ticked ? M.None : url, // to suggest that TTL
 			};
 	}
