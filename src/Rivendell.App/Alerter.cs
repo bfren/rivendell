@@ -2,6 +2,7 @@
 // Copyright (c) bfren - licensed under https://mit.bfren.dev/2026
 
 using System.Collections.Immutable;
+using System.Net;
 using Rivendell.Domain;
 using Wrap;
 using Wrap.Extensions;
@@ -122,10 +123,22 @@ public sealed class Alerter(AlertDeps deps)
 
 	private static string Message(ImmutableArray<Finding> due)
 	{
-		var lines = due.Take(MaxLines).Select(x =>
-			$"{ZonePages.Display(x.Subject.Zone)}: {(x.IsWrong.IsTrue() ? x.Problem : x.Solved)}");
-		var more = due.Length - MaxLines;
-		return string.Join('\n', more > 0 ? lines.Append($"And {Form.Text(more)} more.") : lines);
+		// the nameservers of a provider with the same thing to say share a line
+		ImmutableArray<string> all =
+		[
+			.. due
+				.GroupBy(
+					x => $"{ZonePages.Display(x.Subject.Zone)}: {(x.IsWrong.IsTrue() ? x.Problem : x.Solved)}",
+					x => x.Subject.Server)
+				.Select(x => WithServers(x.Key, x)),
+		];
+		var more = all.Length - MaxLines;
+		return string.Join('\n', more > 0 ? all.Take(MaxLines).Append($"And {Form.Text(more)} more.") : all);
+
+		static string WithServers(string line, IEnumerable<string> servers) =>
+			string.Join(", ", servers.Where(x => x.Length > 0)) is { Length: > 0 } text
+				? $"{line.TrimEnd('.')} ({text})."
+				: line;
 	}
 
 	// if it isn't known whether something is still wrong, nothing changes. If it is right, it is kept only until that has
@@ -159,7 +172,8 @@ public sealed class Alerter(AlertDeps deps)
 		foreach (var zone in zones)
 		{
 			findings.Add(Loaded(zone, pending, await deps.Loaded(zone.Name, ct)));
-			findings.AddRange(zone.Providers.Select(x => UpToDate(zone, x.Provider)));
+			findings.AddRange(zone.Providers
+				.SelectMany(x => x.Provider.NsAddresses.Select(address => UpToDate(zone, x.Provider, address))));
 		}
 
 		return findings.ToImmutable();
@@ -167,7 +181,7 @@ public sealed class Alerter(AlertDeps deps)
 
 	private Finding Told(DomainName zone, Result<ImmutableArray<DomainName>> pending) =>
 		new(
-			new(Part.Told, zone, ProviderId: 0),
+			new(Part.Told, zone),
 			pending.ToMaybe().Map(x => x.Contains(zone)),
 			deps.BindLimit,
 			$"BIND still hasn't been told about a change after {Time(deps.BindLimit)}.",
@@ -176,7 +190,7 @@ public sealed class Alerter(AlertDeps deps)
 	// while BIND hasn't been told about a change, it can't have loaded it, and one alert is enough
 	private Finding Loaded(Zone zone, Result<ImmutableArray<DomainName>> pending, Result<Maybe<uint>> loaded) =>
 		new(
-			new(Part.Loaded, zone.Name, ProviderId: 0),
+			new(Part.Loaded, zone.Name),
 			pending.IsOkAnd(x => !x.Contains(zone.Name))
 				? loaded.ToMaybe().Map(serial => !serial.IsSomeAnd(x => x == zone.Serial))
 				: M.None,
@@ -184,11 +198,13 @@ public sealed class Alerter(AlertDeps deps)
 			$"BIND still hasn't loaded the latest zone file after {Time(deps.BindLimit)}. Its log says why.",
 			"BIND has loaded the latest zone file.");
 
-	private Finding UpToDate(Zone zone, Provider provider)
+	// each nameserver has a time of its own. With one for the provider, either a nameserver that never answers would join
+	// short delays at the others into a long one, or one that sometimes answers could be out of date for ever
+	private Finding UpToDate(Zone zone, Provider provider, IPAddress address)
 	{
-		var mark = StatusView.Provider(zone, provider, deps.Seen(zone.Id));
+		var mark = StatusView.Nameserver(zone, address, deps.Seen(zone.Id));
 		return new(
-			new(Part.Provider, zone.Name, provider.Id),
+			new(Part.Provider, zone.Name, provider.Id, address.ToString()),
 			mark == Mark.Unknown ? M.None : mark != Mark.Same,
 			ProviderLimit,
 			mark == Mark.NotServed
@@ -202,8 +218,8 @@ public sealed class Alerter(AlertDeps deps)
 			? Form.Count((uint)time.TotalHours, "hour")
 			: Form.Count((uint)time.TotalMinutes, "minute");
 
-	// one thing that can be wrong. The ID is 0 if it isn't about a provider
-	private sealed record Subject(Part Part, DomainName Zone, long ProviderId);
+	// one thing that can be wrong, with a provider and the address of its nameserver if it is about one
+	private sealed record Subject(Part Part, DomainName Zone, long ProviderId = 0, string Server = "");
 
 	// something that is wrong, or that has been put right but not yet said to be
 	private sealed record Trouble(DateTimeOffset Since, bool Sent);

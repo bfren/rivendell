@@ -91,17 +91,17 @@ public static class StatusView
 	/// Whether they all are, which is <see langword="false"/> if there are none or the zone has changed since the check.
 	/// </returns>
 	internal static bool IsUpToDate(Zone zone, Provider provider, Maybe<Observation> seen) =>
-		Provider(zone, provider, seen) == Mark.Same;
+		ZoneStatus.All(Marks(provider, Serials(zone, seen))) == Mark.Same;
 
 	/// <summary>
-	/// Return the worst mark of a provider's nameservers.
+	/// Return the mark of one nameserver.
 	/// </summary>
 	/// <param name="zone">The zone as it is now.</param>
-	/// <param name="provider">The provider.</param>
+	/// <param name="address">The nameserver's address.</param>
 	/// <param name="seen">What the last check found.</param>
-	/// <returns>The mark, which is unknown if there are none or the zone has changed since the check.</returns>
-	internal static Mark Provider(Zone zone, Provider provider, Maybe<Observation> seen) =>
-		ZoneStatus.All(Marks(provider, Serials(zone, seen)));
+	/// <returns>The mark, which is unknown if it didn't answer or the zone has changed since the check.</returns>
+	internal static Mark Nameserver(Zone zone, IPAddress address, Maybe<Observation> seen) =>
+		Nameserver(address, Serials(zone, seen)).Mark;
 
 	/// <summary>
 	/// Return the worst mark of home BIND and every provider, without the registrar.
