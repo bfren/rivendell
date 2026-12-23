@@ -265,14 +265,14 @@ public static class ProviderSetups
 	private static SetupStep AtRegistrar(Provider provider, bool listedFirst) =>
 		new(
 			listedFirst
-				? "If the domain has an old DS record at your registrar, remove it first and wait for it to age " +
+				? "If the domain has a DS record at your registrar, remove it first and wait for it to age " +
 					"out, which can take a day or two. If it is in use, get another provider green and listed " +
 					$"there before this one. Then add these nameservers there, because {provider.Name} refuses a " +
 					"zone until they are listed. They can't answer for it until the next step is done, so do that " +
 					"as soon as Registrar, under Status on the zone's page, no longer says to add them. If the " +
 					$"zone is still refused, the change may not have reached {provider.Name} yet, so wait and try " +
 					"again."
-				: "If the domain has an old DS record at your registrar, remove it first and wait for it to age " +
+				: "If the domain has a DS record at your registrar, remove it first and wait for it to age " +
 					"out, which can take a day or two. If it is in use, check that every record is in Rivendell. " +
 					"Once the provider's nameservers are green, add these at your registrar, and remove the old " +
 					"host's. Registrar, under Status on the zone's page, says what is left to do. If it lists " +

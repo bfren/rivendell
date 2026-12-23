@@ -85,7 +85,7 @@ public class ProviderSetupTests
 		Assert.Equal(before ? steps.IndexOf(add) - 1 : steps.Length - 1, steps.IndexOf(registrar));
 
 		// what would break the domain comes before the change. Even a spare one can have a DS record
-		Assert.StartsWith("If the domain has an old DS record", registrar.Text);
+		Assert.StartsWith("If the domain has a DS record", registrar.Text);
 		Assert.InRange(
 			registrar.Text.IndexOf("If it is in use, ", StringComparison.Ordinal),
 			0,
