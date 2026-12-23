@@ -220,7 +220,7 @@ public class EditorTests
 			// Assert
 			var form = Refused(result);
 			Assert.Equal(
-				["name", "priority", "port", "data", "ttl"],
+				["name", "ttl", "priority", "port", "data"],
 				form.Fields.Where(x => !x.Problems.IsEmpty).Select(x => x.Key));
 			Assert.Empty(form.Problems);
 			Assert.Equal("70000", form.Fields.Single(x => x.Key == "port").Value);
@@ -296,9 +296,9 @@ public class EditorTests
 
 			// Assert
 			var form = Open(result);
-			Assert.Equal(["type", "name", "priority", "data", "ttl", "comment"], form.Fields.Select(x => x.Key));
+			Assert.Equal(["type", "name", "ttl", "priority", "data", "comment"], form.Fields.Select(x => x.Key));
 			Assert.Equal("sub", form.Fields[1].Value);
-			Assert.Equal("1 minute", form.Fields[4].Choices.Single(x => x.Selected).Label);
+			Assert.Equal("1 minute (60)", form.Fields[2].Choices.Single(x => x.Selected).Label);
 			Assert.Equal($"/zones/{zone.Id}/records/new", form.Fields[0].ReloadUrl.AssertSome());
 		}
 
@@ -962,7 +962,7 @@ public class EditorTests
 
 			// Assert
 			var row = Rows(Assert.IsType<Preview<ImportPage>>(result.AssertOk()).Page).Single(x => x.Name == "x");
-			Assert.Equal(("5 minutes", "a=1b=2"), (row.Ttl, row.Data));
+			Assert.Equal(("5 minutes (300)", "a=1b=2"), (row.Ttl, row.Data));
 			Assert.Equal(2, row.Warnings.Length);
 		}
 
