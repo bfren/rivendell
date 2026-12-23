@@ -3,11 +3,12 @@
 Everything needed to run Rivendell on two machines: one at home, and a remote one with a public IPv4 address, such as a
 cloud server. [docs/design.md](../docs/design.md) §3 says why it is like this.
 
-On both machines, everything goes in `/data/rivendell`, and a helper there, `./rv`, makes the files and checks
-them. It never replaces a key or a setting, so you can stop it with Ctrl+C and run it again.
+On both machines, everything goes in one folder, and a helper there, `./rv`, makes the files and checks them. It never
+replaces a key or a setting, so you can stop it with Ctrl+C and run it again. These steps use `/data/rivendell`, but any
+folder works: run every command in it.
 
 Do the steps in order. Each says where to do it, such as **Home, terminal**. If anything goes wrong, run
-`./rv check` on both machines: it says what is wrong and what to do about it.
+`./rv check` on both machines: it says what is wrong and what to do about it. Its last line says whether everything works.
 
 Read this page at the tag of the latest release, and not on `main`, which may name images that aren't published yet.
 
@@ -41,7 +42,7 @@ Do this on both machines at once, because each asks for a key that the other pri
 ```sh
 sudo install -d -o "$(id -u)" -g "$(id -g)" /data/rivendell
 cd /data/rivendell
-docker run --rm -it --network host -v /data/rivendell:/rivendell \
+docker run --rm -it --network host -v "$PWD:/rivendell" \
     quay.io/bfren/rivendell-setup:0.2.0 home
 ```
 
@@ -50,7 +51,7 @@ docker run --rm -it --network host -v /data/rivendell:/rivendell \
 ```sh
 sudo install -d -o "$(id -u)" -g "$(id -g)" /data/rivendell
 cd /data/rivendell
-docker run --rm -it --network host -v /data/rivendell:/rivendell \
+docker run --rm -it --network host -v "$PWD:/rivendell" \
     quay.io/bfren/rivendell-setup:0.2.0 remote
 ```
 
@@ -309,19 +310,56 @@ Compose restarts them with it. A reboot needs nothing.
 
 ## Upgrading
 
-Open this page in the new release, and run this on each machine. It has that release's version in it:
+Do this on both machines, in Rivendell's folder. The [releases](https://github.com/bfren/rivendell/releases) say what has
+changed:
 
 ```sh
-cd /data/rivendell
-docker run --rm -it --network host -v /data/rivendell:/rivendell \
-    quay.io/bfren/rivendell-setup:0.2.0 upgrade
-docker compose pull
-docker compose up -d --wait
-./rv check
+./rv upgrade 0.2.0
 ```
 
-It replaces every file but `.env`, and keeps your keys and settings. If a file was different, the old one is beside it
-as `*.old`.
+It gets the new images first, so if that fails, nothing has changed. Then it stops Rivendell, backs up, replaces the
+files, starts the new version and checks it. Your providers go on answering for your domains meanwhile. The first machine
+may say that the tunnel is down until the other one is done, so end with this:
+
+- **Remote, terminal:** `./rv check example.com`, with one of your domains. It must say `home answers for example.com`.
+- **Home, terminal:** `./rv check`
+
+**From 0.2.0 or earlier,** `./rv` can't do this yet. Run this first, in the same folder, and then the command above:
+
+```sh
+docker run --rm -it --network host -v "$PWD:/rivendell" \
+    quay.io/bfren/rivendell-setup:0.2.0 upgrade
+```
+
+### What it replaces
+
+- **`.env`** has the versions, which it changes, and your settings, which it keeps. Don't change a version there yourself,
+  because each needs its own version of the other files.
+- **`docker-compose.yml`, `named.conf`, `rivendell.nft` and `rv`** are Rivendell's. It replaces those that the release
+  changes, shows what is different in the first two, and leaves the old one beside it as `*.old`.
+- **`docker-compose.override.yml`** is for changes of your own to `docker-compose.yml`, which Docker Compose
+  [adds to it](https://docs.docker.com/compose/how-tos/multiple-compose-files/merge/). It never touches this.
+
+### Going back
+
+Each upgrade puts a copy of `v`, `.env` and the other files in `backups`, in a folder with the date and the old version in
+its name. A new version can change the database, so go back to all of it, and not only the old images. With the name of
+yours:
+
+```sh
+docker compose down
+sudo mv v v.failed
+sudo cp -a backups/2026-01-31-120000-0.2.0/. .
+docker compose up -d --wait
+```
+
+Changes made in Rivendell since then are lost. For the first upgrade from 0.2.0, also put back the files that end in
+`.old`, because they were replaced before the backup.
+
+The backups have your keys in them, and only root can read them. Delete old ones when you no longer need them. They are on
+the same disk, so they don't replace those in [Backups](#backups).
+
+### Keys from earlier versions
 
 **From a version that kept the zones' keys in `v/keys`:** Rivendell reads them from there when it starts, so nothing
 changes at the providers. You can delete them once no zone's page says that Rivendell doesn't have the secret of a key,
@@ -333,5 +371,4 @@ but keep `rndc.key`. A green status isn't enough, because a provider that has lo
 GitHub runs it on a pull request that changes the deploy files, and on `main` when the app changes too, so you need it
 only while working on them.
 
-When `Version` changes, change the image versions in both compose files, `setup/rv` and this file too. A test
-fails if they differ.
+When `Version` changes, change it in both `.env.example` files and this file too. A test fails if they differ.

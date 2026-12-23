@@ -274,7 +274,7 @@ rivendell/
 │  ├─ Tests.Rivendell.Web/      the real app over HTTP, and turning a Result into a reply
 │  └─ Tests.Rivendell.Bind/     file handling, and the rendered files against real BIND in a container (needs Docker)
 └─ deploy/
-   ├─ primary/     docker-compose.yml, named.conf, nftables rules
+   ├─ primary/     docker-compose.yml, .env.example, named.conf, nftables rules
    ├─ proxy/       what to add to bfren/caddy-proxy to use Authentik, and to a Caddyfile for either login
    ├─ setup/       the image that makes and checks the files on each machine
    ├─ relay/       Dockerfile for both ends of the tunnel, docker-compose.yml, nftables rules, health check
@@ -283,7 +283,9 @@ rivendell/
 
 `Rivendell.Domain` has no IO and no clock. Time, the current serial and so on are passed in. `Rivendell.App` references no ASP.NET types. Only `Rivendell.Web` refers to Merlin (§4.11).
 
-Shared files (EditorConfig, build settings, workspace, GitHub workflows) follow the other bfren .NET repositories. Rivendell has no `Pack.csproj`, because it ships as Docker images and not as NuGet packages. Publishing a release builds the three images (`rivendell`, `rivendell-relay` and `rivendell-tunnel`) with bfren/dotnet's shared `docker.yml`, and the compose files in `deploy/` use them, pinned to the version ([#61](https://github.com/bfren/rivendell/issues/61)).
+Shared files (EditorConfig, build settings, workspace, GitHub workflows) follow the other bfren .NET repositories. Rivendell has no `Pack.csproj`, because it ships as Docker images and not as NuGet packages. Publishing a release builds the four images (`rivendell`, `rivendell-relay`, `rivendell-setup` and `rivendell-tunnel`) with bfren/dotnet's shared `docker.yml`, and the compose files in `deploy/` use them, pinned to the version ([#61](https://github.com/bfren/rivendell/issues/61)).
+
+On each machine, `.env` says which of the two it is, and which versions it runs. Both halves of the helper read it there: when each guessed from the files, they could disagree, and `./rv check` reported faults that weren't there. An upgrade changes the versions in `.env` and replaces `docker-compose.yml`, so nobody's own changes go in that file ([#88](https://github.com/bfren/rivendell/issues/88)).
 
 GitHub runs `scripts/deploy-check.ps1` on a pull request that changes the deploy files, and on `main` when `src/` changes too, so that most pull requests don't wait for it ([#74](https://github.com/bfren/rivendell/issues/74)).
 
