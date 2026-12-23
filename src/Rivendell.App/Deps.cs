@@ -20,14 +20,35 @@ public static class Deps
 		32;
 
 	/// <summary>
-	/// Return the dependencies of <see cref="GetStatus"/>: the real SQLite database, <c>dig</c> and the system clock.
+	/// Return the dependencies of <see cref="GetStatus"/>: the real database, <c>dig</c>, the system clock, and what the
+	/// checkers last found. The app counts as started when this is called.
 	/// </summary>
-	/// <param name="settings">App settings, for the database connection string.</param>
+	/// <param name="settings">App settings.</param>
+	/// <param name="system">Holds what was last found about the tunnel, the remote and BIND.</param>
+	/// <param name="checker">Holds what the last status check found about each zone.</param>
 	/// <returns>Functions that run each effect when called.</returns>
-	public static StatusDeps ForStatus(Settings settings) =>
+	public static StatusDeps ForStatus(Settings settings, SystemChecker system, Checker checker) =>
 		new(
 			SqliteVersion: ct => Db.VersionAsync(settings.ConnectionString, ct),
 			DigVersion: Tools.DigVersionAsync,
+			Found: () => system.Found,
+			Home: ct => Db.ReadAsync(settings.ConnectionString, tx => HomeIpStore.LastAsync(tx, ct), ct),
+			Zones: ct => Db.ReadAsync(settings.ConnectionString, tx => ZoneStore.AllAsync(tx, ct), ct),
+			Pending: ct => Db.ReadAsync(settings.ConnectionString, tx => PendingStore.AllAsync(tx, ct), ct),
+			Seen: checker.Find,
+			Started: DateTimeOffset.UtcNow,
+			Now: () => DateTimeOffset.UtcNow);
+
+	/// <summary>
+	/// Return the dependencies of <see cref="SystemChecker"/>: the relay and BIND.
+	/// </summary>
+	/// <param name="settings">App settings.</param>
+	/// <returns>Functions that run each effect when called.</returns>
+	public static SystemCheckDeps ForSystemCheck(Settings settings) =>
+		new(
+			Endpoints: ct => Relay.EndpointsAsync(settings.Relay, ct),
+			RemoteVersion: ct => Relay.VersionAsync(settings.Relay, ct),
+			Bind: ct => Rndc.StatusAsync(Proc.RunAsync, ct),
 			Now: () => DateTimeOffset.UtcNow);
 
 	/// <summary>
@@ -57,10 +78,11 @@ public static class Deps
 	/// </summary>
 	/// <param name="settings">App settings.</param>
 	/// <param name="publisher">Makes every change.</param>
+	/// <param name="system">Asks the relay, and remembers whether it answered.</param>
 	/// <returns>Functions that run each effect when called.</returns>
-	public static DdnsDeps ForDdns(Settings settings, Publisher publisher) =>
+	public static DdnsDeps ForDdns(Settings settings, Publisher publisher, SystemChecker system) =>
 		new(
-			Endpoints: ct => Relay.EndpointsAsync(settings.Relay, ct),
+			Endpoints: system.EndpointsAsync,
 			ReplaceLast: (address, ct) => Db.WriteAsync(
 				settings.ConnectionString,
 				tx => HomeIpStore.ReplaceAsync(tx, address, DateTimeOffset.UtcNow, ct),
@@ -108,7 +130,8 @@ public static class Deps
 			Publish: publish,
 			Seen: seen,
 			Transfers: ct => TransferLogFile.ReadAsync(paths, ct),
-			HomeAddress: ct => Db.ReadAsync(db, tx => HomeIpStore.LastAsync(tx, ct), ct),
+			HomeAddress: ct => Db.ReadAsync(db, tx => HomeIpStore.LastAsync(tx, ct), ct)
+				.MapAsync(last => last.Map(x => x.Address)),
 			MakeSecret: MakeSecret,
 			PrimaryAddress: settings.PrimaryAddress);
 	}

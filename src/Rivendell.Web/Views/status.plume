@@ -1,15 +1,31 @@
-<div class="card">
+<div class="card mb-3">
     <div class="card-header">
-        <h3 class="card-title">Status</h3>
+        <h1 class="card-title">Status</h1>
+        <div class="card-actions text-secondary">{~ status.Checked ~}</div>
     </div>
-    <table class="table card-table">
-        <tbody>
-            <tr><th>Runtime</th><td>{~ status.Runtime ~}</td></tr>
-            <tr><th>Native AOT</th><td>{~ status.IsAot ? "yes" : "no" ~}</td></tr>
-            <tr><th>SQLite</th><td>{~ status.Sqlite ~}</td></tr>
-            <tr><th>dig</th><td>{~ status.Dig ~}</td></tr>
-            <tr><th>Next serial after {~ GetStatus.ExampleSerial ~}</th><td>{~ status.ExampleNextSerial ~}</td></tr>
-            <tr><th>Rendered</th><td>{~ status.RenderedAt:u ~}</td></tr>
-        </tbody>
-    </table>
+    <div class="table-responsive">
+        <table class="table card-table">
+            <thead><tr><th>What</th><th>Status</th><th class="w-50">Details</th></tr></thead>
+            <tbody>
+                {~@ each row in status.Rows ~}
+                {~ StatusRow(row) ~}
+                {~@ /each ~}
+            </tbody>
+        </table>
+    </div>
 </div>
+<details class="card">
+    <summary class="card-header">
+        <h2 class="card-title">Technical details</h2>
+    </summary>
+    <div class="table-responsive">
+        <table class="table card-table">
+            <tbody>
+                <tr><th>Runtime</th><td>{~ status.Technical.Runtime ~}</td></tr>
+                <tr><th>Native AOT</th><td>{~ status.Technical.IsAot ? "yes" : "no" ~}</td></tr>
+                <tr><th>SQLite</th><td>{~ status.Technical.Sqlite ~}</td></tr>
+                <tr><th>dig</th><td>{~ status.Technical.Dig ~}</td></tr>
+            </tbody>
+        </table>
+    </div>
+</details>

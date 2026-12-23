@@ -19,7 +19,7 @@ namespace Rivendell.App;
 public sealed record StatusPill(string Text, string Meaning, string Css);
 
 /// <summary>
-/// What a status check found about one server, or the registrar.
+/// What a check found about one server, the registrar or another part of the system.
 /// </summary>
 /// <param name="Name">What was checked.</param>
 /// <param name="Pill">The mark.</param>
@@ -76,9 +76,7 @@ public static class StatusView
 			new("Registrar", RegistrarPill("", registrar.Mark), registrar.Details),
 		];
 		return new(
-			seen.Match(
-				fNone: () => "Not checked yet",
-				fSome: x => "Checked " + x.At.ToString("u", F.DisplayCulture)),
+			CheckedAt(seen.Map(x => x.At)),
 			rows.All(x => x.Pill == Pill("", Mark.Same)),
 			rows);
 	}
@@ -94,6 +92,44 @@ public static class StatusView
 	/// </returns>
 	internal static bool IsUpToDate(Zone zone, Provider provider, Maybe<Observation> seen) =>
 		ZoneStatus.All(Marks(provider, Serials(zone, seen))) == Mark.Same;
+
+	/// <summary>
+	/// Return the worst mark of home BIND and every provider, without the registrar.
+	/// </summary>
+	/// <param name="zone">The zone as it is now.</param>
+	/// <param name="seen">What the last check found.</param>
+	/// <returns>The mark, which is unknown if a provider has no nameserver addresses.</returns>
+	internal static Mark Servers(Zone zone, Maybe<Observation> seen)
+	{
+		var serials = Serials(zone, seen);
+		return ZoneStatus.All(
+			[Home(zone, serials).Mark, .. zone.Providers.Select(x => ZoneStatus.All(Marks(x.Provider, serials)))]);
+	}
+
+	/// <summary>
+	/// Return when something was last checked, for people to read.
+	/// </summary>
+	/// <param name="at">The time, or <c>None</c> if it has not been checked.</param>
+	/// <returns>The text.</returns>
+	internal static string CheckedAt(Maybe<DateTimeOffset> at) =>
+		at.Match(
+			fNone: () => "Not checked yet",
+			fSome: x => "Checked " + x.ToString("u", F.DisplayCulture));
+
+	/// <summary>
+	/// Return a mark, in its colour. Each has its own symbol, for those who can't tell the colours apart.
+	/// </summary>
+	/// <param name="label">What to show before the symbol, with a space after it, or nothing.</param>
+	/// <param name="mark">The mark.</param>
+	/// <returns>What to show, with what the mark means for a zone.</returns>
+	internal static StatusPill Pill(string label, Mark mark) =>
+		mark switch
+		{
+			Mark.Same => new(label + "✓", "up to date", "bg-green-lt"),
+			Mark.Different => new(label + "!", "out of date", "bg-yellow-lt"),
+			Mark.NotServed => new(label + "✗", "not served", "bg-red-lt"),
+			_ => new(label + "?", "not known", "bg-secondary-lt"),
+		};
 
 	// the serials say nothing about a change made after they were looked up
 	private static Maybe<Observation> Serials(Zone zone, Maybe<Observation> seen) =>
@@ -169,14 +205,4 @@ public static class StatusView
 		mark == Mark.Different
 			? Pill(label, mark) with { Meaning = "different" }
 			: Pill(label, mark);
-
-	// each has its own symbol, for those who can't tell the colours apart
-	private static StatusPill Pill(string label, Mark mark) =>
-		mark switch
-		{
-			Mark.Same => new(label + "✓", "up to date", "bg-green-lt"),
-			Mark.Different => new(label + "!", "out of date", "bg-yellow-lt"),
-			Mark.NotServed => new(label + "✗", "not served", "bg-red-lt"),
-			_ => new(label + "?", "not known", "bg-secondary-lt"),
-		};
 }

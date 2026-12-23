@@ -24,18 +24,19 @@ public class HomeIpStoreTests
 		first.AssertNone();
 		Assert.Equal("8.8.8.8", second.AssertSome().ToString());
 		Assert.Equal("8.8.4.4", third.AssertSome().ToString());
-		Assert.Equal("8.8.4.4", last.AssertSome().ToString());
-		Assert.Equal(1, await db.ScalarAsync(
-			"SELECT count(*) FROM setting WHERE key = 'home.ip.checked_at' AND value LIKE '2026-12-20T12:02:00%'"));
+		Assert.Equal(new(IPAddress.Parse("8.8.4.4"), now.AddMinutes(2)), last.AssertSome());
 	}
 
 	// otherwise it could never be replaced
-	[Fact]
-	public async Task A_Saved_Value_That_Is_Not_An_Address_Is_Ignored()
+	[Theory]
+	[InlineData("x", "2026-12-20T12:00:00.0000000+00:00")]
+	[InlineData("8.8.4.4", "x")]
+	public async Task A_Saved_Value_That_Is_Not_Valid_Is_Ignored(string address, string at)
 	{
 		// Arrange
 		using var db = await TestDb.CreateAsync();
-		await db.ExecuteAsync("INSERT INTO setting (key, value) VALUES ('home.ipv4', 'x')");
+		await db.ExecuteAsync(
+			$"INSERT INTO setting (key, value) VALUES ('home.ipv4', '{address}'), ('home.ip.checked_at', '{at}')");
 
 		// Act
 		var last = await ReplaceAsync(db, "8.8.8.8", default);

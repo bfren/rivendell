@@ -6,8 +6,16 @@ using System.Net;
 using Microsoft.Data.Sqlite;
 using Wrap;
 using Wrap.Extensions;
+using Wrap.Linq;
 
 namespace Rivendell.Data;
+
+/// <summary>
+/// The last home address that was seen.
+/// </summary>
+/// <param name="Address">The address.</param>
+/// <param name="At">When it was last seen.</param>
+public sealed record HomeSeen(IPAddress Address, DateTimeOffset At);
 
 /// <summary>
 /// The last home address that was seen, and when, kept in the <c>setting</c> table so that a restart doesn't lose it.
@@ -15,17 +23,27 @@ namespace Rivendell.Data;
 public static class HomeIpStore
 {
 	/// <summary>
-	/// Return the last address that was seen.
+	/// Return the last address that was seen, and when.
 	/// </summary>
 	/// <param name="tx">The transaction.</param>
 	/// <param name="ct">Cancellation token.</param>
-	/// <returns>The address, or <c>None</c> if there is none, or a failure if it can't be read.</returns>
-	public static Task<Result<Maybe<IPAddress>>> LastAsync(SqliteTransaction tx, CancellationToken ct) =>
+	/// <returns>
+	/// The address and time, or <c>None</c> if there is none or either is not valid, or a failure if they can't be read.
+	/// </returns>
+	public static Task<Result<Maybe<HomeSeen>>> LastAsync(SqliteTransaction tx, CancellationToken ct) =>
 		Sql.TryAsync(async () =>
 		{
 			var last = await tx.QueryAsync(
-				"SELECT value FROM setting WHERE key = 'home.ipv4'", row => R.Wrap(row.GetString(0)), ct);
-			return last.Map(x => x.FirstOrNone().Bind(y => M.Parse<IPAddress>(y, CultureInfo.InvariantCulture)));
+				"""
+				SELECT address.value, seen.value FROM setting address, setting seen
+				WHERE address.key = 'home.ipv4' AND seen.key = 'home.ip.checked_at'
+				""",
+				row => R.Wrap((Address: row.GetString(0), At: row.GetString(1))),
+				ct);
+			return last.Map(x => x.FirstOrNone().Bind(y =>
+				from address in M.Parse<IPAddress>(y.Address, CultureInfo.InvariantCulture)
+				from at in M.Parse<DateTimeOffset>(y.At, CultureInfo.InvariantCulture)
+				select new HomeSeen(address, at)));
 		});
 
 	/// <summary>
@@ -53,6 +71,6 @@ public static class HomeIpStore
 				("$address", address.ToString()),
 				("$now", Sql.FormatTime(now)));
 
-			return last;
+			return last.Map(x => x.Map(y => y.Address));
 		});
 }

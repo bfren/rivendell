@@ -1,9 +1,11 @@
 // Rivendell: DNS Zone Manager for BIND
 // Copyright (c) bfren - licensed under https://mit.bfren.dev/2026
 
+using System.Globalization;
 using Rivendell.Domain;
 using Wrap;
 using Wrap.Extensions;
+using Wrap.Linq;
 
 namespace Rivendell.Bind;
 
@@ -15,6 +17,13 @@ namespace Rivendell.Bind;
 /// <param name="ct">Cancellation token.</param>
 /// <returns>The output, whatever the exit code, or a failure if the tool could not be run.</returns>
 public delegate Task<Result<ProcessOutput>> RunTool(string tool, IReadOnlyList<string> args, CancellationToken ct);
+
+/// <summary>
+/// What BIND says about itself.
+/// </summary>
+/// <param name="Version">Its version, such as <c>9.20.30</c>.</param>
+/// <param name="Started">When it started.</param>
+public sealed record BindStatus(string Version, DateTimeOffset Started);
 
 /// <summary>
 /// Controls BIND with <c>rndc</c>, which finds the server and its key in its own default files.
@@ -54,6 +63,44 @@ public static class Rndc
 	/// <returns>True, or a failure if BIND can't be reached or doesn't know the zone.</returns>
 	public static Task<Result<bool>> NotifyAsync(RunTool run, DomainName zone, CancellationToken ct) =>
 		RunAsync(run, ["notify", zone.Value.TrimEnd('.')], ct);
+
+	/// <summary>
+	/// Ask BIND whether it is running.
+	/// </summary>
+	/// <param name="run">Runs the tool.</param>
+	/// <param name="ct">Cancellation token.</param>
+	/// <returns>
+	/// Its version and when it started, or a failure, which is <see cref="FailureKind.Unavailable"/> only if BIND doesn't
+	/// answer: not if the tool can't be run or has the wrong key, or its output can't be read.
+	/// </returns>
+	public static Task<Result<BindStatus>> StatusAsync(RunTool run, CancellationToken ct) =>
+		run("rndc", ["-t", "5", "status"], ct) // it waits a minute by default, if BIND has hung
+			.BindAsync(output => output.MustSucceed("rndc")
+				.MapFailure(f => f.WithKind(DidNotAnswer(output) ? FailureKind.Unavailable : FailureKind.Unexpected))
+				.Bind(_ => ReadStatus(output.StdOut)));
+
+	// the exit code is the same for a missing or wrong key, when BIND may well be running
+	private static bool DidNotAnswer(ProcessOutput output) =>
+		output.StdErr.Contains("connect failed", StringComparison.Ordinal)
+		|| output.StdErr.Contains("timed out", StringComparison.Ordinal);
+
+	private static Result<BindStatus> ReadStatus(string output)
+	{
+		var lines = output.Split('\n', StringSplitOptions.TrimEntries);
+		var status =
+			from version in Field("version: BIND ")
+			from boot in Field("boot time: ")
+			from started in M.Parse<DateTimeOffset>(boot, CultureInfo.InvariantCulture)
+			select new BindStatus(version.Split(' ')[0], started);
+		return status.ToResult(() => R
+			.Fail("BIND is running, but what it says about itself could not be read")
+			.WithKind(FailureKind.Unexpected));
+
+		Maybe<string> Field(string label) =>
+			lines
+				.FirstOrNone(x => x.StartsWith(label, StringComparison.Ordinal))
+				.Map(x => x[label.Length..]);
+	}
 
 	private static Task<Result<bool>> RunAsync(RunTool run, IReadOnlyList<string> args, CancellationToken ct) =>
 		run("rndc", args, ct)

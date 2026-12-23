@@ -16,6 +16,34 @@ public class RealBindTests(BindContainer bind) : IClassFixture<BindContainer>
 		TestContext.Current.CancellationToken;
 
 	[Fact]
+	public async Task Bind_Says_Which_Version_It_Is_And_When_It_Started()
+	{
+		// Act
+		var status = (await Rndc.StatusAsync(bind.RunAsync, Ct)).AssertOk();
+
+		// Assert
+		Assert.StartsWith("9.", status.Version);
+		Assert.InRange(status.Started, DateTimeOffset.UtcNow.AddHours(-1), DateTimeOffset.UtcNow.AddHours(1));
+	}
+
+	// BIND is running, and only refuses the app, so this must not look like BIND being down
+	[Fact]
+	public async Task A_Wrong_Key_Does_Not_Mean_That_Bind_Is_Down()
+	{
+		// Arrange
+		Task<Result<ProcessOutput>> WithWrongKeyAsync(string tool, IReadOnlyList<string> args, CancellationToken ct) =>
+			bind.RunAsync(
+				"sh", ["-c", $"rndc-confgen -a -c /tmp/wrong.key && {tool} -k /tmp/wrong.key {string.Join(' ', args)}"], ct);
+
+		// Act
+		var failure = (await Rndc.StatusAsync(WithWrongKeyAsync, Ct)).AssertFailure();
+
+		// Assert
+		Assert.Contains("rndc failed", failure.ToString());
+		Assert.NotEqual(FailureKind.Unavailable, failure.Kind);
+	}
+
+	[Fact]
 	public async Task A_Zone_With_Every_Record_Type_Passes()
 	{
 		// Arrange
