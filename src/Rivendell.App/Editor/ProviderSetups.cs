@@ -213,7 +213,9 @@ public static class ProviderSetups
 			: M.None;
 	}
 
-	// Hurricane Electric tries to copy the zone as soon as its form is sent, so the provider comes last
+	// Hurricane Electric tries to copy the zone as soon as its form is sent, so home must answer first. It also refuses
+	// a zone until its nameservers are listed at the registrar. Any other provider copies the zone before that, so that
+	// it is never asked for a zone that it doesn't have (#112)
 	private static ImmutableArray<SetupStep> Steps(
 		Zone zone,
 		Provider provider,
@@ -222,6 +224,8 @@ public static class ProviderSetups
 		Maybe<IPAddress> primary)
 	{
 		var name = ZonePages.Display(zone.Name);
+		var listedFirst = provider.Kind == ProviderKind.HurricaneElectric;
+		ImmutableArray<SetupStep> registrar = [AtRegistrar(provider, listedFirst)];
 		return
 		[
 			.. LetIn(provider),
@@ -229,6 +233,7 @@ public static class ProviderSetups
 				"On the remote, wait a minute and then run this in Rivendell's folder. Don't go on until it says " +
 				$"\"home answers for {name}\".",
 				[new("Command", $"./rv check {name}")]),
+			.. listedFirst ? registrar : [],
 			new(
 				$"At {provider.Name}, add the zone as a secondary (slave) zone, with these." +
 				(provider.Kind == ProviderKind.Hetzner ? " Hetzner doesn't ask for the key's name." : "") +
@@ -249,8 +254,23 @@ public static class ProviderSetups
 				" If they don't, load this page again. If home refused the provider, the reason is above these steps. " +
 				"If it isn't there, run this at home, in Rivendell's folder. It says what else may be wrong.",
 				[new("Command", "./rv check")]),
+			.. listedFirst ? [] : registrar,
 		];
 	}
+
+	private static SetupStep AtRegistrar(Provider provider, bool listedFirst) =>
+		new(
+			listedFirst
+				? $"At your registrar, add these nameservers to the domain, because {provider.Name} refuses a " +
+					"zone until they are listed. They can't answer for it until the next step is done, so if the " +
+					"domain is in use, get another provider green and listed there first. Wait until Registrar, " +
+					"under Status on the zone's page, no longer says to add them, then do the next step straight " +
+					$"away. If the zone is still refused, the change may not have reached {provider.Name} yet, so " +
+					"wait and try again."
+				: "Once they are green, add these nameservers to the domain at your registrar. If it is in use, " +
+					"check first that every record is in Rivendell. Registrar, under Status on the zone's page, " +
+					"says what is still to add or remove there.",
+			[.. provider.NsNames.Select(x => new SetupValue("Nameserver", ZonePages.Display(x)))]);
 
 	// Hetzner's addresses are in SECONDARIES as it ships, and rv knows Hurricane Electric's. Either can be edited here
 	private static ImmutableArray<SetupStep> LetIn(Provider provider)
