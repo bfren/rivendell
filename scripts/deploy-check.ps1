@@ -366,12 +366,15 @@ cd /data/named && docker compose config --quiet && echo 'settings are complete'
 sed -i 's/^\( *Endpoint *= *\).*:/\1198.51.100.99:/' /data/named/v/wg/wg-rivendell.conf
 echo '// lost.example has no secret for its key lost-key' >> /data/named/v/bind/zones.conf
 docker run --rm -v /data/named:/rivendell $setupImage check 2>&1 || true
-docker run --rm -v /data/named:/rivendell $setupImage home --ntfy-url http://ntfy.invalid/x --ntfy-token x > /dev/null 2>&1
+docker run --rm -v /data/named:/rivendell $setupImage home 2>&1
 stat -c 'mode %a' /data/named/.env
 grep REMOTE_IP= /data/named/.env
 sed -i '/^ *Endpoint/d' /data/named/v/wg/wg-rivendell.conf
+sed -i 's|^NTFY_URL=.*|NTFY_URL=http://ntfy.invalid/x|' /data/named/.env
 docker run --rm -v /data/named:/rivendell $setupImage check 2>&1 || true
 "@
+    Assert-That 'home can be set up with nowhere to send alerts' ($found -match 'Home will send no alerts') $found
+    Assert-That 'but not with a topic and no token' ($found -match 'PROBLEM: NTFY_TOKEN in .env is empty') $found
     Assert-That 'check finds that the remote has a new address' ($found -match 'but the tunnel goes to 198.51.100.99') $found
     Assert-That 'and a zone that has lost its key' ($found -match 'lost.example has lost the secret of its key lost-key') $found
     Assert-That 'and settings with no address for the remote' ($found -match 'wg-rivendell.conf has no Endpoint') $found

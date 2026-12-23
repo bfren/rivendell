@@ -32,7 +32,7 @@ If your user isn't in the `docker` group, put `sudo` before `docker` and `./rv`.
   private address too. ufw makes no difference, because Docker opens its ports ahead of it. Nothing needs opening or
   forwarding at home.
 - **Alerts:** an [ntfy](https://ntfy.sh) topic that refuses anyone without a token, and a token for it. Both machines
-  ask for them, and can use the same ones. [Alerts](#alerts) says what is sent.
+  ask for them, and can use the same ones. Home can do without. [Alerts](#alerts) says what is sent.
 - **A domain to start with.** Use a spare one. If it is in use, leave its nameservers alone at the registrar until a
   step in Rivendell says to change them (step 6).
 

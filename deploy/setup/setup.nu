@@ -67,7 +67,7 @@ def "main home" [
     # Rivendell needs it too: the names of keys for Hetzner have it in them. The remote may have moved since last time
     let address = remote_address
     write_env REMOTE_IP $address
-    set_ntfy $ntfy_url $ntfy_token
+    set_ntfy $ntfy_url $ntfy_token --optional
     print "\nHome's files are ready."
 }
 
@@ -285,6 +285,12 @@ def check_home []: nothing -> list<string> {
         }
     }
 
+    let empty = [NTFY_URL NTFY_TOKEN] | where {|x| (read_env (settings) $x) == "" }
+    if ($empty | length) == 1 {
+        $found ++= [$"($empty.0) in .env is empty, and Rivendell doesn't start with only one of NTFY_URL and NTFY_TOKEN.
+         Fill it in, or empty both to send no alerts."]
+    }
+
     # before the app first starts there are no zones to include
     let conf = open --raw $named
     let test = mktemp --tmpdir
@@ -336,7 +342,8 @@ def check_strays []: nothing -> list<string> {
 
 # An upgrade adds these to .env, but can't fill them in. On the remote, one that is empty is a problem and not a warning
 def check_alerts [role: string]: nothing -> list<string> {
-    if $role != "home" or (read_env (settings) NTFY_URL) != "" { return [] }
+    let set = [NTFY_URL NTFY_TOKEN] | where {|x| (read_env (settings) $x) != "" }
+    if $role != "home" or ($set | is-not-empty) { return [] }
     ["NTFY_URL in .env is empty, so Rivendell sends no alerts. To fill it in: ./rv home, then docker compose up -d --wait"]
 }
 
@@ -548,11 +555,29 @@ def set_env [key: string, given: any, question: string, pattern: string] {
     write_env $key (value $given $question $pattern)
 }
 
-def set_ntfy [url: any, token: any] {
+# Fill in where alerts go. Both are asked for before either is written: with only one, the app at home doesn't start
+def set_ntfy [url: any, token: any, --optional] {
+    let old = {url: (read_env (settings) NTFY_URL), token: (read_env (settings) NTFY_TOKEN)}
     # compose would read $ and quotes as its own
+    let address = r#'https?://[^\s"'$#\\]+'#
     let topic = "The ntfy topic for alerts, e.g. https://ntfy.sh/my-topic"
-    set_env NTFY_URL $url $topic `^https?://[^\s"'$#\\]+$`
-    set_env NTFY_TOKEN $token "The token for that topic" '^[A-Za-z0-9_.~+/=-]+$'
+    let new_url = if $old.url != "" {
+        $old.url
+    } else if not $optional {
+        value $url $topic $"^($address)$"
+    } else if $url == null and not (is-terminal --stdin) {
+        ""
+    } else {
+        value $url $"($topic), or nothing to send none" $"^\(($address)\)?$"
+    }
+    if $new_url == "" { print "Home will send no alerts."; return }
+    let new_token = if $old.token != "" {
+        $old.token
+    } else {
+        value $token "The token for that topic" '^[A-Za-z0-9_.~+/=-]+$'
+    }
+    write_env NTFY_URL $new_url
+    write_env NTFY_TOKEN $new_token
 }
 
 
