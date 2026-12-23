@@ -75,6 +75,27 @@ public static class SnapshotStore
 		});
 
 	/// <summary>
+	/// Replace the records in a zone's latest snapshot, after a change that isn't in its zone file, such as to a comment.
+	/// </summary>
+	/// <param name="tx">The transaction.</param>
+	/// <param name="zone">The zone as saved.</param>
+	/// <param name="ct">Cancellation token.</param>
+	/// <returns>True, even if the zone has no snapshot, or a failure if it can't be saved.</returns>
+	public static Task<Result<bool>> SetLatestRecordsAsync(SqliteTransaction tx, Zone zone, CancellationToken ct) =>
+		R.TryAsync(async () =>
+		{
+			await tx.ExecuteAsync(
+				"""
+				UPDATE snapshot SET records_json = $records_json
+				WHERE id = (SELECT MAX(id) FROM snapshot WHERE zone_id = $zone_id)
+				""",
+				ct,
+				("$zone_id", zone.Id),
+				("$records_json", ToJson(zone.Records)));
+			return true;
+		});
+
+	/// <summary>
 	/// List a zone's snapshots, newest first.
 	/// </summary>
 	/// <param name="tx">The transaction.</param>

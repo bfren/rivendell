@@ -94,7 +94,7 @@ public static class HistoryPages
 		select RestoreForm(zone, content.Snapshot);
 
 	/// <summary>
-	/// Replace a zone's records with those of a snapshot, and publish it with a new serial.
+	/// Replace a zone's records with those of a snapshot, and publish it with a new serial if that changes its file.
 	/// </summary>
 	/// <param name="zoneId">The zone's ID.</param>
 	/// <param name="snapshotId">The snapshot's ID.</param>
@@ -128,8 +128,8 @@ public static class HistoryPages
 		{
 			Warning =
 				$"This replaces all the zone's records with those published {Time(snapshot)}. Only the records come " +
-				"back: the SOA settings, default TTL and providers stay as they are now. The serial still goes up, " +
-				"and the current version stays in the history.",
+				"back: the SOA settings, default TTL and providers stay as they are now. If the zone " +
+				"changes, its serial goes up, and the current version stays in the history.",
 		};
 
 	// the form doesn't show the records, so each problem has to say which one it is about

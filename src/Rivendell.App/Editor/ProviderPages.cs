@@ -100,7 +100,7 @@ public static class ProviderPages
 		select EditForm(provider, Values(provider));
 
 	/// <summary>
-	/// Change a provider, and publish every zone that uses it.
+	/// Change a provider, and publish every zone whose file that changes.
 	/// </summary>
 	/// <param name="providerId">The provider's ID.</param>
 	/// <param name="values">What was typed.</param>
@@ -170,7 +170,7 @@ public static class ProviderPages
 	private static FormModel EditForm(Provider provider, FormValues values) =>
 		Build($"Edit {provider.Name}", Links.Provider(provider), values) with
 		{
-			Warning = "Saving this publishes every zone that uses the provider.",
+			Warning = "Saving new nameservers publishes every zone that uses the provider.",
 		};
 
 	private static FormModel Build(string title, string url, FormValues values)
