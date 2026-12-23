@@ -287,9 +287,103 @@ public class PublishTests
 
 		// Act
 		var result = await fixture.PublishAsync(
-			new EditZone(zone.Id, x => x with { Serial = 1 }, PublishReason.Restore));
+			new EditZone(zone.Id, x => x with { Serial = 1, DefaultTtl = 300 }, PublishReason.Restore));
 
 		// Assert
 		Assert.Equal(zone.Serial + 1, result.AssertOk().Zones[0].Serial);
 	}
+
+	// a new serial makes every provider copy a zone that is the same as the one it has (#136)
+	[Theory]
+	[InlineData("a comment")]
+	[InlineData(null)]
+	public async Task A_Change_That_Is_Not_In_The_Zone_File_Is_Saved_But_Not_Published(string? comment)
+	{
+		// Arrange
+		using var fixture = await PublishFixture.CreateAsync();
+		var zone = await fixture.AddAsync();
+		var (zoneText, confText) = (fixture.ZoneText(), fixture.ConfText());
+
+		// Act
+		var result = await fixture.PublishAsync(SetComment(zone, comment));
+
+		// Assert
+		var published = result.AssertOk();
+		published.NotReloaded.AssertNone();
+		Assert.Equal(zone.Serial, published.Zones[0].Serial);
+		Assert.Equal(M.Wrap(comment), (await fixture.LoadAsync(zone.Id)).Records[0].Comment);
+		Assert.Empty(fixture.Calls);
+		await fixture.AssertUnchangedAsync(zone, zoneText, confText);
+	}
+
+	// or restoring the latest version later would bring the old comments back (#136)
+	[Fact]
+	public async Task A_Saved_Comment_Is_In_The_Latest_Version_And_No_Other()
+	{
+		// Arrange
+		using var fixture = await PublishFixture.CreateAsync();
+		var zone = await fixture.AddAsync();
+		(await fixture.PublishAsync(SetAddress(zone, "192.0.2.2"))).AssertOk();
+
+		// Act
+		(await fixture.PublishAsync(SetComment(zone, "a comment"))).AssertOk();
+
+		// Assert
+		var comments = new List<Maybe<string>>();
+		foreach (var version in await fixture.HistoryAsync(zone.Id))
+		{
+			var content = await fixture.Editor.Snapshot(zone.Id, version.Id, Ct);
+			comments.Add(content.AssertOk().Records[0].Comment);
+		}
+
+		Assert.Equal(["a comment", M.None], comments);
+	}
+
+	[Fact]
+	public async Task A_Pending_Zone_Stays_Pending_When_A_Comment_Is_Saved()
+	{
+		// Arrange
+		using var fixture = await PublishFixture.CreateAsync();
+		var zone = await fixture.AddAsync();
+		fixture.Broken.Add("rndc reload");
+		(await fixture.PublishAsync(SetAddress(zone, "192.0.2.2"))).AssertOk().NotReloaded.AssertSome();
+		fixture.Broken.Clear();
+		fixture.Calls.Clear();
+
+		// Act
+		(await fixture.PublishAsync(SetComment(zone, "a comment"))).AssertOk();
+
+		// Assert
+		Assert.Empty(fixture.Calls);
+		Assert.Equal(["example.com."], await fixture.PendingAsync());
+	}
+
+	// it is only in zones.conf, but without a new serial a provider that still has the old key would look up to date
+	// until the next change failed to reach it (#136)
+	[Fact]
+	public async Task A_New_Key_Is_Published_Although_The_Zone_File_Is_The_Same()
+	{
+		// Arrange
+		using var fixture = await PublishFixture.CreateAsync();
+		var zone = await fixture.AddAsync();
+
+		// Act
+		var result = await fixture.PublishAsync(new EditZone(
+			zone.Id, x => x with { Providers = [x.Providers[0] with { Key = TsigKey.NotMade }] }, PublishReason.Edit));
+
+		// Assert
+		var saved = result.AssertOk().Zones[0];
+		Assert.NotEqual(zone.Providers[0].Key, saved.Providers[0].Key);
+		Assert.Equal(zone.Serial + 1, saved.Serial);
+		Assert.Equal(2, (await fixture.HistoryAsync(zone.Id)).Count());
+		Assert.Equal(
+			["named-checkzone", "named-checkconf", "rndc reconfig", "rndc reload example.com"],
+			fixture.Calls);
+	}
+
+	private static EditZone SetComment(Zone zone, string? comment) =>
+		new(
+			zone.Id,
+			x => x with { Records = [x.Records[0] with { Comment = M.Wrap(comment) }] },
+			PublishReason.Edit);
 }

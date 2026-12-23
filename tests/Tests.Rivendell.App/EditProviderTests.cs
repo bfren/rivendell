@@ -10,7 +10,7 @@ using static Rivendell.Domain.Tests.Zones;
 namespace Rivendell.App.Tests;
 
 /// <summary>
-/// Changing a provider publishes every zone that uses it, or changes nothing (#13).
+/// Changing a provider publishes every zone that uses it and that it changes, or changes nothing (#13, #136).
 /// </summary>
 public class EditProviderTests
 {
@@ -174,6 +174,90 @@ public class EditProviderTests
 		missing.AssertFailure().AssertKind(FailureKind.NotFound);
 		Assert.Equal(before, await fixture.StateAsync());
 	}
+
+	[Fact]
+	public async Task A_New_Name_Or_Transfer_Address_Publishes_Nothing()
+	{
+		// Arrange
+		using var fixture = await PublishFixture.CreateAsync();
+		var zone = await fixture.AddAsync();
+		var (zoneText, confText) = (fixture.ZoneText(), fixture.ConfText());
+
+		// Act
+		var result = await fixture.PublishAsync(new EditProvider(
+			zone.Providers[0].Provider.Id,
+			x => x with { Name = "Another", TransferIps = [IPAddress.Parse("192.0.2.9")] }));
+
+		// Assert
+		Assert.Equal("Another", result.AssertOk().Zones[0].Providers[0].Provider.Name);
+		Assert.Equal("Another", Assert.Single(await ProvidersAsync(fixture)).Name);
+		Assert.Empty(fixture.Calls);
+		await fixture.AssertUnchangedAsync(zone, zoneText, confText);
+	}
+
+	[Fact]
+	public async Task A_New_Notify_Address_Changes_Only_The_Configuration()
+	{
+		// Arrange
+		using var fixture = await PublishFixture.CreateAsync();
+		var zone = await fixture.AddAsync();
+		var zoneText = fixture.ZoneText();
+
+		// Act
+		var result = await fixture.PublishAsync(new EditProvider(zone.Providers[0].Provider.Id, NewNotifyIp));
+
+		// Assert
+		result.AssertOk().NotReloaded.AssertNone();
+		Assert.Contains("also-notify { 192.0.2.9 key \"hetzner-xfr\"; };", fixture.ConfText());
+		Assert.Equal(["named-checkconf", "rndc reconfig"], fixture.Calls);
+		await fixture.AssertUnchangedAsync(zone, zoneText, fixture.ConfText());
+	}
+
+	// zones.conf is right by then, so only the pending list can say that BIND has not read it
+	[Fact]
+	public async Task A_Configuration_That_Bind_Has_Not_Read_Is_Tried_Again()
+	{
+		// Arrange
+		using var fixture = await PublishFixture.CreateAsync();
+		var zone = await fixture.AddAsync();
+		fixture.Broken.Add("rndc reconfig");
+
+		// Act
+		var result = await fixture.PublishAsync(new EditProvider(zone.Providers[0].Provider.Id, NewNotifyIp));
+		var pending = await fixture.PendingAsync();
+		fixture.Broken.Clear();
+		fixture.Calls.Clear();
+		var log = await fixture.SyncAsync();
+
+		// Assert
+		result.AssertOk().NotReloaded.AssertSome();
+		Assert.Equal(["example.com."], pending);
+		Assert.Empty(log);
+		Assert.Contains("rndc reconfig", fixture.Calls);
+		Assert.Empty(await fixture.PendingAsync());
+	}
+
+	// reading zones.conf doesn't make BIND read a zone file that it has not been told about
+	[Fact]
+	public async Task A_Pending_Zone_Stays_Pending_When_Only_The_Configuration_Changes()
+	{
+		// Arrange
+		using var fixture = await PublishFixture.CreateAsync();
+		var zone = await fixture.AddAsync();
+		await fixture.AddAsync("example.org");
+		fixture.Broken.Add("rndc reload");
+		(await fixture.PublishAsync(SetAddress(zone, "192.0.2.2"))).AssertOk().NotReloaded.AssertSome();
+		fixture.Broken.Clear();
+
+		// Act
+		(await fixture.PublishAsync(new EditProvider(zone.Providers[0].Provider.Id, NewNotifyIp))).AssertOk();
+
+		// Assert
+		Assert.Equal(["example.com."], await fixture.PendingAsync());
+	}
+
+	private static Result<Provider> NewNotifyIp(Provider provider) =>
+		provider with { NotifyIps = [IPAddress.Parse("192.0.2.9")] };
 
 	// changes both the zone files and zones.conf
 	private static Result<Provider> NewDetails(Provider provider) =>

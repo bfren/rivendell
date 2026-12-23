@@ -50,6 +50,26 @@ public class SnapshotStoreTests
 	}
 
 	[Fact]
+	public async Task Only_The_Records_Of_A_Zones_Latest_Snapshot_Can_Be_Replaced()
+	{
+		using var db = await TestDb.CreateAsync();
+		var zone = await db.AddAsync(With(Rec(-1, "@", "A", "192.0.2.1")));
+		var other = await db.AddAsync(With(Rec(-1, "@", "A", "192.0.2.1")) with { Name = Name("another.example") });
+		var first = await AddAsync(db, zone, "import", "first");
+		var latest = await AddAsync(db, zone, "edit", "latest");
+		var others = await AddAsync(db, other, "edit", "other");
+		var changed = zone with { Serial = 1, Records = [zone.Records[0] with { Comment = "new" }] };
+
+		(await db.WriteAsync(tx => SnapshotStore.SetLatestRecordsAsync(tx, changed, TestDb.Ct))).AssertOk();
+
+		var content = (await LoadAsync(db, zone.Id, latest.Id)).AssertOk();
+		Assert.Equal((latest, "latest"), (content.Snapshot, content.ZoneText));
+		Assert.Equal("new", content.Records[0].Comment);
+		(await LoadAsync(db, zone.Id, first.Id)).AssertOk().Records[0].Comment.AssertNone();
+		(await LoadAsync(db, other.Id, others.Id)).AssertOk().Records[0].Comment.AssertNone();
+	}
+
+	[Fact]
 	public async Task One_Zone_Cannot_Load_Another_Zones_Snapshot()
 	{
 		using var db = await TestDb.CreateAsync();

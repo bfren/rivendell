@@ -968,7 +968,7 @@ public class EditorTests
 			Assert.All(["transfer-ips", "notify-ips"], x => Assert.Equal("", again.Fields.Single(f => f.Key == x).Value));
 			Url(changed);
 			Assert.Contains("also-notify { 192.0.2.2 key \"hetzner-xfr\"; };", fixture.ConfText());
-			Assert.True((await fixture.LoadAsync(zone.Id)).Serial > zone.Serial + 1);
+			Assert.Equal(zone.Serial, (await fixture.LoadAsync(zone.Id)).Serial); // only zones.conf changed (#136)
 		}
 
 		[Fact]
