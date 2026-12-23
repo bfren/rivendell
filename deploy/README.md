@@ -43,7 +43,7 @@ Do this on both machines at once, because each asks for a key that the other pri
 sudo install -d -o "$(id -u)" -g "$(id -g)" /data/rivendell
 cd /data/rivendell
 docker run --rm -it --network host -v "$PWD:/rivendell" \
-    quay.io/bfren/rivendell-setup:0.3.0 home
+    quay.io/bfren/rivendell-setup:0.4.0 home
 ```
 
 **Remote, terminal:** the same, but with `remote` as the last word:
@@ -52,7 +52,7 @@ docker run --rm -it --network host -v "$PWD:/rivendell" \
 sudo install -d -o "$(id -u)" -g "$(id -g)" /data/rivendell
 cd /data/rivendell
 docker run --rm -it --network host -v "$PWD:/rivendell" \
-    quay.io/bfren/rivendell-setup:0.3.0 remote
+    quay.io/bfren/rivendell-setup:0.4.0 remote
 ```
 
 ## Step 3: start
@@ -247,7 +247,7 @@ Do this in the folder of bfren/caddy-proxy.
 
    ```sh
    sudo install -d -o 1000 -g 1000 sites/rivendell.example.com.d
-   docker run --rm --entrypoint cat quay.io/bfren/rivendell-setup:0.3.0 /setup/proxy/caddy-proxy-authentik.json \
+   docker run --rm --entrypoint cat quay.io/bfren/rivendell-setup:0.4.0 /setup/proxy/caddy-proxy-authentik.json \
        | sudo tee sites/rivendell.example.com.d/10-authentik.json > /dev/null
    ```
 
@@ -315,7 +315,7 @@ Do this on both machines, in Rivendell's folder. The [releases](https://github.c
 changed:
 
 ```sh
-./rv upgrade 0.3.0
+./rv upgrade 0.4.0
 ```
 
 It gets the new images first, so if that fails, nothing has changed. Then it stops Rivendell, backs up, replaces the
@@ -329,7 +329,7 @@ may say that the tunnel is down until the other one is done, so end with this:
 
 ```sh
 docker run --rm -it --network host -v "$PWD:/rivendell" \
-    quay.io/bfren/rivendell-setup:0.3.0 upgrade
+    quay.io/bfren/rivendell-setup:0.4.0 upgrade
 ```
 
 ### What it replaces
