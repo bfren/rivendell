@@ -174,6 +174,50 @@ public class EditorTests
 			Assert.Equal("8.8.8.8", AddressAndTtl(reticked).Address);
 		}
 
+		// ticking the box didn't fill in 300 here, because the TTL was shorter already, so it was chosen
+		[Fact]
+		public async Task Unticking_Ddns_Keeps_A_Ttl_That_Was_Chosen_And_Not_Suggested()
+		{
+			// Arrange
+			using var fixture = await PublishFixture.CreateAsync();
+			var zone = await fixture.AddAsync();
+			var id = zone.Records[0].Id;
+			await SeeHomeAsync(fixture);
+			var form = Open(await RecordForm.ViewAsync(zone.Id, id, FormValues.Empty, fixture.Editor, Ct));
+			var ticked = Open(await RecordForm.ViewAsync(
+				zone.Id, id, Filled(form, "ttl=60|ddns=yes"), fixture.Editor, Ct));
+
+			// Act
+			var unticked = Open(await RecordForm.ViewAsync(
+				zone.Id, id, Without(Filled(ticked, "ttl=300"), "ddns"), fixture.Editor, Ct));
+
+			// Assert
+			Assert.Equal(("8.8.8.8", "60"), AddressAndTtl(ticked));
+			Assert.Equal(("192.0.2.1", "300"), AddressAndTtl(unticked));
+		}
+
+		// or the record would keep home's address, which nothing would put right later
+		[Fact]
+		public async Task Saving_Before_The_Form_Has_Loaded_Again_Puts_Back_What_Was_There_Before_Ddns()
+		{
+			// Arrange
+			using var fixture = await PublishFixture.CreateAsync();
+			var zone = await fixture.AddAsync();
+			var id = zone.Records[0].Id;
+			await SeeHomeAsync(fixture);
+			var form = Open(await RecordForm.ViewAsync(zone.Id, id, FormValues.Empty, fixture.Editor, Ct));
+			var ticked = Open(await RecordForm.ViewAsync(zone.Id, id, Filled(form, "ddns=yes"), fixture.Editor, Ct));
+
+			// Act
+			Url(await RecordForm.SaveAsync(
+				zone.Id, id, Without(Filled(ticked, "comment=x"), "ddns"), fixture.Editor, Ct));
+
+			// Assert
+			var saved = (await fixture.LoadAsync(zone.Id)).Records[0];
+			Assert.Equal(("192.0.2.1", 3600u), (RDataText.Render(saved.Data), saved.Ttl));
+			saved.Ddns.AssertNone();
+		}
+
 		// or home's address would be left as the target of an MX record
 		[Fact]
 		public async Task Choosing_Another_Type_Puts_Back_What_Was_There_Before_Ddns()
