@@ -37,7 +37,7 @@ public sealed record BindPaths(string Directory)
 }
 
 /// <summary>
-/// The <c>zones.conf</c> that <c>named.conf</c> includes (design §3.4).
+/// The <c>zones.conf</c> that <c>named.conf</c> includes.
 /// </summary>
 public static class ZonesConf
 {
@@ -46,7 +46,7 @@ public static class ZonesConf
 	/// them, so that BIND can never have one without the other (#69).
 	/// </summary>
 	/// <remarks>
-	/// A provider is never let in by its address alone, which whoever controls the relay can forge (design §3.5). A key
+	/// A provider is never let in by its address alone, which whoever controls the relay can forge. A key
 	/// whose secret has not been found is left out, and so is its provider: BIND refuses a whole configuration
 	/// that names a key it doesn't have, which would stop every other zone from changing too. A comment says so, which
 	/// <c>./rv check</c> looks for.
@@ -110,7 +110,7 @@ public static class ZonesConf
             """.ReplaceLineEndings("\n");
 	}
 
-	// 'insecure' removes signatures gracefully. Going straight to 'none' would make the zone bogus (design §6.2)
+	// 'insecure' removes signatures gracefully. Going straight to 'none' would make the zone bogus (#122)
 	private static string Policy(DnssecState state) =>
 		state switch
 		{

@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 
-# Both ends of the tunnel (design §3.2, §3.3). Build from the top of the repository, as the compose files do.
+# Both ends of the tunnel (docs/design.md). Build from the top of the repository.
 #
 #   tunnel  home: loads the firewall, then starts WireGuard. The firewall is mounted (deploy/primary/rivendell.nft)
 #   relay   remote: the same, with its own firewall, the check that home answers, and home's current address

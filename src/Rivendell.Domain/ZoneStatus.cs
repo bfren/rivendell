@@ -23,7 +23,7 @@ public enum Mark
 }
 
 /// <summary>
-/// Compares what servers and the registrar say about a zone with what Rivendell publishes (design §4.8).
+/// Compares what servers and the registrar say about a zone with what Rivendell publishes.
 /// </summary>
 /// <remarks>
 /// A serial that was looked up is a failure if the server gave no answer, or <c>None</c> if it answered but does not

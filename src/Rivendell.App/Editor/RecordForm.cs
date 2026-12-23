@@ -28,7 +28,7 @@ public static class RecordForm
 		"record-new";
 
 	/// <summary>
-	/// The types that can be added and edited. The others are only shown (design §10).
+	/// The types that can be added and edited. The others are only shown (#128).
 	/// </summary>
 	internal static readonly ImmutableArray<string> Types =
 		["A", "AAAA", "CNAME", "MX", "TXT", "SRV", "CAA"];
@@ -418,7 +418,7 @@ public static class RecordForm
 			};
 	}
 
-	// asks before changing other records, because a set can have only one TTL (design §4.6)
+	// asks before changing other records, because a set can have only one TTL (RFC 2181)
 	private static ImmutableArray<FormField> WholeSetField(Zone zone, long recordId, string type, FormValues values)
 	{
 		var others =

@@ -1,4 +1,4 @@
-# WireGuard, BIND and the app, at home (design §3.2). They share wg's network, where rivendell.nft decides what can be
+# WireGuard, BIND and the app, at home. They share wg's network, where rivendell.nft decides what can be
 # reached. Nothing is published on the host.
 #
 # './rv upgrade' replaces this file, so make changes of your own in docker-compose.override.yml, which Docker reads too.

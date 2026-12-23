@@ -8,8 +8,9 @@ using Wrap;
 namespace Rivendell.Web;
 
 /// <summary>
-/// The HTML of each page. The templates have no logic: they print a view model (design §4.11). The user is
-/// whoever is logged in, whose name is in the menu.
+/// The HTML of each page. The templates have no logic: they print a view model. The user is whoever is
+/// logged in, whose name is in the menu. Every reply is a whole page, and htmx takes out the part that it
+/// needs, so there are no fragments to keep in step (#68).
 /// </summary>
 internal static partial class Views
 {

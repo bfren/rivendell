@@ -7,12 +7,12 @@ using Wrap;
 namespace Rivendell.Domain;
 
 /// <summary>
-/// The rules a zone must follow before it is published (design §4.6).
+/// The rules a zone must follow before it is published.
 /// </summary>
 public static class ZoneRules
 {
-	// when BIND renews signatures (signatures-refresh in design §3.4): expire must not be longer, or a secondary
-	// that has lost contact could still be serving when they run out (§6.1)
+	// when BIND renews signatures (signatures-refresh in named.conf): expire must not be longer, or a secondary
+	// that has lost contact could still be serving when they run out
 	private const uint MaxExpire =
 		30 * 24 * 60 * 60;
 

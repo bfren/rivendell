@@ -438,7 +438,7 @@ httpd -p 80 -h /www
     Assert-That 'a warning does not stop check from saying that it works' ($told -match 'Everything here works, with 1 warning') $told
     Assert-That "NOTIFY comes from the remote's address, with the key" ($log -match [regex]::Escape($remote) -and $log -match [regex]::Escape($keyName)) $log
 
-    # the app asks home and the provider directly, and not through the tunnel (design §3.3)
+    # the app asks home and the provider directly, and not through the tunnel
     $end = (Get-Date).AddSeconds(90)
     do {
         Start-Sleep -Seconds 2

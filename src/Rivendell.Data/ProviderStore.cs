@@ -46,7 +46,7 @@ public static class ProviderStore
 	/// </summary>
 	/// <remarks>
 	/// This changes only the database. To change a provider that zones use, publish the change, so that their files
-	/// change with it (design §4.5).
+	/// change with it.
 	/// </remarks>
 	/// <param name="tx">The transaction.</param>
 	/// <param name="provider">The provider. With an ID of 0 or less, it is added.</param>

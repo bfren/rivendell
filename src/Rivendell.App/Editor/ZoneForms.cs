@@ -243,7 +243,7 @@ public static class ZoneForms
 					n,
 					Serial: 0,
 					NewDefaultTtl,
-					new(c, Refresh: 3600, Retry: 600, Expire: 2419200, Minimum: 300), // design §4.3
+					new(c, Refresh: 3600, Retry: 600, Expire: 2419200, Minimum: 300), // expire is 4 weeks
 					DnssecState.Off,
 					Form.Chosen([], providers, values),
 					Records: []));

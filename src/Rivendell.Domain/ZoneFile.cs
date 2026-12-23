@@ -8,7 +8,7 @@ using System.Text;
 namespace Rivendell.Domain;
 
 /// <summary>
-/// The zone file BIND reads, before signing (design §4.7).
+/// The zone file BIND reads, before signing.
 /// </summary>
 public static class ZoneFile
 {

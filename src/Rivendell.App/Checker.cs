@@ -42,7 +42,7 @@ public sealed record CheckDeps(
 	Func<DateTimeOffset> Now);
 
 /// <summary>
-/// Checks whether home BIND, the providers and the registrar are up to date (design §4.8). A class and not a function,
+/// Checks whether home BIND, the providers and the registrar are up to date. A class and not a function,
 /// because it holds what it last found. That is not saved, as a restart soon finds it again.
 /// </summary>
 /// <param name="deps">Effects to call.</param>

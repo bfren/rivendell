@@ -1,4 +1,5 @@
-# Home's firewall (design §3.2). The only thing that the tunnel can reach is BIND.
+# Home's firewall. The only thing that the tunnel can reach is BIND: the app listens in the same network, and whoever
+# controls the remote can send anything through the tunnel.
 
 # not 'flush ruleset', which would remove the rules that Docker's own DNS needs, or 'destroy table', which
 # needs Linux 6.3. Adding the table first means that there is always one to delete

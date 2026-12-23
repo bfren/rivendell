@@ -7,7 +7,7 @@ using Rivendell.Domain;
 namespace Rivendell.App;
 
 /// <summary>
-/// The address of each page. View models hold these, so that views only print them (design §4.11).
+/// The address of each page. View models hold these, so that views only print them.
 /// </summary>
 public static class Links
 {

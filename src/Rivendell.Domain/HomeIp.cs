@@ -9,7 +9,7 @@ using Wrap.Extensions;
 namespace Rivendell.Domain;
 
 /// <summary>
-/// Reading home's current address, and putting it in the records that follow it (design §5.1).
+/// Reading home's current address, and putting it in the records that follow it.
 /// </summary>
 public static class HomeIp
 {

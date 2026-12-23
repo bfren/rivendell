@@ -36,7 +36,7 @@ public sealed record AddZone(Zone Zone, string Reason) : PublishRequest;
 public sealed record EditZone(long ZoneId, Func<Zone, Result<Zone>> Apply, string Reason) : PublishRequest;
 
 /// <summary>
-/// Remove a zone, with its history. Its delegation must have gone from the registrar first (design §4.5).
+/// Remove a zone, with its history. Its delegation must have gone from the registrar first.
 /// </summary>
 /// <param name="ZoneId">The zone's ID.</param>
 public sealed record RemoveZone(long ZoneId) : PublishRequest;
@@ -175,7 +175,7 @@ public sealed record PublishDeps(
 	Func<DateTimeOffset> Now);
 
 /// <summary>
-/// Makes one change and puts it in front of BIND (design §4.5). Only <see cref="Publisher"/> calls this, so that two
+/// Makes one change and puts it in front of BIND. Only <see cref="Publisher"/> calls this, so that two
 /// never overlap.
 /// </summary>
 public static class Publish

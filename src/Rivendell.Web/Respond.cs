@@ -11,8 +11,7 @@ using Wrap.Extensions;
 namespace Rivendell.Web;
 
 /// <summary>
-/// Turns what a handler returned into a reply. <see cref="Failures"/> is the one place that does it for a failure
-/// (design §4.11, rule 5).
+/// Turns what a handler returned into a reply. <see cref="Failures"/> is the one place that does it for a failure.
 /// </summary>
 internal static class Respond
 {
