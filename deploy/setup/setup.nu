@@ -561,6 +561,8 @@ def set_ntfy [url: any, token: any, --optional] {
     # compose would read $ and quotes as its own
     let address = r#'https?://[^\s"'$#\\]+'#
     let topic = "The ntfy topic for alerts, e.g. https://ntfy.sh/my-topic"
+    # a token with no topic is a mistake, and not a choice to send none
+    let optional = $optional and $token == null and $old.token == ""
     let new_url = if $old.url != "" {
         $old.url
     } else if not $optional {
