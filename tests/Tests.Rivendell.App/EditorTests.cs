@@ -145,6 +145,91 @@ public class EditorTests
 			Assert.Equal(expected, again.Fields.Single(x => x.Key == "ttl").Value);
 		}
 
+		[Theory]
+		[InlineData("", "192.0.2.1", "3600")]
+		[InlineData("data=192.0.2.9|ttl=60", "192.0.2.9", "60")] // changed after ticking, so it is kept
+		public async Task Ticking_Ddns_Shows_Homes_Address_And_Unticking_Puts_Back_What_Was_There(
+			string changes, string address, string ttl)
+		{
+			// Arrange
+			using var fixture = await PublishFixture.CreateAsync();
+			var zone = await fixture.AddAsync();
+			var id = zone.Records[0].Id;
+			await SeeHomeAsync(fixture);
+			var form = Open(await RecordForm.ViewAsync(zone.Id, id, FormValues.Empty, fixture.Editor, Ct));
+
+			// Act
+			var ticked = Open(await RecordForm.ViewAsync(zone.Id, id, Filled(form, "ddns=yes"), fixture.Editor, Ct));
+			var again = Open(await RecordForm.ViewAsync(zone.Id, id, Filled(ticked), fixture.Editor, Ct));
+			var unticked = Open(await RecordForm.ViewAsync(
+				zone.Id, id, Without(Filled(again, changes), "ddns"), fixture.Editor, Ct));
+			var reticked = Open(await RecordForm.ViewAsync(
+				zone.Id, id, Filled(unticked, "ddns=yes"), fixture.Editor, Ct));
+
+			// Assert
+			Assert.Equal(("8.8.8.8", "300"), AddressAndTtl(ticked));
+			Assert.Equal(("8.8.8.8", "300"), AddressAndTtl(again));
+			Assert.Equal((address, ttl), AddressAndTtl(unticked));
+			Assert.False(unticked.Fields.Single(x => x.Key == "ddns").Choices[0].Selected);
+			Assert.Equal("8.8.8.8", AddressAndTtl(reticked).Address);
+		}
+
+		// or home's address would be left as the target of an MX record
+		[Fact]
+		public async Task Choosing_Another_Type_Puts_Back_What_Was_There_Before_Ddns()
+		{
+			// Arrange
+			using var fixture = await PublishFixture.CreateAsync();
+			var zone = await fixture.AddAsync();
+			await SeeHomeAsync(fixture);
+			var ticked = Open(await RecordForm.ViewAsync(
+				zone.Id, RecordForm.NewId, Values("type=A|data=mail|ttl=3600|ddns=yes"), fixture.Editor, Ct));
+
+			// Act
+			var mx = Open(await RecordForm.ViewAsync(
+				zone.Id, RecordForm.NewId, Filled(ticked, "type=MX"), fixture.Editor, Ct));
+
+			// Assert
+			Assert.Equal(("8.8.8.8", "300"), AddressAndTtl(ticked));
+			Assert.Equal(("mail", "3600"), AddressAndTtl(mx));
+		}
+
+		[Fact]
+		public async Task A_Record_Is_Saved_With_Homes_Address_When_Ddns_Is_Ticked()
+		{
+			// Arrange
+			using var fixture = await PublishFixture.CreateAsync();
+			var zone = await fixture.AddAsync();
+			await SeeHomeAsync(fixture);
+			var ticked = Open(await RecordForm.ViewAsync(
+				zone.Id, RecordForm.NewId, Values("type=A|name=home|ddns=yes"), fixture.Editor, Ct));
+
+			// Act
+			Url(await RecordForm.SaveAsync(zone.Id, RecordForm.NewId, Filled(ticked), fixture.Editor, Ct));
+
+			// Assert
+			var saved = (await fixture.LoadAsync(zone.Id)).Records[^1];
+			Assert.Equal(("8.8.8.8", 300u), (RDataText.Render(saved.Data), saved.Ttl));
+			Assert.Equal("home", saved.Ddns.AssertSome());
+		}
+
+		[Fact]
+		public async Task Ticking_Ddns_Keeps_The_Address_And_Says_So_If_Homes_Is_Not_Known()
+		{
+			// Arrange
+			using var fixture = await PublishFixture.CreateAsync();
+			var zone = await fixture.AddAsync();
+			var id = zone.Records[0].Id;
+			var form = Open(await RecordForm.ViewAsync(zone.Id, id, FormValues.Empty, fixture.Editor, Ct));
+
+			// Act
+			var ticked = Open(await RecordForm.ViewAsync(zone.Id, id, Filled(form, "ddns=yes"), fixture.Editor, Ct));
+
+			// Assert
+			Assert.Equal(("192.0.2.1", "300"), AddressAndTtl(ticked));
+			Assert.Contains("not been seen yet", ticked.Fields.Single(x => x.Key == "ddns").Hint);
+		}
+
 		// otherwise saving a form that was opened before home's address changed would publish the old one again
 		[Theory]
 		[InlineData("comment=x", "8.8.4.4")]
@@ -1053,6 +1138,17 @@ public class EditorTests
 
 	private static FormValues ProviderValues(string name, string nameserver) =>
 		Values($"kind=Other|name={name}|nameservers={nameserver}|transfer-ips=192.0.2.53");
+
+	private static async Task SeeHomeAsync(PublishFixture fixture) =>
+		(await fixture.WriteAsync(tx => HomeIpStore.ReplaceAsync(
+			tx, IPAddress.Parse("8.8.8.8"), PublishFixture.Now, Ct))).AssertOk();
+
+	private static (string Address, string Ttl) AddressAndTtl(FormModel form) =>
+		(form.Fields.Single(x => x.Key == "data").Value, form.Fields.Single(x => x.Key == "ttl").Value);
+
+	// a browser doesn't send a box that isn't ticked
+	private static FormValues Without(FormValues values, string key) =>
+		new(values.Values.Remove(key));
 
 	// what a browser would send, with some fields changed
 	private static FormValues Filled(FormModel form, string changes = "")

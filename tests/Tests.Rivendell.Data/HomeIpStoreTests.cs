@@ -18,11 +18,13 @@ public class HomeIpStoreTests
 		var first = await ReplaceAsync(db, "8.8.8.8", now);
 		var second = await ReplaceAsync(db, "8.8.4.4", now.AddMinutes(1));
 		var third = await ReplaceAsync(db, "8.8.4.4", now.AddMinutes(2));
+		var last = (await db.WriteAsync(tx => HomeIpStore.LastAsync(tx, TestDb.Ct))).AssertOk();
 
 		// Assert
 		first.AssertNone();
 		Assert.Equal("8.8.8.8", second.AssertSome().ToString());
 		Assert.Equal("8.8.4.4", third.AssertSome().ToString());
+		Assert.Equal("8.8.4.4", last.AssertSome().ToString());
 		Assert.Equal(1, await db.ScalarAsync(
 			"SELECT count(*) FROM setting WHERE key = 'home.ip.checked_at' AND value LIKE '2026-12-20T12:02:00%'"));
 	}
