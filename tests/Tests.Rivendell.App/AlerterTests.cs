@@ -12,10 +12,10 @@ namespace Rivendell.App.Tests;
 public class AlerterTests
 {
 	private const string OutOfDate =
-		"example.com: Hetzner is still out of date after 4 hours.";
+		"example.com: Hetzner is still out of date after 4 hours (192.0.2.53).";
 
 	private const string UpToDate =
-		"example.com: Hetzner is up to date.";
+		"example.com: Hetzner is up to date (192.0.2.53).";
 
 	private const string NotTold =
 		"example.com: BIND still hasn't been told about a change after 10 minutes.";
@@ -26,8 +26,11 @@ public class AlerterTests
 	private static readonly IPAddress Address =
 		IPAddress.Parse("192.0.2.53");
 
+	private static readonly IPAddress Other =
+		IPAddress.Parse("192.0.2.54");
+
 	private static readonly Zone Example =
-		With() with { Providers = [Use(Hetzner with { NsAddresses = [Address] })] };
+		With() with { Providers = [Use(Hetzner with { NsAddresses = [Address, Other] })] };
 
 	private static readonly Result<Maybe<uint>> NoAnswer =
 		R.Fail("no answer");
@@ -53,6 +56,9 @@ public class AlerterTests
 	private Result<Maybe<uint>> theirs =
 		Serial(Example.Serial);
 
+	private Result<Maybe<uint>> others =
+		Serial(Example.Serial);
+
 	private Result<bool> accepted =
 		R.True;
 
@@ -66,7 +72,7 @@ public class AlerterTests
 			Seen: id => new Observation(
 				Example.Serial,
 				Serial(Example.Serial),
-				ImmutableDictionary<IPAddress, Result<Maybe<uint>>>.Empty.Add(Address, theirs),
+				ImmutableDictionary<IPAddress, Result<Maybe<uint>>>.Empty.Add(Address, theirs).Add(Other, others),
 				R.Fail("not asked"),
 				now),
 			Send: (text, _) =>
@@ -120,7 +126,7 @@ public class AlerterTests
 		await CheckAfterAsync(Alerter.ProviderLimit);
 
 		// Assert
-		Assert.Equal(["example.com: Hetzner still doesn't serve this zone after 4 hours."], sent);
+		Assert.Equal(["example.com: Hetzner still doesn't serve this zone after 4 hours (192.0.2.53)."], sent);
 	}
 
 	// each change is out of date at the providers for a moment, and many of them must not add up to an alert
@@ -138,6 +144,54 @@ public class AlerterTests
 
 		// Assert
 		Assert.Empty(sent);
+	}
+
+	// with one time for the whole provider, the one that never answers would hide that the other was up to date between
+	[Fact]
+	public async Task A_Nameserver_That_Never_Answers_Does_Not_Join_Short_Delays_At_Another()
+	{
+		// Arrange
+		others = NoAnswer;
+
+		// Act
+		foreach (var _ in Enumerable.Range(0, 3))
+		{
+			theirs = Serial(Example.Serial - 1);
+			await CheckAfterAsync(TimeSpan.FromHours(3));
+			theirs = Serial(Example.Serial);
+			await CheckAfterAsync(TimeSpan.FromHours(3));
+		}
+
+		// Assert
+		Assert.Empty(sent);
+	}
+
+	[Fact]
+	public async Task A_Nameserver_That_Is_Out_Of_Date_And_Sometimes_Silent_Is_Sent_Even_If_Another_Is_Up_To_Date()
+	{
+		// Act
+		foreach (var answer in new[] { Serial(Example.Serial - 1), NoAnswer, Serial(Example.Serial - 1) })
+		{
+			theirs = answer;
+			await CheckAfterAsync(TimeSpan.FromHours(2));
+		}
+
+		// Assert
+		Assert.Equal([OutOfDate], sent);
+	}
+
+	[Fact]
+	public async Task The_Nameservers_Of_A_Provider_Share_A_Line()
+	{
+		// Arrange
+		theirs = others = Serial(Example.Serial - 1);
+
+		// Act
+		await CheckAfterAsync(TimeSpan.Zero);
+		await CheckAfterAsync(Alerter.ProviderLimit);
+
+		// Assert
+		Assert.Equal(["example.com: Hetzner is still out of date after 4 hours (192.0.2.53, 192.0.2.54)."], sent);
 	}
 
 	// no answer says nothing about what the provider serves
