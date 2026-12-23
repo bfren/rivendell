@@ -251,10 +251,8 @@ public static class Publish
 		Maybe<Failure> first = M.None;
 		foreach (var zone in saved.Zones)
 		{
-			if (await FinishAsync(zone.Name, saved.Removed, deps, ct) is Failure failure && first is None)
-			{
-				first = failure;
-			}
+			var finished = await FinishAsync(zone.Name, saved.Removed, deps, ct);
+			first = first.OrElse(() => finished.FailureOrNone());
 		}
 
 		return first;
@@ -314,11 +312,11 @@ public static class Publish
 
 	// the stored serial, because a change may start from an old version of the zone
 	private static Result<Zone> Edit(Zone old, EditZone edit) =>
-		from zone in edit.Apply(old)
-		from same in zone.Id == old.Id && zone.Name == old.Name
-			? R.True
-			: R.Fail("A zone can't be renamed. Add a new one instead.").WithKind(FailureKind.Invalid)
-		select zone with { Serial = old.Serial };
+		edit.Apply(old)
+			.Filter(
+				zone => zone.Id == old.Id && zone.Name == old.Name,
+				_ => R.Fail("A zone can't be renamed. Add a new one instead.").WithKind(FailureKind.Invalid))
+			.Map(zone => zone with { Serial = old.Serial });
 
 	// a provider may have changed since whoever asked for this loaded it, and its details go into the files
 	private static Task<Result<Zone>> WithStoredProvidersAsync(

@@ -115,9 +115,9 @@ public static class SnapshotStore
 				ct,
 				("$id", id),
 				("$zone_id", zoneId))
-			.BindAsync(found => found is [var content]
-				? R.Wrap(content)
-				: R.Fail("There is no snapshot with ID {Id}", id).WithKind(FailureKind.NotFound)));
+			.BindAsync(found => found.SingleOrNone().ToResult(() => R
+				.Fail("There is no snapshot with ID {Id}", id)
+				.WithKind(FailureKind.NotFound))));
 
 	private static Snapshot Map(SqliteDataReader row) =>
 		new(

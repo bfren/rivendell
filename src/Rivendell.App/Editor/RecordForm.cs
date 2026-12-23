@@ -182,7 +182,7 @@ public static class RecordForm
 		from type in TypeOf(zone, recordId, values).AsTask()
 		from pending in deps.Pending(ct)
 		from home in deps.HomeAddress(ct)
-		let own = refused.Where(x => x.RecordId.Match(fNone: () => true, fSome: id => id == recordId))
+		let own = refused.Where(x => x.RecordId.IsNoneOr(id => id == recordId))
 		let form = Build(zone, recordId, type, values, home).With(own)
 		let seen = deps.Seen(zone.Id)
 		from setups in ProviderSetups.AllAsync(zone, seen, deps, ct)
@@ -198,9 +198,9 @@ public static class RecordForm
 	private static Result<Record> Find(Zone zone, long recordId) =>
 		zone.Records.FirstOrNone(x => x.Id == recordId)
 			.ToResult(() => R.Fail("The zone no longer has that record").WithKind(FailureKind.NotFound))
-			.Bind(x => CanEdit(x)
-				? R.Wrap(x)
-				: R.Fail("{Type} records can't be changed here yet", RDataText.TypeOf(x.Data))
+			.Filter(
+				CanEdit,
+				x => R.Fail("{Type} records can't be changed here yet", RDataText.TypeOf(x.Data))
 					.WithKind(FailureKind.Invalid));
 
 	// the type of a saved record can't be changed, so what the form says about it is ignored
