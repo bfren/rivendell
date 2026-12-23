@@ -68,7 +68,9 @@ public static partial class Relay
 				return R.Wrap(new Answer(what, response.StatusCode, body));
 			}
 			catch (HttpRequestException e) when (e.HttpRequestError
-				is HttpRequestError.InvalidResponse or HttpRequestError.ConfigurationLimitExceeded)
+				is HttpRequestError.InvalidResponse
+				or HttpRequestError.ConfigurationLimitExceeded
+				or HttpRequestError.ResponseEnded)
 			{
 				// it did answer, so the tunnel is up. The exception is left out, because it can repeat what was sent
 				return R.Fail("The relay's answer could not be read when it was asked for {What}", what)
