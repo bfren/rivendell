@@ -271,7 +271,7 @@ If .env has gone, copy it back from the newest folder in 'backups'."
     fi
     case "${1:-help}" in
         home | remote) use_terminal; setup "$@" ;;
-        provider)
+        provider | alerts)
             use_terminal
             setup "$@" && docker compose up -d --wait ;;
         check) check "$2" ;;

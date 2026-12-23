@@ -21,7 +21,7 @@
       - home is told its own address, which the app asks for, and nobody else can;
       - everything works again after WireGuard's container restarts, and after home does;
       - ntfy is told when home stops answering and when it answers again;
-      - the app tells ntfy when BIND hasn't been told about a change.
+      - the app tells ntfy when BIND hasn't been told about a change, with the token that './rv alerts' has just set.
 
     Docker must be able to run privileged containers.
 
@@ -571,15 +571,15 @@ services:
     environment:
       - Rivendell__BindAlertAfter=00:00:00
 END
-docker compose up -d --no-build --wait
+./rv alerts --ntfy-url http://PROVIDER/cgi-bin/ntfy --ntfy-token new-token 2>&1
 docker compose stop bind
-'@ | Out-Null
+'@.Replace('PROVIDER', $provider) | Out-Null
     Wait-For 'the app answers with the new setting' 'check-home' 'wget -S -qO- http://127.0.0.1/ 2>&1' '401'
     # Docker gives Caddy's port another number each time home starts
     $base = 'http://' + (docker port check-home 80/tcp | Select-Object -First 1)
     Send-Form '/zones/1/records/new' @{ type = 'A'; name = 'untold'; data = '192.0.2.1'; ttl = '300' } | Out-Null
     Wait-For 'ntfy is told that BIND has not been told about a change' 'check-provider' 'cat /tmp/ntfy' `
-        "Bearer check-token example.com: BIND still hasn't been told about a change"
+        "Bearer new-token example.com: BIND still hasn't been told about a change"
 
     Write-Host 'Deploy check passed.' -ForegroundColor Green
 }

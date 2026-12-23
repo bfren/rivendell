@@ -27,6 +27,7 @@ def main [] {
     print "  remote                      make the files on the remote machine"
     print "  provider hurricane          on the remote: let Hurricane Electric in"
     print "  provider ADDRESS,ADDRESS    on the remote: let any other provider in. Hetzner is let in already"
+    print "  alerts                      change where alerts are sent"
     print "  check                       look for anything that is wrong, and say what to do about it"
     print "  check DOMAIN                on the remote: the same, and whether home answers for that domain"
     print "  upgrade VERSION             back up, change to that version, start it and check it"
@@ -113,6 +114,15 @@ then say what to do. This command is only for the remote."
     let ips = if $provider in $providers { $providers | get $provider } else { $provider | split row "," | str trim }
     write_env SECONDARIES (secondaries | append $ips | uniq | str join ",")
     print $"The relay lets these in: (secondaries | str join ', ')"
+}
+
+# Change where this machine sends alerts
+def "main alerts" [
+    --ntfy-url: string      # The ntfy topic for alerts
+    --ntfy-token: string    # The token for that topic
+] {
+    need_root
+    set_ntfy $ntfy_url $ntfy_token --optional=((role) == "home") --replace
 }
 
 # The remote's public address, from the tunnel's settings, or asked for if they have a name instead
@@ -288,7 +298,7 @@ def check_home []: nothing -> list<string> {
     let empty = [NTFY_URL NTFY_TOKEN] | where {|x| (read_env (settings) $x) == "" }
     if ($empty | length) == 1 {
         $found ++= [$"($empty.0) in .env is empty, and Rivendell doesn't start with only one of NTFY_URL and NTFY_TOKEN.
-         Fill it in, or empty both to send no alerts."]
+         Run: ./rv alerts"]
     }
 
     # before the app first starts there are no zones to include
@@ -344,7 +354,7 @@ def check_strays []: nothing -> list<string> {
 def check_alerts [role: string]: nothing -> list<string> {
     let set = [NTFY_URL NTFY_TOKEN] | where {|x| (read_env (settings) $x) != "" }
     if $role != "home" or ($set | is-not-empty) { return [] }
-    ["NTFY_URL in .env is empty, so Rivendell sends no alerts. To fill it in: ./rv home, then docker compose up -d --wait"]
+    ["NTFY_URL in .env is empty, so Rivendell sends no alerts. To fill it in: ./rv alerts"]
 }
 
 # A version that was changed by hand has the wrong files, and one that was upgraded has the right ones
@@ -556,8 +566,13 @@ def set_env [key: string, given: any, question: string, pattern: string] {
 }
 
 # Fill in where alerts go. Both are asked for before either is written: with only one, the app at home doesn't start
-def set_ntfy [url: any, token: any, --optional] {
-    let old = {url: (read_env (settings) NTFY_URL), token: (read_env (settings) NTFY_TOKEN)}
+# What is there already is kept, unless it is to be replaced
+def set_ntfy [url: any, token: any, --optional, --replace] {
+    let old = if $replace {
+        {url: "", token: ""}
+    } else {
+        {url: (read_env (settings) NTFY_URL), token: (read_env (settings) NTFY_TOKEN)}
+    }
     # compose would read $ and quotes as its own
     let address = r#'https?://[^\s"'$#\\]+'#
     let topic = "The ntfy topic for alerts, e.g. https://ntfy.sh/my-topic"
@@ -567,13 +582,15 @@ def set_ntfy [url: any, token: any, --optional] {
         $old.url
     } else if not $optional {
         value $url $topic $"^($address)$"
-    } else if $url == null and not (is-terminal --stdin) {
+    } else if $url == null and not $replace and not (is-terminal --stdin) {
         ""
     } else {
         value $url $"($topic), or nothing to send none" $"^\(($address)\)?$"
     }
-    if $new_url == "" { print "Home will send no alerts."; return }
-    let new_token = if $old.token != "" {
+    let new_token = if $new_url == "" {
+        print "Home will send no alerts."
+        ""
+    } else if $old.token != "" {
         $old.token
     } else {
         value $token "The token for that topic" '^[A-Za-z0-9_.~+/=-]+$'
