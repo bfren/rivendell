@@ -7,7 +7,6 @@ using Merlin.Domain;
 using Merlin.Replies;
 using Rivendell.App;
 using Rivendell.Domain;
-using Wrap;
 using Wrap.Linq;
 
 namespace Rivendell.Web;
@@ -34,9 +33,9 @@ internal static class Pages
 	/// <summary>
 	/// <c>/serial/next?current=2026121901</c> — shows explicit, typed request parsing.
 	/// </summary>
-	public static Result<Reply> NextSerial(Req req) =>
+	public static Handler NextSerial(Func<DateTimeOffset> now) => req =>
 		from current in req.Query<uint>("current")
-		let next = Serial.Next(current, DateOnly.FromDateTime(DateTime.UtcNow))
+		let next = Serial.Next(current, DateOnly.FromDateTime(now().UtcDateTime))
 		from reply in Reply.Text(next.ToString(CultureInfo.InvariantCulture))
 		select reply;
 }

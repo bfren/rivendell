@@ -65,7 +65,7 @@ internal static class Routes
 			.Map("/aot")
 				.Get<StatusDeps>(Pages.AotText)
 			.Map("/serial/next")
-				.Get(Pages.NextSerial)
+				.Get<StatusDeps>(x => Pages.NextSerial(x.Now))
 			.Map(Guard.HealthPath)
 				.Get(_ => Reply.Text("ok"));
 }
