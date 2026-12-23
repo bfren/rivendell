@@ -247,7 +247,8 @@ $back"
 # Home connects as soon as it starts, so upgrading it last leaves nothing to wait for (#116). Just after the remote's
 # upgrade the tunnel can be down until home restarts, so no answer mustn't stop this
 remote_first() {
-    found=$(docker compose exec -T app wget -T 5 -qO- http://10.18.7.1:8080/version 2>&1 < /dev/null)
+    # Compose can write warnings first, such as about docker-compose.override.yml
+    found=$(docker compose exec -T app wget -T 5 -qO- http://10.18.7.1:8080/version 2>&1 < /dev/null | tail -n 1)
     case "$found" in
         *" 404 "*) found="a version that is too old to say which it is" ;;
         [0-9]*.[0-9]*.[0-9]*)

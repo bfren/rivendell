@@ -483,10 +483,17 @@ httpd -p 80 -h /www
     $sums = [regex]::Matches($told, '(?m)^[0-9a-f]{32}') | ForEach-Object Value
     Assert-That 'a version that is not there changes nothing' `
         ($told -match 'Nothing has been changed' -and $sums.Count -eq 2 -and $sums[0] -eq $sums[1]) $told
-    $told = Invoke-In 'check-home' "cd /data/rivendell; $running; ./rv upgrade 99.0.0 2>&1 || true; $running"
+    # Compose warns that 'version' is obsolete, which must not hide the remote's answer
+    $told = Invoke-In 'check-home' @"
+cd /data/rivendell
+echo 'version: "3"' > docker-compose.override.yml
+docker compose ps --quiet 2>&1 > /dev/null
+$running; ./rv upgrade 99.0.0 2>&1 || true; $running
+rm docker-compose.override.yml
+"@
     $sums = [regex]::Matches($told, '(?m)^[0-9a-f]{32}') | ForEach-Object Value
     Assert-That 'home is not upgraded before the remote' `
-        ($told -match "upgrade the remote first. It has $([regex]::Escape($version))\." -and
+        ($told -match 'obsolete' -and $told -match "upgrade the remote first. It has $([regex]::Escape($version))\." -and
         $sums.Count -eq 2 -and $sums[0] -eq $sums[1]) $told
     # as in a version from before the relay had this file
     Invoke-In 'check-remote' "$relay mv /srv/address/version /srv/version" | Out-Null
