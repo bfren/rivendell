@@ -94,15 +94,15 @@ internal static class EditorPages
 
 	public static HandlerAsync Settings(EditorDeps deps) => req =>
 		from zone in req.Route<long>("zone")
-		from form in ZoneForms.SettingsAsync(zone, deps, req.Cancellation)
-		from reply in Reply.Html(Views.Form(form, Guard.UserName(req)))
+		from page in ZoneForms.SettingsAsync(zone, deps, req.Cancellation)
+		from reply in Reply.Html(Views.Settings(page, Guard.UserName(req)))
 		select reply;
 
 	public static HandlerAsync SaveSettings(EditorDeps deps) => req =>
 		from zone in req.Route<long>("zone")
 		from values in Parse.FormAsync(req)
 		from submitted in ZoneForms.SaveSettingsAsync(zone, values, deps, req.Cancellation)
-		from reply in Respond.Submitted(submitted, x => Views.Form(x, Guard.UserName(req)))
+		from reply in Respond.Submitted(submitted, x => Views.Settings(x, Guard.UserName(req)))
 		select reply;
 
 	public static HandlerAsync ZoneKey(EditorDeps deps) => req =>

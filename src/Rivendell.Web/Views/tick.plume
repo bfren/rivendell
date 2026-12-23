@@ -1,0 +1,4 @@
+<span class="text-green ms-2">
+    <svg class="icon" aria-hidden="true"><use href="/lib/bootstrap-icons/bootstrap-icons.svg#check2"></use></svg>
+    <span class="visually-hidden">{~ meaning ~}</span>
+</span>

@@ -1,5 +1,10 @@
 <details class="card mb-3"{~ H.Attr("open", setup.Open) ~}>
-    <summary class="card-header"><h2 class="card-title">Set up at {~ setup.Provider ~}</h2></summary>
+    <summary class="card-header">
+        <h2 class="card-title">Set up at {~ setup.Provider ~}</h2>
+        {~@ if setup.UpToDate ~}
+        {~ Tick("the provider is up to date") ~}
+        {~@ /if ~}
+    </summary>
     <div class="card-body">
         {~@ if setup.Refusal is Some refusal ~}
         <div class="alert alert-warning text-break" role="alert">{~ refusal ~}</div>

@@ -10,6 +10,13 @@ using Wrap.Linq;
 namespace Rivendell.App;
 
 /// <summary>
+/// View model for a zone's settings.
+/// </summary>
+/// <param name="Form">The form that changes them.</param>
+/// <param name="Setups">How to set the zone up at each provider that is saved for it.</param>
+public sealed record SettingsPage(FormModel Form, ImmutableArray<ProviderSetup> Setups);
+
+/// <summary>
 /// The forms that add a zone, change its settings and remove it.
 /// </summary>
 public static class ZoneForms
@@ -53,16 +60,17 @@ public static class ZoneForms
 		select submitted;
 
 	/// <summary>
-	/// Return the form that changes a zone's SOA, default TTL and providers.
+	/// Return the form that changes a zone's SOA, default TTL and providers, and how to set it up at each of them.
 	/// </summary>
 	/// <param name="zoneId">The zone's ID.</param>
 	/// <param name="deps">Effects to call.</param>
 	/// <param name="ct">Cancellation token.</param>
-	/// <returns>The form, or a failure if there is no such zone or it can't be read.</returns>
-	public static Task<Result<FormModel>> SettingsAsync(long zoneId, EditorDeps deps, CancellationToken ct) =>
+	/// <returns>The page, or a failure if there is no such zone or it can't be read.</returns>
+	public static Task<Result<SettingsPage>> SettingsAsync(long zoneId, EditorDeps deps, CancellationToken ct) =>
 		from zone in deps.Zone(zoneId, ct)
 		from providers in deps.Providers(ct)
-		select SettingsForm(zone, providers, Settings(zone));
+		from setups in ProviderSetups.AllAsync(zone, deps.Seen(zoneId), deps, ct)
+		select new SettingsPage(SettingsForm(zone, providers, Settings(zone)), setups);
 
 	/// <summary>
 	/// Change a zone's SOA, default TTL and providers.
@@ -72,20 +80,22 @@ public static class ZoneForms
 	/// <param name="deps">Effects to call.</param>
 	/// <param name="ct">Cancellation token.</param>
 	/// <returns>
-	/// The zone's page to go to, or the form again if it was refused, or a failure if there is no such zone or it can't
-	/// be read.
+	/// The settings again, which now say how to set up a provider that was added, or the form as it was typed if it was
+	/// refused, or a failure if there is no such zone or it can't be read.
 	/// </returns>
-	public static Task<Result<Submitted<FormModel>>> SaveSettingsAsync(
+	public static Task<Result<Submitted<SettingsPage>>> SaveSettingsAsync(
 		long zoneId,
 		FormValues values,
 		EditorDeps deps,
 		CancellationToken ct) =>
 		from zone in deps.Zone(zoneId, ct)
 		from providers in deps.Providers(ct)
+		from setups in ProviderSetups.AllAsync(zone, deps.Seen(zoneId), deps, ct)
 		from submitted in SubmitAsync(
 			deps.Publish(new EditZone(zoneId, x => ReadSettings(x, providers, values), PublishReason.Edit))
-				.MapAsync(_ => Links.Zone(zoneId)),
-			SettingsForm(zone, providers, values))
+				.MapAsync(_ => Links.Settings(zoneId)),
+			SettingsForm(zone, providers, values),
+			form => new SettingsPage(form, setups))
 		select submitted;
 
 	/// <summary>
@@ -133,14 +143,30 @@ public static class ZoneForms
 	/// <param name="form">The form, holding what was typed.</param>
 	/// <param name="message">What to say has been done, in one word.</param>
 	/// <returns>One or the other, and never a failure.</returns>
-	internal static async Task<Result<Submitted<FormModel>>> SubmitAsync(
+	internal static Task<Result<Submitted<FormModel>>> SubmitAsync(
 		Task<Result<string>> saving,
 		FormModel form,
 		string message = "Saved") =>
+		SubmitAsync(saving, form, x => x, message);
+
+	/// <summary>
+	/// Return where to go after a change, or the page with what stopped it.
+	/// </summary>
+	/// <typeparam name="TPage">The view model of the page the form is on.</typeparam>
+	/// <param name="saving">Makes the change, and returns the page to go to.</param>
+	/// <param name="form">The form, holding what was typed.</param>
+	/// <param name="page">Returns the page that the form is on.</param>
+	/// <param name="message">What to say has been done, in one word.</param>
+	/// <returns>One or the other, and never a failure.</returns>
+	private static async Task<Result<Submitted<TPage>>> SubmitAsync<TPage>(
+		Task<Result<string>> saving,
+		FormModel form,
+		Func<FormModel, TPage> page,
+		string message = "Saved") =>
 		await saving switch
 		{
-			Ok<string>(var url) => new Done<FormModel>(url, message),
-			Failure failure => new Again<FormModel>(form.With(Problems.In(failure))),
+			Ok<string>(var url) => new Done<TPage>(url, message),
+			Failure failure => new Again<TPage>(page(form.With(Problems.In(failure)))),
 		};
 
 	/// <summary>
@@ -234,7 +260,7 @@ public static class ZoneForms
 	{
 		return new(
 			$"Settings of {ZonePages.Display(zone.Name)}",
-			Links.Zone(zone.Id, "/settings"),
+			Links.Settings(zone.Id),
 			"Save",
 			Links.Zone(zone.Id),
 			[

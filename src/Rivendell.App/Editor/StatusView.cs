@@ -82,6 +82,18 @@ public static class StatusView
 			rows);
 	}
 
+	/// <summary>
+	/// Return whether every nameserver of a provider is green.
+	/// </summary>
+	/// <param name="zone">The zone as it is now.</param>
+	/// <param name="provider">The provider.</param>
+	/// <param name="seen">What the last check found.</param>
+	/// <returns>
+	/// Whether they all are, which is <see langword="false"/> if there are none or the zone has changed since the check.
+	/// </returns>
+	internal static bool IsUpToDate(Zone zone, Provider provider, Maybe<Observation> seen) =>
+		ZoneStatus.All(Marks(provider, Serials(zone, seen))) == Mark.Same;
+
 	// the serials say nothing about a change made after they were looked up
 	private static Maybe<Observation> Serials(Zone zone, Maybe<Observation> seen) =>
 		seen.Filter(x => x.Serial == zone.Serial);
@@ -137,9 +149,12 @@ public static class StatusView
 			Failure f => f.ToString(),
 		};
 
+	private static ImmutableArray<Mark> Marks(Provider provider, Maybe<Observation> serials) =>
+		[.. provider.NsAddresses.Select(x => Nameserver(x, serials).Mark)];
+
 	private static StatusPill ProviderPill(Provider provider, Maybe<Observation> serials)
 	{
-		ImmutableArray<Mark> marks = [.. provider.NsAddresses.Select(x => Nameserver(x, serials).Mark)];
+		var marks = Marks(provider, serials);
 		var same = marks.Count(x => x == Mark.Same);
 		var count = marks.IsEmpty ? "" : string.Create(CultureInfo.InvariantCulture, $"{same}/{marks.Length} ");
 		return Pill($"{provider.Name} {count}", ZoneStatus.All(marks));

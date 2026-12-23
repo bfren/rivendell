@@ -17,7 +17,8 @@ namespace Rivendell.App;
 /// <param name="Providers">The names of its providers.</param>
 /// <param name="Pending">Whether BIND has yet to be told about a change.</param>
 /// <param name="Status">What the last status check found.</param>
-/// <param name="Setups">What to do at each provider, before it can copy the zone.</param>
+/// <param name="NeedSetup">The names of the providers that need setting up, or were refused.</param>
+/// <param name="SettingsUrl">The zone's settings, which say how to set it up at each provider.</param>
 /// <param name="Problems">Problems with the whole zone.</param>
 /// <param name="Links">The other pages about the zone.</param>
 /// <param name="AddUrl">The form that adds a record.</param>
@@ -30,7 +31,8 @@ public sealed record ZonePage(
 	string Providers,
 	bool Pending,
 	StatusCard Status,
-	ImmutableArray<ProviderSetup> Setups,
+	ImmutableArray<string> NeedSetup,
+	string SettingsUrl,
 	ImmutableArray<string> Problems,
 	ImmutableArray<PageLink> Links,
 	string AddUrl,
@@ -193,14 +195,15 @@ public static class ZonePages
 			string.Join(", ", zone.Providers.Select(x => x.Provider.Name)),
 			pending,
 			StatusView.Card(zone, seen),
-			setups,
+			NeedSetup: [.. setups.Where(x => x.Open).Select(x => x.Provider)],
+			SettingsUrl: Links.Settings(zone.Id),
 			Problems: [.. found.Errors.Where(x => x.RecordId is None).Select(x => x.Message)],
 			Links:
 			[
 				new("View zone file", Links.Zone(zone.Id, "/file")),
 				new("Check", Links.Zone(zone.Id, "/check")),
 				new("History", Links.Zone(zone.Id, "/history")),
-				new("Settings and providers", Links.Zone(zone.Id, "/settings")),
+				new("Settings", Links.Settings(zone.Id)),
 				new("Remove", Links.Zone(zone.Id, "/remove")),
 			],
 			AddUrl: Links.Record(zone.Id, RecordForm.NewId),

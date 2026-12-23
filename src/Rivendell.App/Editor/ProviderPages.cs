@@ -198,7 +198,7 @@ public static class ProviderPages
 					TransferIps,
 					"Transfer addresses",
 					FieldKind.Lines,
-					"One on each line. Where it copies zones from. The relay must let these in, as a zone's page says how " +
+					"One on each line. Where it copies zones from. The relay must let these in, as a zone's settings say how " +
 					"to do. Leave it empty if they are the same as the nameserver addresses."),
 				Field(
 					NotifyIps,
