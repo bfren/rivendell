@@ -100,7 +100,9 @@ public static class ProviderSetups
 	/// <param name="seen">What the last status check found.</param>
 	/// <param name="deps">Effects to call.</param>
 	/// <param name="ct">Cancellation token.</param>
-	/// <returns>The view models. If BIND's log can't be read, they say so, so the result is never a failure.</returns>
+	/// <returns>
+	/// The view models, or a failure if the other zones can't be loaded. If BIND's log can't be read, they say so.
+	/// </returns>
 	internal static async Task<Result<ImmutableArray<ProviderSetup>>> AllAsync(
 		Zone zone,
 		Maybe<Observation> seen,
@@ -108,13 +110,22 @@ public static class ProviderSetups
 		CancellationToken ct)
 	{
 		var log = await deps.Transfers(ct);
-		return R.Wrap<ImmutableArray<ProviderSetup>>(
-			[.. zone.Providers.Select(x => For(zone, x, deps.PrimaryAddress, seen, log))]);
+		return await deps.Zones(ct).MapAsync(zones => zone.Providers
+			.Select(x => For(zone, x, IsShared(zones, zone, x.Key), deps.PrimaryAddress, seen, log))
+			.ToImmutableArray());
 	}
+
+	// only keys from before #69, which each provider used for all its zones
+	private static bool IsShared(ImmutableArray<Zone> zones, Zone zone, TsigKey key) =>
+		zones
+			.Where(x => x.Id != zone.Id)
+			.SelectMany(x => x.Providers)
+			.Any(x => x.Key.Name.Equals(key.Name, StringComparison.OrdinalIgnoreCase));
 
 	private static ProviderSetup For(
 		Zone zone,
 		ZoneProvider chosen,
+		bool shared,
 		Maybe<IPAddress> primary,
 		Maybe<Observation> seen,
 		Result<ImmutableArray<TransferEntry>> log)
@@ -124,7 +135,7 @@ public static class ProviderSetups
 		var serves = Serves(provider, seen);
 		var refused = log.Match(
 			fFail: _ => M.None,
-			fOk: entries => TransferLog.LastRefusal(entries, zone.Name, chosen, serves));
+			fOk: entries => TransferLog.LastRefusal(entries, zone.Name, chosen, shared, serves));
 		return new(
 			provider.Name,
 			// a provider that can't use its key still serves the zone until it next changes, so that says nothing
@@ -134,14 +145,14 @@ public static class ProviderSetups
 				? M.None
 				: log.Match(
 					fFail: f => M.Wrap($"BIND's log can't be read, so a refusal would not be shown here. {f}"),
-					fOk: _ => refused.Map(x => Explain(x, provider))),
+					fOk: _ => refused.Map(x => Explain(x, provider, shared))),
 			problem.Match(
 				fNone: () => Steps(zone, provider, key.Name, key.Secret.UnwrapOr(""), primary),
 				fSome: text => [new(text, [])]),
 			new PageLink("Make a new key", Links.ZoneKey(zone.Id, provider.Id)));
 	}
 
-	private static string Explain(TransferEntry refused, Provider provider)
+	private static string Explain(TransferEntry refused, Provider provider, bool shared)
 	{
 		var why = refused.Outcome switch
 		{
@@ -161,7 +172,8 @@ public static class ProviderSetups
 					_ => throw new InvalidOperationException($"{provider.Kind} is not a kind of provider."), // open
 				},
 			TransferOutcome.WrongSecret =>
-				$"it used the wrong secret for the key {refused.Key}. Enter the secret below there.",
+				$"it used the wrong secret for the key {refused.Key}. Enter the secret below there." +
+				(shared ? " Other zones use that key too, so the mistake may be in one of them." : ""),
 			TransferOutcome.WrongClock =>
 				"its clock and home's are too far apart. Check that the clock at home is right.",
 			_ => throw new InvalidOperationException($"{refused.Outcome} is not a refusal."), // an enum is open

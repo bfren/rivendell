@@ -43,6 +43,9 @@ public class TransferLogTests
 	private const string CopiedByIxfr =
 		$"2026-12-23T08:46:55.873Z xfer-out: {Client}/key hetzner-xfr (example.com): transfer of 'example.com/IN': AXFR-style IXFR ended: 1 messages, 3 records, 240 bytes, 0.001 secs (240000 bytes/sec) (serial 1)";
 
+	private const string CopiedWithOldKey =
+		$"2026-12-23T08:46:55.893Z xfer-out: {Client}/key old (example.com): transfer of 'example.com/IN': AXFR ended: 1 messages, 3 records, 240 bytes, 0.004 secs (60000 bytes/sec) (serial 1)";
+
 	[Fact]
 	public void Parse_Reads_Every_Part_Of_A_Line()
 	{
@@ -83,7 +86,7 @@ public class TransferLogTests
 	public void A_Refusal_Lasts_Until_The_Provider_Copies_The_Zone(string line, TransferOutcome expected)
 	{
 		// Act
-		var before = Last([Copied, line]);
+		var before = Last([CopiedWithOldKey, line]);
 		var copying = Last([line, Started]);
 		var after = Last([line, Copied]);
 		var afterIxfr = Last([line, CopiedByIxfr]);
@@ -98,6 +101,36 @@ public class TransferLogTests
 	[Fact]
 	public void The_Last_Refusal_Wins() =>
 		Assert.Equal(TransferOutcome.WrongSecret, Last([Keyless, BadKey, BadSecret]).AssertSome().Outcome);
+
+	// the unknown key may be for another zone at the provider, and this zone's own problem must not be lost
+	[Fact]
+	public void An_Unknown_Key_Never_Hides_What_Is_Certain()
+	{
+		// Act
+		var refused = Last([BadSecret, BadKey]);
+		var copied = Last([Copied, BadKey]);
+
+		// Assert
+		Assert.Equal(TransferOutcome.WrongSecret, refused.AssertSome().Outcome);
+		copied.AssertNone();
+	}
+
+	// each provider had one key for all its zones before #69, and those zones still have it
+	[Theory]
+	[InlineData(BadSecret)]
+	[InlineData(BadTime)]
+	public void A_Shared_Key_May_Be_About_Another_Zone(string line)
+	{
+		// Act
+		var served = Last([line], serves: true, shared: true);
+		var copied = Last([Copied, line], shared: true);
+		var notServed = Last([line], shared: true);
+
+		// Assert
+		served.AssertNone();
+		copied.AssertNone();
+		notServed.AssertSome();
+	}
 
 	// BIND doesn't say which zone an unknown key was for, so a zone that is served must not be blamed
 	[Fact]
@@ -153,9 +186,9 @@ public class TransferLogTests
 		result.AssertNone();
 	}
 
-	private static Maybe<TransferEntry> Last(string[] lines, bool serves = false)
+	private static Maybe<TransferEntry> Last(string[] lines, bool serves = false, bool shared = false)
 	{
 		ImmutableArray<TransferEntry> entries = TransferLog.Parse(string.Join('\n', lines));
-		return TransferLog.LastRefusal(entries, ExampleCom, Use(Hetzner), serves);
+		return TransferLog.LastRefusal(entries, ExampleCom, Use(Hetzner), shared, serves);
 	}
 }

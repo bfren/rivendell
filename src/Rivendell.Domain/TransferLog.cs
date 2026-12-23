@@ -66,41 +66,63 @@ public static partial class TransferLog
 	/// Find why a provider was last refused a zone.
 	/// </summary>
 	/// <remarks>
-	/// BIND names the zone only when it refuses a good key or none. A wrong secret still belongs to one zone, because
-	/// zones never share a key, but an unknown key could be for any zone at that provider. So that one is left out if
-	/// the provider serves this zone.
+	/// BIND names the zone only when it refuses a good key or none. An unknown key could be for any zone at that
+	/// provider, and so could a wrong secret for a key that zones share, which only keys from before #69 do. Those are
+	/// left out if the provider serves this zone, or if another line is certainly about this zone, unless that is
+	/// a copy made earlier with a key that has been replaced since.
 	/// </remarks>
 	/// <param name="entries">The log, oldest first.</param>
 	/// <param name="zone">The zone.</param>
 	/// <param name="chosen">The provider, and the key that it should use for the zone.</param>
+	/// <param name="shared">Whether another zone has a key with the same name.</param>
 	/// <param name="serves">Whether the provider is known to serve the zone.</param>
 	/// <returns>The refusal, or <c>None</c> if there was none, or the provider has copied the zone since.</returns>
 	public static Maybe<TransferEntry> LastRefusal(
 		ImmutableArray<TransferEntry> entries,
 		DomainName zone,
 		ZoneProvider chosen,
+		bool shared,
 		bool serves)
 	{
 		var (provider, key) = chosen;
-		return entries
-			.LastOrNone(IsAboutThis)
-			.Filter(x => x.Outcome != TransferOutcome.Copied);
+		var last = entries.LastOrNone(IsCertain);
+		return last.Match(
+			fNone: () => LastPossible(entries),
+			fSome: x => x.Outcome != TransferOutcome.Copied ? x
+				: IsOurs(x) ? M.None
+				: LastPossible(entries[(entries.LastIndexOf(x) + 1)..]));
 
-		bool IsAboutThis(TransferEntry entry)
-		{
-			var ours = entry.Key.Equals(key.Name, StringComparison.OrdinalIgnoreCase); // as BIND compares them
-			var theirs = provider.TransfersFrom.Contains(entry.From) || provider.Notifies.Contains(entry.From);
-			var named = entry.Zone.IsSomeAnd(x => x == zone);
-			return entry.Outcome switch
+		Maybe<TransferEntry> LastPossible(ImmutableArray<TransferEntry> later) =>
+			serves ? M.None : later.LastOrNone(IsPossible);
+
+		bool IsCertain(TransferEntry entry) =>
+			entry.Outcome switch
 			{
-				TransferOutcome.Copied => named && (ours || theirs),
+				TransferOutcome.Copied => IsNamed(entry) && (IsOurs(entry) || IsTheirs(entry)),
 				// if it is the right key, BIND had not been told about it yet
-				TransferOutcome.Denied => named && theirs && !ours,
-				TransferOutcome.UnknownKey => theirs && !ours && !serves,
-				TransferOutcome.WrongSecret or TransferOutcome.WrongClock => ours,
+				TransferOutcome.Denied => IsNamed(entry) && IsTheirs(entry) && !IsOurs(entry),
+				TransferOutcome.UnknownKey => false,
+				TransferOutcome.WrongSecret or TransferOutcome.WrongClock => IsOurs(entry) && !shared,
 				_ => throw new InvalidOperationException($"{entry.Outcome} is not an outcome."), // an enum is open
 			};
-		}
+
+		bool IsPossible(TransferEntry entry) =>
+			entry.Outcome switch
+			{
+				TransferOutcome.UnknownKey => IsTheirs(entry) && !IsOurs(entry),
+				TransferOutcome.WrongSecret or TransferOutcome.WrongClock => IsOurs(entry) && shared,
+				TransferOutcome.Copied or TransferOutcome.Denied => false,
+				_ => throw new InvalidOperationException($"{entry.Outcome} is not an outcome."), // an enum is open
+			};
+
+		bool IsNamed(TransferEntry entry) =>
+			entry.Zone.IsSomeAnd(x => x == zone);
+
+		bool IsOurs(TransferEntry entry) =>
+			entry.Key.Equals(key.Name, StringComparison.OrdinalIgnoreCase); // as BIND compares them
+
+		bool IsTheirs(TransferEntry entry) =>
+			provider.TransfersFrom.Contains(entry.From) || provider.Notifies.Contains(entry.From);
 	}
 
 	private static Maybe<TransferEntry> ParseLine(string line)

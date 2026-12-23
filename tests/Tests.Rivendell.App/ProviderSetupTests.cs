@@ -176,6 +176,28 @@ public class ProviderSetupTests
 		Assert.True(after.Open);
 	}
 
+	// both zones have the key that the provider had before #69
+	[Fact]
+	public async Task A_Wrong_Secret_For_A_Shared_Key_May_Be_About_Another_Zone()
+	{
+		// Arrange
+		using var fixture = await PublishFixture.CreateAsync();
+		var (zone, chosen) = await AddWithAsync(fixture, "Other");
+		var refused = new TransferEntry(
+			Now, IPAddress.Loopback, chosen.Key.Name, M.None, TransferOutcome.WrongSecret);
+		var alone = WithLog(fixture, refused);
+		var other = zone with { Id = zone.Id + 1 };
+		var sharing = alone with { Zones = _ => R.Wrap<ImmutableArray<Zone>>([zone, other]).AsTask() };
+
+		// Act
+		var own = (await ZonePages.ViewAsync(zone.Id, alone, Ct)).AssertOk().Setups[0].Refusal.AssertSome();
+		var either = (await ZonePages.ViewAsync(zone.Id, sharing, Ct)).AssertOk().Setups[0].Refusal.AssertSome();
+
+		// Assert
+		Assert.DoesNotContain("Other zones use that key", own);
+		Assert.Contains("Other zones use that key", either);
+	}
+
 	// the rest of the page works without it
 	[Fact]
 	public async Task A_Log_That_Cannot_Be_Read_Is_Not_A_Failure()
