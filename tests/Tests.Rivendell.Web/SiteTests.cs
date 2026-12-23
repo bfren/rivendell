@@ -283,7 +283,10 @@ public sealed class SiteTests : IAsyncLifetime
 		Assert.DoesNotContain("name=\"nameservers\"", shown["/providers/new"]);
 		Assert.Contains("name=\"nameservers\"", shown["/providers/new?kind=Other"]);
 		Assert.Contains("name=\"tsig-key\"", shown[$"/zones/{zone.Id}/providers/{zone.Providers[0].Provider.Id}/key"]);
-		Assert.Matches("data-copy=\"a(\\+|&#43;|&#x2B;)b/c=\"", shown[$"/zones/{zone.Id}"]);
+		Assert.Matches("data-copy=\"a(\\+|&#43;|&#x2B;)b/c=\"", shown[$"/zones/{zone.Id}/settings"]);
+		Assert.Contains("Set up at Hetzner", shown[$"/zones/{zone.Id}/settings"]);
+		Assert.DoesNotContain("Set up at", shown[$"/zones/{zone.Id}"]); // it has a link to them instead (#94)
+		Assert.Contains($"needs setting up: see <a class=\"alert-link\" href=\"/zones/{zone.Id}/settings\"", shown[$"/zones/{zone.Id}"]);
 		Assert.Contains("the old file", shown[$"/zones/{zone.Id}/history/1"]);
 		Assert.Contains("BIND not told yet", shown["/"]);
 		Assert.Contains("BIND has not been told yet", shown[$"/zones/{zone.Id}"]);
@@ -475,8 +478,8 @@ public sealed class SiteTests : IAsyncLifetime
 	{
 		// Arrange
 		var page = new ZonePage(
-			"example.com", "1", "1 hour", "Hetzner", Pending: false, new("Checked now", upToDate, []), [], [], [], "/new",
-			M.None, []);
+			"example.com", "1", "1 hour", "Hetzner", Pending: false, new("Checked now", upToDate, []), [], "/settings", [], [],
+			"/new", M.None, []);
 
 		// Act
 		var html = Assert.IsType<HtmlReply>(Reply.Html(Views.Zone(page, "ben")).AssertOk()).Content!;
@@ -484,6 +487,23 @@ public sealed class SiteTests : IAsyncLifetime
 		// Assert
 		Assert.Equal(open, Regex.IsMatch(html, "<details[^>]* open>"));
 		Assert.Equal(!open, html.Contains("everything is up to date"));
+	}
+
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public void A_Provider_Has_A_Tick_By_Its_Steps_Only_When_It_Is_Up_To_Date(bool upToDate)
+	{
+		// Arrange
+		var setup = new ProviderSetup("Hetzner", Open: !upToDate, upToDate, M.None, [], new("Make a new key", "/key"));
+		var page = new SettingsPage(new("Settings", "/settings", "Save", "/", []), [setup]);
+
+		// Act
+		var html = Assert.IsType<HtmlReply>(Reply.Html(Views.Settings(page, "ben")).AssertOk()).Content!;
+
+		// Assert
+		Assert.Equal(!upToDate, Regex.IsMatch(html, "<details[^>]* open>"));
+		Assert.Equal(upToDate, html.Contains("the provider is up to date"));
 	}
 
 	[Fact]

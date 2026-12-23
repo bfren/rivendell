@@ -408,7 +408,7 @@ public class EditorTests
 			var added = await ZoneForms.AddAsync(
 				Values($"name=Example.com|providers={providers["Hetzner"]}"), fixture.Editor, Ct);
 			var id = (await fixture.Editor.Zones(Ct)).AssertOk().Single().Id;
-			var form = (await ZoneForms.SettingsAsync(id, fixture.Editor, Ct)).AssertOk();
+			var form = (await ZoneForms.SettingsAsync(id, fixture.Editor, Ct)).AssertOk().Form;
 			var changed = await ZoneForms.SaveSettingsAsync(
 				id,
 				Filled(
@@ -417,13 +417,15 @@ public class EditorTests
 				fixture.Editor,
 				Ct);
 			var zone = await fixture.LoadAsync(id);
+			var settings = (await ZoneForms.SettingsAsync(id, fixture.Editor, Ct)).AssertOk();
 			var unticked = await ZoneForms.RemoveAsync(id, FormValues.Empty, fixture.Editor, Ct);
 			var removed = await ZoneForms.RemoveAsync(id, Values("gone=yes"), fixture.Editor, Ct);
 
 			// Assert
 			Assert.Equal($"/zones/{id}", Url(added));
 			Assert.Equal("hostmaster@example.com", form.Fields.Single(x => x.Key == "contact").Value);
-			Assert.Equal($"/zones/{id}", Url(changed));
+			Assert.Equal($"/zones/{id}/settings", Url(changed)); // which now has the steps for 1984 (#94)
+			Assert.Equal(["Hetzner", "1984"], settings.Setups.Select(x => x.Provider));
 			Assert.Equal(["Hetzner", "1984"], zone.Providers.Select(x => x.Provider.Name));
 			Assert.Equal(("dns.example.net.", 300u, 3600u), (zone.Soa.Rname.Value, zone.DefaultTtl, zone.Soa.Refresh));
 			Assert.NotEmpty(Refused(unticked).Fields[0].Problems);
@@ -437,7 +439,7 @@ public class EditorTests
 			// Arrange
 			using var fixture = await PublishFixture.CreateAsync();
 			var zone = await fixture.AddAsync();
-			var form = (await ZoneForms.SettingsAsync(zone.Id, fixture.Editor, Ct)).AssertOk();
+			var form = (await ZoneForms.SettingsAsync(zone.Id, fixture.Editor, Ct)).AssertOk().Form;
 
 			// Act
 			var unreadable = await ZoneForms.SaveSettingsAsync(
@@ -448,6 +450,7 @@ public class EditorTests
 			// Assert
 			Assert.Equal(["contact", "retry"], Wrong(unreadable));
 			Assert.Equal(["providers", "refresh", "expire"], Wrong(invalid));
+			Assert.Single(Assert.IsType<Again<SettingsPage>>(invalid.AssertOk()).Page.Setups); // as saved, not as typed
 			Assert.Equal(zone.Serial, (await fixture.LoadAsync(zone.Id)).Serial);
 		}
 
@@ -646,7 +649,7 @@ public class EditorTests
 			var zone = await fixture.AddAsync();
 			await RecordForm.DeleteAsync(zone.Id, zone.Records[0].Id, fixture.Editor);
 			await AddAsync(fixture, zone, "type=A|name=new|ttl=3600|data=192.0.2.9");
-			var settings = (await ZoneForms.SettingsAsync(zone.Id, fixture.Editor, Ct)).AssertOk();
+			var settings = (await ZoneForms.SettingsAsync(zone.Id, fixture.Editor, Ct)).AssertOk().Form;
 			Url(await ZoneForms.SaveSettingsAsync(
 				zone.Id, Filled(settings, "default-ttl=300|refresh=7200"), fixture.Editor, Ct));
 			var before = await fixture.LoadAsync(zone.Id);
@@ -1076,11 +1079,20 @@ public class EditorTests
 	private static FormModel Refused(Result<Submitted<FormModel>> result) =>
 		Assert.IsType<Again<FormModel>>(result.AssertOk()).Page;
 
+	private static FormModel Refused(Result<Submitted<SettingsPage>> result) =>
+		Assert.IsType<Again<SettingsPage>>(result.AssertOk()).Page.Form;
+
 	private static FormModel Refused(Result<Submitted<ZonePage>> result) =>
 		Assert.IsType<Again<ZonePage>>(result.AssertOk()).Page.Add.AssertSome();
 
 	private static IEnumerable<string> Wrong(Result<Submitted<FormModel>> result) =>
-		Refused(result).Fields.Where(x => !x.Problems.IsEmpty).Select(x => x.Key);
+		Wrong(Refused(result));
+
+	private static IEnumerable<string> Wrong(Result<Submitted<SettingsPage>> result) =>
+		Wrong(Refused(result));
+
+	private static IEnumerable<string> Wrong(FormModel form) =>
+		form.Fields.Where(x => !x.Problems.IsEmpty).Select(x => x.Key);
 
 	private static RecordRow Row(ZonePage page, string type) =>
 		Assert.Single(page.Groups.Single(x => x.Type == type).Rows);

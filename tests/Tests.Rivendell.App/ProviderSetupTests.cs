@@ -14,7 +14,7 @@ namespace Rivendell.App.Tests;
 public class ProviderSetupTests
 {
 	[Fact]
-	public async Task A_Known_Provider_Needs_Nothing_Filled_In_And_Its_Zone_Says_What_To_Paste()
+	public async Task A_Known_Provider_Needs_Nothing_Filled_In_And_The_Settings_Say_What_To_Paste()
 	{
 		// Arrange
 		using var fixture = await PublishFixture.CreateAsync();
@@ -22,12 +22,12 @@ public class ProviderSetupTests
 		// Act
 		var added = await ProviderPages.AddAsync(Values(("kind", "Hetzner")), fixture.Editor);
 		var again = await ProviderPages.AddAsync(Values(("kind", "Hetzner")), fixture.Editor);
-		var zone = await AddZoneAsync(fixture);
+		var settings = await AddZoneAsync(fixture);
 
 		// Assert
 		Assert.IsType<Done<FormModel>>(added.AssertOk());
 		Assert.Single(Assert.IsType<Again<FormModel>>(again.AssertOk()).Page.Problems);
-		var setup = Assert.Single(zone.Setups);
+		var setup = Assert.Single(settings.Setups);
 		var secret = Pasted(setup)["TSIG secret"];
 		Assert.Equal(
 			[
@@ -79,12 +79,16 @@ public class ProviderSetupTests
 	}
 
 	[Theory]
-	[InlineData("serves", false)]
-	[InlineData("out of date", false)] // it has been set up
-	[InlineData("not served", true)]
-	[InlineData("no answer", true)]
-	[InlineData("not checked", true)]
-	public async Task The_Steps_Are_Open_Until_The_Provider_Serves_The_Zone(string found, bool open)
+	[InlineData("serves", false, true)]
+	[InlineData("one is behind", false, false)] // the same as its mark under Status
+	[InlineData("out of date", false, false)] // it has been set up
+	[InlineData("not served", true, false)]
+	[InlineData("no answer", true, false)]
+	[InlineData("not checked", true, false)]
+	public async Task The_Steps_Are_Open_Until_The_Provider_Serves_The_Zone_And_Ticked_Once_It_Is_Up_To_Date(
+		string found,
+		bool open,
+		bool ticked)
 	{
 		// Arrange
 		using var fixture = await PublishFixture.CreateAsync();
@@ -93,26 +97,30 @@ public class ProviderSetupTests
 		var zone = (await fixture.Editor.Zones(Ct)).AssertOk().Single();
 		Result<Maybe<uint>> serial = found switch
 		{
-			"serves" => M.Wrap(zone.Serial),
+			"serves" or "one is behind" => M.Wrap(zone.Serial),
 			"out of date" => M.Wrap(1u),
 			"not served" => (Maybe<uint>)M.None,
 			_ => R.Fail("It did not answer"),
 		};
+		var addresses = zone.Providers[0].Provider.NsAddresses;
+		var others = found == "one is behind" ? M.Wrap(1u) : serial;
 		fixture.Seen = found == "not checked"
 			? M.None
 			: new Observation(
 				zone.Serial,
 				M.Wrap(zone.Serial),
-				ImmutableDictionary<IPAddress, Result<Maybe<uint>>>.Empty
-					.Add(zone.Providers[0].Provider.NsAddresses[0], serial),
+				addresses.ToImmutableDictionary(x => x, x => x.Equals(addresses[0]) ? serial : others),
 				ImmutableArray<DomainName>.Empty,
 				Now);
 
 		// Act
+		var setup = (await ZoneForms.SettingsAsync(zone.Id, fixture.Editor, Ct)).AssertOk().Setups[0];
 		var page = (await ZonePages.ViewAsync(zone.Id, fixture.Editor, Ct)).AssertOk();
 
-		// Assert
-		Assert.Equal(open, page.Setups[0].Open);
+		// Assert: the steps are on another page, so the zone's own says when they are needed (#94)
+		Assert.Equal((open, ticked), (setup.Open, setup.UpToDate));
+		Assert.Equal(open ? ["Hetzner"] : [], page.NeedSetup);
+		Assert.Equal($"/zones/{zone.Id}/settings", page.SettingsUrl);
 	}
 
 	// the likeliest mistakes when setting a provider up, which only BIND's log explains (#76)
@@ -144,14 +152,14 @@ public class ProviderSetupTests
 				outcome));
 
 		// Act
-		var page = (await ZonePages.ViewAsync(zone.Id, editor, Ct)).AssertOk();
+		var page = (await ZoneForms.SettingsAsync(zone.Id, editor, Ct)).AssertOk();
 		var editing = (await RecordForm.ViewAsync(zone.Id, RecordForm.NewId, Values(), editor, Ct)).AssertOk();
 
 		// Assert
 		var refusal = page.Setups[0].Refusal.AssertSome();
 		Assert.Contains(expected, refusal);
 		Assert.Contains("2026-12-19 12:00:00Z", refusal);
-		Assert.Equal(refusal, editing.Setups[0].Refusal.AssertSome());
+		Assert.Equal([chosen.Provider.Name], editing.NeedSetup);
 	}
 
 	// after a new key is made, the provider goes on serving its old copy until that expires, but can't get a new one
@@ -182,7 +190,7 @@ public class ProviderSetupTests
 			outcome);
 
 		// Act
-		var setup = (await ZonePages.ViewAsync(zone.Id, WithLog(fixture, refused), Ct)).AssertOk().Setups[0];
+		var setup = (await ZoneForms.SettingsAsync(zone.Id, WithLog(fixture, refused), Ct)).AssertOk().Setups[0];
 
 		// Assert
 		Assert.Equal((shown, shown), (setup.Refusal is Some<string>, setup.Open));
@@ -202,8 +210,8 @@ public class ProviderSetupTests
 		var sharing = alone with { Zones = _ => R.Wrap<ImmutableArray<Zone>>([zone, other]).AsTask() };
 
 		// Act
-		var own = (await ZonePages.ViewAsync(zone.Id, alone, Ct)).AssertOk().Setups[0].Refusal.AssertSome();
-		var either = (await ZonePages.ViewAsync(zone.Id, sharing, Ct)).AssertOk().Setups[0].Refusal.AssertSome();
+		var own = (await ZoneForms.SettingsAsync(zone.Id, alone, Ct)).AssertOk().Setups[0].Refusal.AssertSome();
+		var either = (await ZoneForms.SettingsAsync(zone.Id, sharing, Ct)).AssertOk().Setups[0].Refusal.AssertSome();
 
 		// Assert
 		Assert.DoesNotContain("Other zones use that key", own);
@@ -223,7 +231,7 @@ public class ProviderSetupTests
 		};
 
 		// Act
-		var page = (await ZonePages.ViewAsync(zone.Id, editor, Ct)).AssertOk();
+		var page = (await ZoneForms.SettingsAsync(zone.Id, editor, Ct)).AssertOk();
 
 		// Assert
 		Assert.Contains("It is locked", page.Setups[0].Refusal.AssertSome());
@@ -248,7 +256,8 @@ public class ProviderSetupTests
 
 		// Assert
 		Assert.Equal(fields, form.Fields.Length);
-		Assert.IsType<Done<FormModel>>(saved.AssertOk());
+		Assert.Equal($"/zones/{zone.Id}/settings", Assert.IsType<Done<FormModel>>(saved.AssertOk()).Url); // it shows the key
+		Assert.Equal($"/zones/{zone.Id}/settings", form.CancelUrl);
 		Assert.Equal(32, Convert.FromBase64String(made.Secret.AssertSome()).Length);
 		Assert.Contains($"key \"{made.Name}\" {{ algorithm hmac-sha256; secret \"{made.Secret.AssertSome()}\"; }};", fixture.ConfText());
 		missing.AssertFailure().AssertKind(FailureKind.NotFound);
@@ -291,8 +300,8 @@ public class ProviderSetupTests
 		var moved = fixture.Editor with { PrimaryAddress = IPAddress.Parse("203.0.113.5") };
 
 		// Act
-		var before = (await ZonePages.ViewAsync(zone.Id, fixture.Editor, Ct)).AssertOk().Setups[0];
-		var after = (await ZonePages.ViewAsync(zone.Id, moved, Ct)).AssertOk().Setups[0];
+		var before = (await ZoneForms.SettingsAsync(zone.Id, fixture.Editor, Ct)).AssertOk().Setups[0];
+		var after = (await ZoneForms.SettingsAsync(zone.Id, moved, Ct)).AssertOk().Setups[0];
 
 		// Assert
 		Assert.NotEmpty(before.Steps[0].Values);
@@ -316,7 +325,7 @@ public class ProviderSetupTests
 
 		// Act
 		var zone = Assert.Single((await fixture.Editor.Zones(Ct)).AssertOk());
-		var after = (await ZonePages.ViewAsync(zone.Id, fixture.Editor, Ct)).AssertOk();
+		var after = (await ZoneForms.SettingsAsync(zone.Id, fixture.Editor, Ct)).AssertOk();
 
 		// Assert
 		Assert.DoesNotContain("192.0.2.9", page.Setups[0].Steps[0].Values[0].Value);
@@ -342,7 +351,7 @@ public class ProviderSetupTests
 
 		// Act
 		var noFolder = await KeyImport.RunAsync(fixture.Settings, unread.Add, Ct);
-		var before = (await ZonePages.ViewAsync(zone.Id, fixture.Editor, Ct)).AssertOk();
+		var before = (await ZoneForms.SettingsAsync(zone.Id, fixture.Editor, Ct)).AssertOk();
 		Directory.CreateDirectory(fixture.Keys);
 		await File.WriteAllTextAsync(
 			Path.Combine(fixture.Keys, "old-key.key"),
@@ -357,7 +366,7 @@ public class ProviderSetupTests
 		// Assert
 		Assert.Equal((0, 1), (noFolder.AssertOk(), added.AssertOk()));
 		Assert.Contains("old-key", Assert.Single(before.Setups[0].Steps).Text);
-		Assert.True(before.Setups[0].Open);
+		Assert.Equal((true, false), (before.Setups[0].Open, before.Setups[0].UpToDate)); // although it still answers
 		Assert.Single(unread);
 		Assert.Empty(log);
 		Assert.Contains("key \"old-key\" { algorithm hmac-sha256; secret \"b2xk+/==\"; };", fixture.ConfText());
@@ -380,14 +389,14 @@ public class ProviderSetupTests
 		ProviderSetups.SaveKeyAsync(
 			zone.Id, zone.Providers[0].Provider.Id, Values(("tsig-key", name)), fixture.Editor, Ct);
 
-	private static async Task<ZonePage> AddZoneAsync(PublishFixture fixture)
+	private static async Task<SettingsPage> AddZoneAsync(PublishFixture fixture)
 	{
 		var provider = Assert.Single((await fixture.Editor.Providers(Ct)).AssertOk());
 		var added = await ZoneForms.AddAsync(
 			Values(("name", "example.com"), ("providers", $"{provider.Id}")), fixture.Editor, Ct);
 		Assert.IsType<Done<FormModel>>(added.AssertOk());
 		var zone = Assert.Single((await fixture.Editor.Zones(Ct)).AssertOk());
-		return (await ZonePages.ViewAsync(zone.Id, fixture.Editor, Ct)).AssertOk();
+		return (await ZoneForms.SettingsAsync(zone.Id, fixture.Editor, Ct)).AssertOk();
 	}
 
 	private static Dictionary<string, string> Pasted(ProviderSetup setup) =>
