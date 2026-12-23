@@ -84,9 +84,12 @@ public class ProviderSetupTests
 		Assert.Equal(nameservers, registrar.Values.Select(x => x.Value));
 		Assert.Equal(before ? steps.IndexOf(add) - 1 : steps.Length - 1, steps.IndexOf(registrar));
 
-		// what a domain in use needs comes before the change that would break it
-		Assert.StartsWith("If the domain is in use, ", registrar.Text);
-		Assert.Equal(!before, registrar.Text.Contains("DS record", StringComparison.Ordinal));
+		// what would break the domain comes before the change. Even a spare one can have a DS record
+		Assert.StartsWith("If the domain has an old DS record", registrar.Text);
+		Assert.InRange(
+			registrar.Text.IndexOf("If it is in use, ", StringComparison.Ordinal),
+			0,
+			registrar.Text.IndexOf("add these", StringComparison.Ordinal));
 	}
 
 	// the relay would drop what it sends from an address that isn't let in (#67)
