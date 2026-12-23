@@ -1,7 +1,7 @@
 # Running Rivendell
 
 Everything needed to run Rivendell on two machines: one at home, and a remote one with a public IPv4 address, such as a
-cloud server. [docs/design.md](../docs/design.md) §3 says why it is like this.
+cloud server. [docs/design.md](../docs/design.md) says why it is like this.
 
 **Already running it?** See how to [upgrade](../README.md#upgrade).
 
@@ -185,7 +185,7 @@ The steps in Rivendell say when to do this for each provider, with its nameserve
 **Your registrar's website:** if the domain has a DS record, even a spare one, remove that first and wait for it to
 age out, which can take a day or two. If the domain is in use, check that every record is in Rivendell before you change
 its nameservers. When you list the first provider's, remove those of the old host.
-[docs/design.md](../docs/design.md) §9 has the full steps for moving a domain.
+[Moving a domain that is in use](#moving-a-domain-that-is-in-use) has the full order.
 
 **Rivendell, in your browser:** when you have finished, the zone's status is green for each provider and for the
 registrar.
@@ -301,10 +301,45 @@ Do this in the folder of bfren/caddy-proxy.
 ## Backups
 
 Back up `v/data` at home (the database) and above all `v/named/keys` (the DNSSEC keys, which can't be made again).
-`v/bind` is written again from the database.
+`v/bind` is written again from the database. The other keys, and the ntfy token on the remote, can be
+made again if they are lost.
 
 The database holds the secret of each zone's keys, so keep its backups as safe as a password. Someone with a secret
 who also controls the remote could give that provider false records for the zone.
+
+## Moving a domain that is in use
+
+Steps 6 and 7 say how to do each part. This is the order, which matters:
+
+1. Note what updates the domain's records at the old host, if anything does.
+2. If the domain has a DS record, remove it at the registrar, and wait for it to age out.
+3. Import the zone into Rivendell, and set up the first provider. This can't be Hurricane Electric.
+4. When that provider is green, compare its answers with the old host's, with `dig`.
+5. At the registrar, change the nameservers to that provider's **only**. Wait for the old ones to age out, which often
+   takes a day.
+6. Set up the second provider.
+7. Tick DDNS on the records that something updated at the old host, and stop whatever did that. Then see
+   [below](#certificates-for-ddns-names).
+8. Delete the zone at the old host, and **never before step 5 is done**: 1984 FreeDNS warns that any other user can
+   claim a deleted zone whose nameservers are still theirs.
+
+## Certificates for DDNS names
+
+The remote decides which address DDNS publishes. If someone took it over, they could point a name at their own server
+and get a certificate for it. To stop that, add a CAA record to each zone that has DDNS records, with the ID of your ACME
+account:
+
+```
+@  CAA  0 issue "letsencrypt.org; validationmethods=dns-01; accounturi=https://acme-v02.api.letsencrypt.org/acme/acct/<id>"
+```
+
+- **Every certificate in the zone must then use the DNS challenge and that account.** With bfren/caddy-proxy, set
+  `BF_PROXY_ACME_CHALLENGE=dns`, or `"challenge": "dns"` for each domain. A name whose certificate comes from elsewhere
+  needs a CAA record of its own.
+- **Each host name needs an `_acme-challenge` CNAME** in Rivendell, to a zone that Hetzner hosts as primary (the proxy's
+  `BF_PROXY_DNS_OVERRIDE_ZONE`). The proxy makes the challenge records there, because it can't write to
+  Rivendell's zones.
+- **If the proxy's ACME account is replaced,** change the `accounturi` too, or renewals fail.
 
 ## Adding a zone or a provider
 

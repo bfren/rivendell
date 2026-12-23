@@ -68,7 +68,7 @@ It is a normal build, not Native AOT, so run the [AOT check](#aot-check) before 
 
 `dotnet run` is enough to look at the pages, but saving or importing a zone needs BIND's tools, which Windows doesn't
 have. Don't run it in WSL from a checkout that Windows also builds: they share `obj/`, and the build
-fails.
+fails. The app has no HTTPS, so a `launchSettings.json` of your own must have only an `http://` address.
 
 The app refuses every request that doesn't come through the proxy with a user's name in a header. To run it without the
 proxy, set `Rivendell__DevUser` to any name, as the script does. This works only when `ASPNETCORE_ENVIRONMENT` is
