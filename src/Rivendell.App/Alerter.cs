@@ -130,15 +130,13 @@ public sealed class Alerter(AlertDeps deps)
 				.GroupBy(
 					x => $"{ZonePages.Display(x.Subject.Zone)}: {(x.IsWrong.IsTrue() ? x.Problem : x.Solved)}",
 					x => x.Subject.Server)
-				.Select(x => WithServers(x.Key, x)),
+				.Select(x => WithAddresses(x.Key, [.. x.Values().Select(server => server.Address)])),
 		];
 		var more = all.Length - MaxLines;
 		return string.Join('\n', more > 0 ? all.Take(MaxLines).Append($"And {Form.Text(more)} more.") : all);
 
-		static string WithServers(string line, IEnumerable<string> servers) =>
-			string.Join(", ", servers.Where(x => x.Length > 0)) is { Length: > 0 } text
-				? $"{line.TrimEnd('.')} ({text})."
-				: line;
+		static string WithAddresses(string line, ImmutableArray<IPAddress> addresses) =>
+			addresses.IsEmpty ? line : $"{line.TrimEnd('.')} ({string.Join(", ", addresses)}).";
 	}
 
 	// if it isn't known whether something is still wrong, nothing changes. If it is right, it is kept only until that has
@@ -181,7 +179,7 @@ public sealed class Alerter(AlertDeps deps)
 
 	private Finding Told(DomainName zone, Result<ImmutableArray<DomainName>> pending) =>
 		new(
-			new(Part.Told, zone),
+			new(Part.Told, zone, M.None),
 			pending.ToMaybe().Map(x => x.Contains(zone)),
 			deps.BindLimit,
 			$"BIND still hasn't been told about a change after {Time(deps.BindLimit)}.",
@@ -190,7 +188,7 @@ public sealed class Alerter(AlertDeps deps)
 	// while BIND hasn't been told about a change, it can't have loaded it, and one alert is enough
 	private Finding Loaded(Zone zone, Result<ImmutableArray<DomainName>> pending, Result<Maybe<uint>> loaded) =>
 		new(
-			new(Part.Loaded, zone.Name),
+			new(Part.Loaded, zone.Name, M.None),
 			pending.IsOkAnd(x => !x.Contains(zone.Name))
 				? loaded.ToMaybe().Map(serial => !serial.IsSomeAnd(x => x == zone.Serial))
 				: M.None,
@@ -204,7 +202,7 @@ public sealed class Alerter(AlertDeps deps)
 	{
 		var mark = StatusView.Nameserver(zone, address, deps.Seen(zone.Id));
 		return new(
-			new(Part.Provider, zone.Name, provider.Id, address.ToString()),
+			new(Part.Provider, zone.Name, new Nameserver(provider.Id, address)),
 			mark == Mark.Unknown ? M.None : mark != Mark.Same,
 			ProviderLimit,
 			mark == Mark.NotServed
@@ -218,8 +216,10 @@ public sealed class Alerter(AlertDeps deps)
 			? Form.Count((uint)time.TotalHours, "hour")
 			: Form.Count((uint)time.TotalMinutes, "minute");
 
-	// one thing that can be wrong, with a provider and the address of its nameserver if it is about one
-	private sealed record Subject(Part Part, DomainName Zone, long ProviderId = 0, string Server = "");
+	// one thing that can be wrong, and the nameserver if it is about one
+	private sealed record Subject(Part Part, DomainName Zone, Maybe<Nameserver> Server);
+
+	private sealed record Nameserver(long ProviderId, IPAddress Address);
 
 	// something that is wrong, or that has been put right but not yet said to be
 	private sealed record Trouble(DateTimeOffset Since, bool Sent);

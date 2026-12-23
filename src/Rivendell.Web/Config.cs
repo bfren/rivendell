@@ -7,6 +7,7 @@ using Rivendell.App;
 using Rivendell.Bind;
 using Rivendell.Domain;
 using Wrap;
+using Wrap.Extensions;
 
 namespace Rivendell.Web;
 
@@ -28,8 +29,8 @@ internal static class Config
 			ReadRelay(config["Rivendell:Relay"] ?? "http://10.18.7.1:8080"),
 			ReadPrimaryAddress(config["Rivendell:PrimaryAddress"]),
 			config["Rivendell:KeysDirectory"] ?? "/etc/bind/keys",
-			ReadNtfy(config["Rivendell:NtfyUrl"] ?? "", config["Rivendell:NtfyToken"] ?? ""),
-			ReadBindAlertAfter(config["Rivendell:BindAlertAfter"]));
+			ReadNtfy(ReadIfSet(config, "Rivendell:NtfyUrl"), ReadIfSet(config, "Rivendell:NtfyToken")),
+			ReadBindAlertAfter(ReadIfSet(config, "Rivendell:BindAlertAfter")));
 
 	/// <summary>
 	/// Reads who can use the app. <c>Rivendell__UserHeader</c> is the proxy's header. <c>Rivendell__DevUser</c> lets
@@ -61,27 +62,34 @@ internal static class Config
 				: throw new InvalidOperationException(
 					$"Rivendell__PrimaryAddress is '{text}', but must be the remote's public IPv4 address.");
 
-	// Docker Compose gives empty values for what isn't in .env. The token is left out of the messages, which are logged
-	private static Maybe<NtfyTopic> ReadNtfy(string url, string token) =>
+	// the values are left out of the messages, which are logged
+	private static Maybe<NtfyTopic> ReadNtfy(Maybe<string> url, Maybe<string> token) =>
 		(url, token) switch
 		{
-			("", "") => M.None,
-			("", _) or (_, "") => throw new InvalidOperationException(
+			(Some<string>(var address), Some<string>(var secret)) => new NtfyTopic(ReadTopic(address), secret),
+			(None, None) => M.None,
+			_ => throw new InvalidOperationException(
 				"Rivendell__NtfyUrl and Rivendell__NtfyToken must both be set, or neither."),
-			_ when !Uri.TryCreate(url, UriKind.Absolute, out var address)
-				|| (address.Scheme != Uri.UriSchemeHttps && address.Scheme != Uri.UriSchemeHttp) =>
-				throw new InvalidOperationException(
-					"Rivendell__NtfyUrl must be a topic's address, such as https://ntfy.sh/my-topic."),
-			_ => new NtfyTopic(new(url), token),
 		};
 
-	private static TimeSpan ReadBindAlertAfter(string? text) =>
-		string.IsNullOrEmpty(text)
-			? Alerter.DefaultBindLimit
-			: TimeSpan.TryParse(text, CultureInfo.InvariantCulture, out var time) && time >= TimeSpan.Zero
-				? time
+	private static Uri ReadTopic(string text) =>
+		Uri.TryCreate(text, UriKind.Absolute, out var topic)
+			&& (topic.Scheme == Uri.UriSchemeHttps || topic.Scheme == Uri.UriSchemeHttp)
+				? topic
 				: throw new InvalidOperationException(
-					$"Rivendell__BindAlertAfter is '{text}', but must be a time such as 00:10:00.");
+					"Rivendell__NtfyUrl must be a topic's address, such as https://ntfy.sh/my-topic.");
+
+	private static TimeSpan ReadBindAlertAfter(Maybe<string> text) =>
+		text.Match(
+			fNone: () => Alerter.DefaultBindLimit,
+			fSome: x => M.Parse<TimeSpan>(x, CultureInfo.InvariantCulture)
+				.Filter(time => time >= TimeSpan.Zero)
+				.UnwrapOrElse(() => throw new InvalidOperationException(
+					$"Rivendell__BindAlertAfter is '{x}', but must be a time such as 00:10:00.")));
+
+	// Docker Compose gives an empty value for a setting that isn't in .env
+	private static Maybe<string> ReadIfSet(IConfiguration config, string key) =>
+		M.Wrap(config[key]).Filter(x => x.Length > 0);
 
 	private static string ReadDatabase(IConfiguration config) =>
 		config["Rivendell:Database"] ?? "rivendell.db";
