@@ -4,19 +4,24 @@ All notable changes to Rivendell are listed here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-23
+
 ### Added
 
 - Rivendell sends an [ntfy](https://ntfy.sh) alert when a provider has been out of date for 4 hours, or when BIND hasn't been told about a change or hasn't loaded it for 10 minutes. After upgrading home, run `./rv alerts` to say where to send them ([#123](https://github.com/bfren/rivendell/issues/123), [#142](https://github.com/bfren/rivendell/issues/142)).
+- Every page has a footer with the version and copyright ([#132](https://github.com/bfren/rivendell/issues/132)).
 
 ### Changed
 
 - `.env` at home can be read only by the owner of its folder, because it has the ntfy token in it ([#123](https://github.com/bfren/rivendell/issues/123)).
 - The status page shows whether everything between home and the providers is working: the tunnel, home's address, the remote's version, BIND and the zones. It loads quickly even when they are down ([#138](https://github.com/bfren/rivendell/issues/138)).
 - On a zone's page, the records have a heading with **Add a record** beside it, and **Delete** and **Remove** are normal buttons with red text ([#137](https://github.com/bfren/rivendell/issues/137)).
+- A server that doesn't serve a zone is marked in red, and one that is out of date in amber with an exclamation mark ([#134](https://github.com/bfren/rivendell/issues/134)).
+- The list of providers shows how many zones use each one, and not their names ([#133](https://github.com/bfren/rivendell/issues/133)).
 
 ### Fixed
 
-- A zone gets a new serial, and is published again, only when its zone file changes or it has a new key. Saving a comment or renaming a provider no longer makes every provider copy the zone again. Restoring a version that changes only comments can be undone from the history ([#136](https://github.com/bfren/rivendell/issues/136)).
+- A zone gets a new serial, and is published again, only when its zone file changes or it has a new key, and not when you save a comment or rename a provider. Restoring a version that changes only comments can be undone from the history ([#136](https://github.com/bfren/rivendell/issues/136)).
 
 ## [0.5.0] - 2026-12-23
 
@@ -134,7 +139,8 @@ The first release. Versions before 1.0 may change without notice. It runs on Mer
 - `deploy/` has the files to run the relay on galadriel, and WireGuard, BIND (`quay.io/bfren/bind:1.0`) and the app at home (#34, #36, #45). See [deploy/README.md](deploy/README.md).
 - Publishing a release builds the `rivendell`, `rivendell-relay` and `rivendell-tunnel` images for amd64 and arm64, and pushes them to Quay.io and Docker Hub. The compose files in `deploy/` use them, pinned to the version (#61).
 
-[Unreleased]: https://github.com/bfren/rivendell/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/bfren/rivendell/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/bfren/rivendell/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/bfren/rivendell/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/bfren/rivendell/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/bfren/rivendell/compare/v0.3.0...v0.4.0
