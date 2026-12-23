@@ -123,20 +123,10 @@ public sealed class Alerter(AlertDeps deps)
 
 	private static string Message(ImmutableArray<Finding> due)
 	{
-		// the nameservers of a provider with the same thing to say share a line
-		ImmutableArray<string> all =
-		[
-			.. due
-				.GroupBy(
-					x => $"{ZonePages.Display(x.Subject.Zone)}: {(x.IsWrong.IsTrue() ? x.Problem : x.Solved)}",
-					x => x.Subject.Server)
-				.Select(x => WithAddresses(x.Key, [.. x.Values().Select(server => server.Address)])),
-		];
-		var more = all.Length - MaxLines;
-		return string.Join('\n', more > 0 ? all.Take(MaxLines).Append($"And {Form.Text(more)} more.") : all);
-
-		static string WithAddresses(string line, ImmutableArray<IPAddress> addresses) =>
-			addresses.IsEmpty ? line : $"{line.TrimEnd('.')} ({string.Join(", ", addresses)}).";
+		var lines = due.Take(MaxLines).Select(x =>
+			$"{ZonePages.Display(x.Subject.Zone)}: {(x.IsWrong.IsTrue() ? x.Problem : x.Solved)}");
+		var more = due.Length - MaxLines;
+		return string.Join('\n', more > 0 ? lines.Append($"And {Form.Text(more)} more.") : lines);
 	}
 
 	// if it isn't known whether something is still wrong, nothing changes. If it is right, it is kept only until that has
@@ -202,14 +192,15 @@ public sealed class Alerter(AlertDeps deps)
 	private Finding UpToDate(Zone zone, Provider provider, IPAddress address)
 	{
 		var mark = StatusView.Nameserver(zone, address, deps.Seen(zone.Id));
+		var name = $"{provider.Name} {address}";
 		return new(
 			new(Part.Provider, zone.Name, new Nameserver(provider.Id, address)),
 			mark == Mark.Unknown ? M.None : mark != Mark.Same,
 			ProviderLimit,
 			mark == Mark.NotServed
-				? $"{provider.Name} still doesn't serve this zone after {Time(ProviderLimit)}."
-				: $"{provider.Name} is still out of date after {Time(ProviderLimit)}.",
-			$"{provider.Name} is up to date.");
+				? $"{name} still doesn't serve this zone after {Time(ProviderLimit)}."
+				: $"{name} is still out of date after {Time(ProviderLimit)}.",
+			$"{name} is up to date.");
 	}
 
 	private static string Time(TimeSpan time) =>

@@ -12,10 +12,10 @@ namespace Rivendell.App.Tests;
 public class AlerterTests
 {
 	private const string OutOfDate =
-		"example.com: Hetzner is still out of date after 4 hours (192.0.2.53).";
+		"example.com: Hetzner 192.0.2.53 is still out of date after 4 hours.";
 
 	private const string UpToDate =
-		"example.com: Hetzner is up to date (192.0.2.53).";
+		"example.com: Hetzner 192.0.2.53 is up to date.";
 
 	private const string NotTold =
 		"example.com: BIND still hasn't been told about a change after 10 minutes.";
@@ -126,7 +126,7 @@ public class AlerterTests
 		await CheckAfterAsync(Alerter.ProviderLimit);
 
 		// Assert
-		Assert.Equal(["example.com: Hetzner still doesn't serve this zone after 4 hours (192.0.2.53)."], sent);
+		Assert.Equal(["example.com: Hetzner 192.0.2.53 still doesn't serve this zone after 4 hours."], sent);
 	}
 
 	// each change is out of date at the providers for a moment, and many of them must not add up to an alert
@@ -178,20 +178,6 @@ public class AlerterTests
 
 		// Assert
 		Assert.Equal([OutOfDate], sent);
-	}
-
-	[Fact]
-	public async Task The_Nameservers_Of_A_Provider_Share_A_Line()
-	{
-		// Arrange
-		theirs = others = Serial(Example.Serial - 1);
-
-		// Act
-		await CheckAfterAsync(TimeSpan.Zero);
-		await CheckAfterAsync(Alerter.ProviderLimit);
-
-		// Assert
-		Assert.Equal(["example.com: Hetzner is still out of date after 4 hours (192.0.2.53, 192.0.2.54)."], sent);
 	}
 
 	// no answer says nothing about what the provider serves
