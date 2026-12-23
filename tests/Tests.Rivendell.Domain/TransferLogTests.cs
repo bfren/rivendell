@@ -122,23 +122,23 @@ public class TransferLogTests
 	public void A_Shared_Key_May_Be_About_Another_Zone(string line)
 	{
 		// Act
-		var served = Last([line], serves: true, shared: true);
+		var upToDate = Last([line], current: true, shared: true);
 		var copied = Last([Copied, line], shared: true);
-		var notServed = Last([line], shared: true);
+		var behind = Last([line], shared: true);
 
 		// Assert
-		served.AssertNone();
+		upToDate.AssertNone();
 		copied.AssertNone();
-		notServed.AssertSome();
+		behind.AssertSome();
 	}
 
-	// BIND doesn't say which zone an unknown key was for, so a zone that is served must not be blamed
+	// BIND doesn't say which zone an unknown key was for, so a zone that is up to date must not be blamed
 	[Fact]
-	public void An_Unknown_Key_Is_Left_Out_For_A_Zone_That_Is_Served()
+	public void An_Unknown_Key_Is_Left_Out_For_A_Zone_That_Is_Up_To_Date()
 	{
 		// Act
-		var alone = Last([BadKey], serves: true);
-		var hidden = Last([BadSecret, BadKey], serves: true);
+		var alone = Last([BadKey], current: true);
+		var hidden = Last([BadSecret, BadKey], current: true);
 
 		// Assert
 		alone.AssertNone();
@@ -186,9 +186,9 @@ public class TransferLogTests
 		result.AssertNone();
 	}
 
-	private static Maybe<TransferEntry> Last(string[] lines, bool serves = false, bool shared = false)
+	private static Maybe<TransferEntry> Last(string[] lines, bool current = false, bool shared = false)
 	{
 		ImmutableArray<TransferEntry> entries = TransferLog.Parse(string.Join('\n', lines));
-		return TransferLog.LastRefusal(entries, ExampleCom, Use(Hetzner), shared, serves);
+		return TransferLog.LastRefusal(entries, ExampleCom, Use(Hetzner), shared, current);
 	}
 }

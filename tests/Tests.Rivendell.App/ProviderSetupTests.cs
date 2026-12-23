@@ -176,6 +176,33 @@ public class ProviderSetupTests
 		Assert.True(after.Open);
 	}
 
+	// after a new key is made, the provider goes on serving its old copy until that expires, but can't get a new one
+	[Theory]
+	[InlineData(0, 0, false)]
+	[InlineData(1, 0, true)] // it has an old copy
+	[InlineData(0, 1, true)] // it was up to date before the last change, and hasn't been checked since
+	public async Task An_Unknown_Key_Is_Shown_Unless_The_Provider_Is_Up_To_Date(
+		uint providerBehind,
+		uint checkBehind,
+		bool shown)
+	{
+		// Arrange
+		using var fixture = await PublishFixture.CreateAsync();
+		var (zone, chosen) = await AddWithAsync(fixture, "Hetzner");
+		var home = zone.Serial - checkBehind;
+		fixture.Seen = new Observation(
+			home, M.Wrap(home), ImmutableDictionary<IPAddress, Result<Maybe<uint>>>.Empty
+				.Add(chosen.Provider.NsAddresses[0], M.Wrap(home - providerBehind)), ImmutableArray<DomainName>.Empty, Now);
+		var refused = new TransferEntry(
+			Now, chosen.Provider.TransfersFrom[0], "old-key", M.None, TransferOutcome.UnknownKey);
+
+		// Act
+		var setup = (await ZonePages.ViewAsync(zone.Id, WithLog(fixture, refused), Ct)).AssertOk().Setups[0];
+
+		// Assert
+		Assert.Equal((shown, shown), (setup.Refusal is Some<string>, setup.Open));
+	}
+
 	// both zones have the key that the provider had before #69
 	[Fact]
 	public async Task A_Wrong_Secret_For_A_Shared_Key_May_Be_About_Another_Zone()

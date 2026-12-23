@@ -135,7 +135,8 @@ public static class ProviderSetups
 		var serves = Serves(provider, seen);
 		var refused = log.Match(
 			fFail: _ => M.None,
-			fOk: entries => TransferLog.LastRefusal(entries, zone.Name, chosen, shared, serves));
+			fOk: entries => TransferLog.LastRefusal(
+				entries, zone.Name, chosen, shared, IsCurrent(zone, provider, seen)));
 		return new(
 			provider.Name,
 			// a provider that can't use its key still serves the zone until it next changes, so that says nothing
@@ -270,6 +271,13 @@ public static class ProviderSetups
 		seen.IsSomeAnd(x => provider.NsAddresses.Any(address => x.Nameservers
 			.GetValueOrNone(address)
 			.IsSomeAnd(found => found.IsOkAnd(serial => serial is Some<uint>))));
+
+	// one address is enough, because the provider copies the zone once and then shares it out. What was seen before the
+	// last change says nothing about it
+	private static bool IsCurrent(Zone zone, Provider provider, Maybe<Observation> seen) =>
+		seen.IsSomeAnd(x => x.Serial == zone.Serial && provider.NsAddresses.Any(address => x.Nameservers
+			.GetValueOrNone(address)
+			.IsSomeAnd(found => ZoneStatus.Nameserver(found, x.Home) == Mark.Same)));
 
 	private static Result<ZoneProvider> Find(Zone zone, long providerId) =>
 		zone.Providers.FirstOrNone(x => x.Provider.Id == providerId)

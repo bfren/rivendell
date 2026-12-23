@@ -68,21 +68,24 @@ public static partial class TransferLog
 	/// <remarks>
 	/// BIND names the zone only when it refuses a good key or none. An unknown key could be for any zone at that
 	/// provider, and so could a wrong secret for a key that zones share, which only keys from before #69 do. Those are
-	/// left out if the provider serves this zone, or if another line is certainly about this zone, unless that is
+	/// left out if the provider is up to date with this zone, or if another line is certainly about this zone, unless that is
 	/// a copy made earlier with a key that has been replaced since.
 	/// </remarks>
 	/// <param name="entries">The log, oldest first.</param>
 	/// <param name="zone">The zone.</param>
 	/// <param name="chosen">The provider, and the key that it should use for the zone.</param>
 	/// <param name="shared">Whether another zone has a key with the same name.</param>
-	/// <param name="serves">Whether the provider is known to serve the zone.</param>
+	/// <param name="current">
+	/// Whether the provider is known to serve the zone as it is now. One that still uses a key that has been replaced
+	/// goes on serving an old copy.
+	/// </param>
 	/// <returns>The refusal, or <c>None</c> if there was none, or the provider has copied the zone since.</returns>
 	public static Maybe<TransferEntry> LastRefusal(
 		ImmutableArray<TransferEntry> entries,
 		DomainName zone,
 		ZoneProvider chosen,
 		bool shared,
-		bool serves)
+		bool current)
 	{
 		var (provider, key) = chosen;
 		var last = entries.LastOrNone(IsCertain);
@@ -93,7 +96,7 @@ public static partial class TransferLog
 				: LastPossible(entries[(entries.LastIndexOf(x) + 1)..]));
 
 		Maybe<TransferEntry> LastPossible(ImmutableArray<TransferEntry> later) =>
-			serves ? M.None : later.LastOrNone(IsPossible);
+			current ? M.None : later.LastOrNone(IsPossible);
 
 		bool IsCertain(TransferEntry entry) =>
 			entry.Outcome switch
