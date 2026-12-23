@@ -481,8 +481,8 @@ public class EditorTests
 			];
 
 			// Assert
-			Assert.Equal(["NS", "CAA"], page.Groups.Select(x => x.Type));
-			Assert.Equal(["@", "@", "sub"], page.Groups[0].Rows.Select(x => x.Name)); // the first two are generated
+			Assert.Equal(["CAA", "NS"], page.Groups.Select(x => x.Type)); // last, because they are read-only (#112)
+			Assert.Equal(["@", "@", "sub"], page.Groups[1].Rows.Select(x => x.Name)); // the first two are generated
 			Assert.All(page.Groups.SelectMany(x => x.Rows), x => x.Actions.AssertNone());
 			Assert.All(changes, x => x.AssertFailure().AssertKind(FailureKind.Invalid));
 			Assert.Equal(saved.Serial, (await fixture.LoadAsync(zone.Id)).Serial);
@@ -699,7 +699,7 @@ public class EditorTests
 			var page = (await ZonePages.ViewAsync(zone.Id, fixture.Editor, Ct)).AssertOk();
 
 			// Assert
-			Assert.Equal(["NS", "A", "CNAME", "MX"], page.Groups.Select(x => x.Type));
+			Assert.Equal(["A", "CNAME", "MX", "NS"], page.Groups.Select(x => x.Type));
 			Assert.Contains("is a CNAME", Assert.Single(Row(page, "MX").Warnings));
 			Assert.Empty(Row(page, "MX").Errors);
 			Assert.Empty(Row(page, "A").Warnings);
@@ -1052,7 +1052,7 @@ public class EditorTests
 
 			// Assert
 			Assert.Equal(1, zonesBefore);
-			Assert.Equal(["NS", "A", "CNAME", "MX", "TXT"], Types(page));
+			Assert.Equal(["A", "CNAME", "MX", "TXT", "NS"], Types(page));
 			Assert.All(Rows(page), x => Assert.True(x.Actions is None));
 
 			var zone = (await fixture.Editor.Zones(Ct)).AssertOk().Single(x => x.Name == ExampleCom);

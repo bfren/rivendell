@@ -18,7 +18,10 @@ namespace Rivendell.App;
 /// <param name="Notice">
 /// Why to look at the steps, for the zone's page to put before a link to them, or <c>None</c> if there is no need to.
 /// </param>
-/// <param name="UpToDate">Whether every nameserver of the provider is green, and nothing is wrong with its key.</param>
+/// <param name="UpToDate">
+/// Whether every nameserver of the provider is green, nothing is wrong with its key, and the registrar isn't known to
+/// leave any of them out.
+/// </param>
 /// <param name="Refusal">Why home BIND last refused the provider, and what to do about it.</param>
 /// <param name="Steps">What to do, in the order that works.</param>
 /// <param name="KeyUrl">The form that makes a new key.</param>
@@ -148,7 +151,8 @@ public static class ProviderSetups
 		// a provider that can't use its key still serves the zone until it next changes, so that says nothing
 		Maybe<string> notice = problem is Some<string> ? $"{provider.Name} needs setting up:"
 			: refused is Some<TransferEntry> ? $"Home refused {provider.Name}:"
-			: Unserved(provider, seen);
+			: Unserved(provider, seen) is Some<string>(var unserved) ? unserved
+			: Unlisted(provider, seen);
 		return new(
 			provider.Name,
 			notice,
@@ -213,7 +217,9 @@ public static class ProviderSetups
 			: M.None;
 	}
 
-	// Hurricane Electric tries to copy the zone as soon as its form is sent, so the provider comes last
+	// Hurricane Electric tries to copy the zone as soon as its form is sent, so home must answer first. It also refuses
+	// a zone until its nameservers are listed at the registrar. Any other provider copies the zone before that, so that
+	// it is never asked for a zone that it doesn't have (#112)
 	private static ImmutableArray<SetupStep> Steps(
 		Zone zone,
 		Provider provider,
@@ -222,6 +228,8 @@ public static class ProviderSetups
 		Maybe<IPAddress> primary)
 	{
 		var name = ZonePages.Display(zone.Name);
+		var listedFirst = provider.Kind == ProviderKind.HurricaneElectric;
+		ImmutableArray<SetupStep> registrar = [AtRegistrar(provider, listedFirst)];
 		return
 		[
 			.. LetIn(provider),
@@ -229,6 +237,7 @@ public static class ProviderSetups
 				"On the remote, wait a minute and then run this in Rivendell's folder. Don't go on until it says " +
 				$"\"home answers for {name}\".",
 				[new("Command", $"./rv check {name}")]),
+			.. listedFirst ? registrar : [],
 			new(
 				$"At {provider.Name}, add the zone as a secondary (slave) zone, with these." +
 				(provider.Kind == ProviderKind.Hetzner ? " Hetzner doesn't ask for the key's name." : "") +
@@ -249,8 +258,27 @@ public static class ProviderSetups
 				" If they don't, load this page again. If home refused the provider, the reason is above these steps. " +
 				"If it isn't there, run this at home, in Rivendell's folder. It says what else may be wrong.",
 				[new("Command", "./rv check")]),
+			.. listedFirst ? [] : registrar,
 		];
 	}
+
+	private static SetupStep AtRegistrar(Provider provider, bool listedFirst) =>
+		new(
+			listedFirst
+				? "If the domain has a DS record at your registrar, remove it first and wait for it to age " +
+					"out, which can take a day or two. If it is in use, get another provider green and listed " +
+					$"there before this one. Then add these nameservers there, because {provider.Name} refuses a " +
+					"zone until they are listed. They can't answer for it until the next step is done, so do that " +
+					"as soon as Registrar, under Status on the zone's page, no longer says to add them. If the " +
+					$"zone is still refused, the change may not have reached {provider.Name} yet, so wait and try " +
+					"again."
+				: "If the domain has a DS record at your registrar, remove it first and wait for it to age " +
+					"out, which can take a day or two. If it is in use, check that every record is in Rivendell. " +
+					"Once the provider's nameservers are green, add these at your registrar, and remove the old " +
+					"host's. Registrar, under Status on the zone's page, says what is left to do. If it lists " +
+					"another provider's nameservers too, leave those until the steps for that provider say to add " +
+					"them.",
+			[.. provider.NsNames.Select(x => new SetupValue("Nameserver", ZonePages.Display(x)))]);
 
 	// Hetzner's addresses are in SECONDARIES as it ships, and rv knows Hurricane Electric's. Either can be edited here
 	private static ImmutableArray<SetupStep> LetIn(Provider provider)
@@ -289,6 +317,13 @@ public static class ProviderSetups
 			: answers.Length > 0 ? $"{provider.Name} needs setting up:"
 			: $"If {provider.Name} isn't set up yet,";
 	}
+
+	// listing them is the last step, so the steps stay open for it (#112). If the registrar couldn't be checked, they
+	// may have been listed long ago
+	private static Maybe<string> Unlisted(Provider provider, Maybe<Observation> seen) =>
+		seen.IsSomeAnd(x => x.Registrar.IsOkAnd(listed => provider.NsNames.Except(listed).Any()))
+			? $"The registrar doesn't list all of {provider.Name}'s nameservers yet:"
+			: M.None;
 
 	// one address is enough, because the provider copies the zone once and then shares it out. What was seen before the
 	// last change says nothing about it

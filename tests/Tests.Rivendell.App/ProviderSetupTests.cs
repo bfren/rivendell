@@ -28,12 +28,13 @@ public class ProviderSetupTests
 		Assert.IsType<Done<FormModel>>(added.AssertOk());
 		Assert.Single(Assert.IsType<Again<FormModel>>(again.AssertOk()).Page.Problems);
 		var setup = Assert.Single(settings.Setups);
-		var secret = Pasted(setup)["TSIG secret"];
+		var secret = setup.Steps.SelectMany(x => x.Values).Single(x => x.Label == "TSIG secret").Value;
 		Assert.Equal(
 			[
 				("Command", "./rv check example.com"), ("Zone", "example.com"), ("Primary (master)", "198.51.100.1"),
 				("Port", "53"), ("TSIG key name", "example.com.198.51.100.1"), ("TSIG algorithm", "hmac-sha256"),
-				("TSIG secret", secret), ("Command", "./rv check"),
+				("TSIG secret", secret), ("Command", "./rv check"), ("Nameserver", "ns1.first-ns.de"),
+				("Nameserver", "robotns2.second-ns.de"), ("Nameserver", "robotns3.second-ns.com"),
 			],
 			setup.Steps.SelectMany(x => x.Values).Select(x => (x.Label, x.Value)));
 		Assert.Contains($"key \"example.com.198.51.100.1\" {{ algorithm hmac-sha256; secret \"{secret}\"; }};", fixture.ConfText());
@@ -57,6 +58,38 @@ public class ProviderSetupTests
 
 		// Assert: first, because a provider may try to copy the zone as soon as it is added there
 		Assert.Equal(command, setup.Steps[0].Values[0].Value);
+	}
+
+	// Hurricane Electric refuses a zone until its nameservers are listed at the registrar. Any other provider must copy
+	// the zone before it is listed, or it would be asked for a zone that it doesn't have (#112)
+	[Theory]
+	[InlineData("HurricaneElectric", true, "ns1.he.net", "ns2.he.net", "ns3.he.net", "ns4.he.net", "ns5.he.net")]
+	[InlineData("Hetzner", false, "ns1.first-ns.de", "robotns2.second-ns.de", "robotns3.second-ns.com")]
+	[InlineData("Other", false, "ns.example.net")]
+	public async Task Nameservers_Go_In_At_The_Registrar_Before_The_Zone_Is_Added_Only_At_Hurricane_Electric(
+		string kind,
+		bool before,
+		params string[] nameservers)
+	{
+		// Arrange
+		using var fixture = await PublishFixture.CreateAsync();
+		var (zone, _) = await AddWithAsync(fixture, kind);
+
+		// Act
+		var steps = (await ZoneForms.SettingsAsync(zone.Id, fixture.Editor, Ct)).AssertOk().Setups[0].Steps;
+
+		// Assert
+		var registrar = Assert.Single(steps, x => x.Values.Any(v => v.Label == "Nameserver"));
+		var add = Assert.Single(steps, x => x.Values.Any(v => v.Label == "Zone"));
+		Assert.Equal(nameservers, registrar.Values.Select(x => x.Value));
+		Assert.Equal(before ? steps.IndexOf(add) - 1 : steps.Length - 1, steps.IndexOf(registrar));
+
+		// what would break the domain comes before the change. Even a spare one can have a DS record
+		Assert.StartsWith("If the domain has a DS record", registrar.Text);
+		Assert.InRange(
+			registrar.Text.IndexOf("If it is in use, ", StringComparison.Ordinal),
+			0,
+			registrar.Text.IndexOf("add these", StringComparison.Ordinal));
 	}
 
 	// the relay would drop what it sends from an address that isn't let in (#67)
@@ -85,7 +118,10 @@ public class ProviderSetupTests
 	[InlineData("not served", "Hetzner needs setting up:", false)]
 	[InlineData("no answer", "If Hetzner isn't set up yet,", false)] // it may have been, long ago
 	[InlineData("not checked", "If Hetzner isn't set up yet,", false)]
-	public async Task The_Steps_Are_Open_Until_The_Provider_Serves_The_Zone_And_Ticked_Once_It_Is_Up_To_Date(
+	[InlineData("not listed", "The registrar doesn't list all of Hetzner's nameservers yet:", false)] // the last step
+	[InlineData("partly listed", "The registrar doesn't list all of Hetzner's nameservers yet:", false)]
+	[InlineData("registrar not known", "", true)]
+	public async Task The_Steps_Are_Open_Until_The_Provider_Serves_The_Zone_And_Is_Listed_And_Then_Ticked(
 		string found,
 		string notice,
 		bool ticked)
@@ -97,10 +133,19 @@ public class ProviderSetupTests
 		var zone = (await fixture.Editor.Zones(Ct)).AssertOk().Single();
 		Result<Maybe<uint>> serial = found switch
 		{
-			"serves" or "one is behind" => M.Wrap(zone.Serial),
+			"serves" or "one is behind" or "not listed" or "partly listed" or "registrar not known" =>
+				M.Wrap(zone.Serial),
 			"out of date" => M.Wrap(1u),
 			"not served" => (Maybe<uint>)M.None,
 			_ => R.Fail("It did not answer"),
+		};
+		var names = zone.Providers[0].Provider.NsNames;
+		Result<ImmutableArray<DomainName>> registrar = found switch
+		{
+			"not listed" => ImmutableArray<DomainName>.Empty,
+			"partly listed" => names[..1],
+			"registrar not known" => R.Fail("It did not answer"),
+			_ => names,
 		};
 		var addresses = zone.Providers[0].Provider.NsAddresses;
 		var others = found == "one is behind" ? M.Wrap(1u) : serial;
@@ -110,7 +155,7 @@ public class ProviderSetupTests
 				zone.Serial,
 				M.Wrap(zone.Serial),
 				addresses.ToImmutableDictionary(x => x, x => x.Equals(addresses[0]) ? serial : others),
-				ImmutableArray<DomainName>.Empty,
+				registrar,
 				Now);
 
 		// Act
@@ -181,7 +226,7 @@ public class ProviderSetupTests
 		var home = zone.Serial - checkBehind;
 		fixture.Seen = new Observation(
 			home, M.Wrap(home), ImmutableDictionary<IPAddress, Result<Maybe<uint>>>.Empty
-				.Add(chosen.Provider.NsAddresses[0], M.Wrap(home - providerBehind)), ImmutableArray<DomainName>.Empty, Now);
+				.Add(chosen.Provider.NsAddresses[0], M.Wrap(home - providerBehind)), chosen.Provider.NsNames, Now);
 		var refused = new TransferEntry(
 			Now,
 			chosen.Provider.TransfersFrom[0],
@@ -399,9 +444,6 @@ public class ProviderSetupTests
 		var zone = Assert.Single((await fixture.Editor.Zones(Ct)).AssertOk());
 		return (await ZoneForms.SettingsAsync(zone.Id, fixture.Editor, Ct)).AssertOk();
 	}
-
-	private static Dictionary<string, string> Pasted(ProviderSetup setup) =>
-		setup.Steps.SelectMany(x => x.Values).Where(x => x.Label != "Command").ToDictionary(x => x.Label, x => x.Value);
 
 	private static FormValues Values(params (string Key, string Value)[] fields) =>
 		new(fields.ToImmutableDictionary(x => x.Key, x => x.Value));
