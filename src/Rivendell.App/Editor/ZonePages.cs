@@ -45,7 +45,8 @@ public sealed record ZonePage(
 /// </summary>
 /// <param name="Label">What to call it.</param>
 /// <param name="Url">The page.</param>
-public sealed record PageLink(string Label, string Url);
+/// <param name="Danger">Whether it leads to something that can't be undone.</param>
+public sealed record PageLink(string Label, string Url, bool Danger = false);
 
 /// <summary>
 /// The records of one type.
@@ -201,7 +202,7 @@ public static class ZonePages
 				new("Check", Links.Zone(zone.Id, "/check")),
 				new("History", Links.Zone(zone.Id, "/history")),
 				new("Settings", Links.Settings(zone.Id)),
-				new("Remove", Links.Zone(zone.Id, "/remove")),
+				new("Remove", Links.Zone(zone.Id, "/remove"), Danger: true),
 			],
 			AddUrl: Links.Record(zone.Id, RecordForm.NewId),
 			Add: recordId == RecordForm.NewId ? form : M.None,

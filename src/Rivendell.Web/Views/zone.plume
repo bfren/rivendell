@@ -3,7 +3,7 @@
         <h1 class="card-title">{~ page.Name ~}</h1>
         <div class="card-actions btn-list">
             {~@ each link in page.Links ~}
-            <a class="btn" href="{~ link.Url ~}">{~ link.Label ~}</a>
+            <a class="btn{~ link.Danger ? " text-danger" : "" ~}" href="{~ link.Url ~}">{~ link.Label ~}</a>
             {~@ /each ~}
         </div>
     </div>
@@ -46,13 +46,15 @@
     </div>
 </details>
 <div class="card mb-3"{~ InPlace(RecordForm.NewPlace) ~}>
-    <div class="card-body">
-        {~@ if page.Add is Some add ~}
-        {~ FormBody(add) ~}
-        {~@ else ~}
-        {~ OpenLink("btn btn-primary", page.AddUrl, "Add a record", RecordForm.NewPlace) ~}
+    <div class="card-header">
+        <h2 class="card-title">Records</h2>
+        {~@ if page.Add is None ~}
+        <div class="card-actions">{~ OpenLink("btn btn-primary", page.AddUrl, "Add a record", RecordForm.NewPlace) ~}</div>
         {~@ /if ~}
     </div>
+    {~@ if page.Add is Some add ~}
+    <div class="card-body">{~ FormBody(add) ~}</div>
+    {~@ /if ~}
 </div>
 {~@ each group in page.Groups ~}
 {~ ZoneGroup(group) ~}
