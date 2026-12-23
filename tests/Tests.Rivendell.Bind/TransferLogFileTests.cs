@@ -37,6 +37,29 @@ public sealed class TransferLogFileTests : IDisposable
 		}
 	}
 
+	// made by hand, or by an app that stopped before it set the mode: BIND 9.20.30 then exits when it starts
+	[Fact]
+	public void A_Folder_That_The_Group_Cannot_Write_To_Is_Put_Right()
+	{
+		Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows has no Unix file modes.");
+		if (OperatingSystem.IsWindows())
+		{
+			return; // for the analyser, which doesn't know that the line above ends the test
+		}
+
+		// Arrange
+		var log = Path.Combine(Paths.Directory, "log");
+		Directory.CreateDirectory(log);
+		File.SetUnixFileMode(log, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+
+		// Act
+		var result = TransferLogFile.CreateFolder(Paths);
+
+		// Assert
+		Assert.False(result.AssertOk());
+		Assert.True(File.GetUnixFileMode(log).HasFlag(UnixFileMode.GroupWrite));
+	}
+
 	[Fact]
 	public async Task No_Log_Is_Not_A_Failure() =>
 		Assert.Empty((await TransferLogFile.ReadAsync(Paths, Ct)).AssertOk());

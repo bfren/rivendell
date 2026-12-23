@@ -300,6 +300,12 @@ public static class ZoneFiles
 		}
 
 		Directory.CreateDirectory(folder);
+		LetGroupWrite(folder);
+		return true;
+	}
+
+	internal static void LetGroupWrite(string folder)
+	{
 		if (!OperatingSystem.IsWindows())
 		{
 			// not given to CreateDirectory, because the umask would take the group's write permission away again
@@ -309,8 +315,6 @@ public static class ZoneFiles
 				UnixFileMode.GroupRead | UnixFileMode.GroupWrite | UnixFileMode.GroupExecute |
 				UnixFileMode.OtherRead | UnixFileMode.OtherExecute);
 		}
-
-		return true;
 	}
 
 	private static Task<Result<string>> WriteAsync(string path, string text, CancellationToken ct) =>
