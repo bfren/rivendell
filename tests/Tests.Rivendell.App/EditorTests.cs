@@ -527,10 +527,10 @@ public class EditorTests
 			// Act
 			var page = (await ZonePages.ViewAsync(zone.Id, fixture.Editor, Ct)).AssertOk();
 
-			// Assert
-			Assert.All(page.Groups.Single(x => x.Type == "NS").Rows, x => Assert.Equal("example.com.", x.FullName));
+			// Assert: with no final dot, which some forms and servers refuse (#89)
+			Assert.All(page.Groups.Single(x => x.Type == "NS").Rows, x => Assert.Equal("example.com", x.FullName));
 			Assert.Equal(
-				[("*.dev", "*.dev.example.com."), ("@", "example.com."), ("_sip._tcp", "_sip._tcp.example.com.")],
+				[("*.dev", "*.dev.example.com"), ("@", "example.com"), ("_sip._tcp", "_sip._tcp.example.com")],
 				page.Groups.Single(x => x.Type == "TXT").Rows.Select(x => (x.Name, x.FullName)));
 		}
 
