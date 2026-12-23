@@ -1,35 +1,10 @@
 # Rivendell — design
 
-*Draft 4 — 20 December 2026, and kept up to date since. A feature that isn't built yet has the version that will bring it in brackets, such as (v1.1): §10 lists them.*
+*This holds the reasons and the plans. What the code, the deploy files or git already say is only there. A feature that isn't built yet has the version that will bring it in brackets, such as (v1.1): §10 lists them.*
 
 Rivendell is a small, self-hosted web interface for managing authoritative DNS zones. Its zone editor works much like 1984 FreeDNS. The zones live on a **hidden primary** BIND server on the home network, which also signs them. They are served to the world only by external secondary providers (Hetzner and a second one, §3.5). Those providers reach home through a public relay that forwards packets and holds no DNS data of its own. The relay runs on a cloud server or any other machine with a public IPv4 address, called **the remote** here.
 
 Like the Hidden Valley, the source of truth is never visible from outside. Only its messengers are.
-
-### Changes since draft 3
-
-- The app runs on **Merlin** in v1, not v2 ([#47](https://github.com/bfren/rivendell/issues/47), §4.11).
-
-From a security review of the relay ([#34](https://github.com/bfren/rivendell/issues/34)):
-
-- **Every provider must support TSIG** (§3.5). 1984 is no longer a fixed choice: it can be used only if it turns out to support it.
-- Home runs WireGuard, BIND and the app in **one container network of their own**, with a firewall. Nothing is published on the home host (§3.2).
-- The relay runs **only as a container**, limits UDP, and loads its rules before the tunnel (§3.3).
-- The health check tests for a real answer, and ntfy needs a token (§3.3).
-- The home IP comes from the relay, **inside the tunnel**, instead of a public endpoint (§5.1).
-
-### Changes since draft 2
-
-- Stack decided (§4.1): htmx 4 + Tabler, Native AOT from day one, plain ADO.NET on SQLite.
-- Sassy is explicitly **v2**.
-- Delivery is re-cut into **v1 / v1.1 / v2** (§10), with v1 being the minimum needed to move domains off their current host.
-
-### Changes since draft 1
-
-- Signing now happens **at home**, with a signature policy tuned to outlast the secondaries' SOA expire.
-- The remote is reduced to **WireGuard + nftables + a health check**. It runs no BIND and holds no zones or keys.
-- Home BIND listens **only on the tunnel address, port 5353**.
-- Migration steps are generic, not tied to a specific domain.
 
 ---
 
@@ -39,7 +14,7 @@ From a security review of the relay ([#34](https://github.com/bfren/rivendell/is
 
 - A FreeDNS-style editor: zones list; records grouped by type; inline edit and delete; type-specific input fields; history with restore.
 - A **hidden primary at home**: no inbound ports opened at home; nothing listening on the LAN.
-- Publishing to **multiple external secondaries** by standard NOTIFY + AXFR/IXFR. All of them must support TSIG (§3.5). The first is Hetzner.
+- Publishing to **multiple external secondaries** by standard NOTIFY + AXFR/IXFR. They must support TSIG, with one exception planned (§3.5). The first is Hetzner.
 - **DDNS** for records that point at home, coping with a changing home IP.
 - **DNSSEC** (v1.1), signed at home, with DS records entered manually at Namecheap.
 - A clear **publishing status** per zone: has every provider got the latest serial?
@@ -113,6 +88,7 @@ The providers believe their primary is the remote. Every packet they send there 
 ### 3.1 Versions
 
 - **BIND 9.20** (current stable/ESV; 9.18 reached end of life in June 2026).
+- Its image is [`bfren/bind`](https://github.com/bfren/docker-bind), on `alpine-s6`, pinned to a minor version so that it gets only fixes. Home is an arm64 machine, and ISC's image has no arm64 version ([#36](https://github.com/bfren/rivendell/issues/36)).
 - BIND shares the WireGuard container's network at home (§3.2), so it sees the providers' real addresses, which its ACLs and NOTIFY need.
 
 ### 3.2 WireGuard
@@ -196,7 +172,7 @@ Notes:
 - **The zones' keys are in `zones.conf`**, beside the zones that use them, so one `rndc reconfig` loads both, and a key can't be missing when its zone needs it. BIND refuses the whole configuration for a missing key, and `named-checkconf` doesn't notice one. The file can be read only by the app and BIND. `named.conf` includes only `rndc.key` ([#69](https://github.com/bfren/rivendell/issues/69)).
 - **App/BIND split.** The app owns the unsigned zone file and BIND only reads it ([#28](https://github.com/bfren/rivendell/issues/28)).
   - For a signed zone, BIND writes its signed copy and journals (`*.signed`, `*.jnl`, `*.jbk`) beside it. If it can't, it never signs the zone, but keeps serving it and only logs an error. For a zone with `dnssec-policy none` it writes nothing there.
-  - So the app creates `zones/` writable by its group, `www` (GID 1000), and BIND's user must be in that group, as it is in the `bfren/bind` image (§11). A `zones/` folder that is already there keeps its mode: run `chmod g+w` on it once.
+  - So the app creates `zones/` writable by its group, `www` (GID 1000), and BIND's user must be in that group, as it is in the `bfren/bind` image. A `zones/` folder that is already there keeps its mode: run `chmod g+w` on it once.
   - BIND can write only in `zones/` and `log/`, so it can't replace `zones.conf`, and the app can delete BIND's files because it owns the folder. Running BIND as the app's own user would be simpler, but would let it change all the app's files.
 - **Why a provider was refused** is only in BIND's log, so `named.conf` also writes transfers and refusals to `log/transfers.log` in the shared folder, and the app reads it each time a zone's page or its settings open. BIND doesn't start if the folder is missing, so the app makes it at start-up, before BIND, which waits for the app. Everything still goes to the container's log too, which `./rv check` reads ([#76](https://github.com/bfren/rivendell/issues/76)).
 - **Shared folder.** The app and BIND share `/var/lib/rivendell/bind`. Both must see it at the same path, because `zones.conf` holds full paths. It belongs to `www` in the image. If it is mounted from the host, its owner must be set there: the app doesn't change it at start-up, because that would take BIND's own files too.
@@ -206,7 +182,7 @@ Notes:
 
 ### 3.5 External secondaries
 
-**Every provider must support TSIG on transfers.** Without a key, the only check is the sender's address, and whoever controls the remote can forge that in both directions:
+**Every provider must support TSIG on transfers**, until zones are signed (see 1984 below). Without a key, the only check is the sender's address, and whoever controls the remote can forge that in both directions:
 
 - They could copy a zone from home.
 - They could send the provider a **false zone**, and so change any record, including the CAA and ACME records that protect certificates (§5.3). For an unsigned zone, nothing would show it.
@@ -218,19 +194,21 @@ With a key, the remote can only delay or drop traffic. DNSSEC would also expose 
 | | Hetzner DNS (Hetzner Console) |
 |---|---|
 | Set-up | Create a *secondary* zone. Primary = the remote's IPv4 address, port 53. TSIG hmac-sha256. Hetzner names the key itself, `<zone>.<remote IPv4>`, and home must use that name. The app reads the address from `Rivendell__PrimaryAddress`. *Seen with a real zone on 22 December 2026* ([#65](https://github.com/bfren/rivendell/issues/65)). Scriptable via Cloud API (`mode: secondary`). |
-| Pulls from | The addresses of its nameservers: 213.239.242.238, 213.133.100.103 and 193.47.99.3. *Seen with a real zone on 22 December 2026* ([#69](https://github.com/bfren/rivendell/issues/69)). |
+| Pulls from | The addresses of its nameservers. *Seen with a real zone on 22 December 2026* ([#69](https://github.com/bfren/rivendell/issues/69)). |
 | Auth | TSIG + source IP (the remote's firewall) |
-| NS names to publish | ns1.first-ns.de, robotns2.second-ns.de, robotns3.second-ns.com ([docs](https://docs.hetzner.com/networking/dns/overview/), and with a real zone on 22 December 2026) |
+| NS names to publish | In [`KnownProviders`](../src/Rivendell.Domain/KnownProviders.cs), with their addresses. They match [Hetzner's docs](https://docs.hetzner.com/networking/dns/overview/) and a real zone (22 December 2026). |
 | Constraint | The zone's NS records must include Hetzner's nameservers. |
 | Pre-signed DNSSEC | Unverified: test before v1.1 (§12) |
 
-The **second provider** isn't chosen yet (§11). It must also serve pre-signed DNSSEC zones, or it would have to be replaced in v1.1. The app knows Hurricane Electric's details, which worked with a real zone on 22 December 2026 ([#69](https://github.com/bfren/rivendell/issues/69)). What is known about each:
+The **second provider** is Hurricane Electric, which works with real zones ([#38](https://github.com/bfren/rivendell/issues/38), [#39](https://github.com/bfren/rivendell/issues/39)). It must also serve pre-signed DNSSEC zones, or it will have to be replaced in v1.1 (§12). How it compares with the others:
 
 | | TSIG | For | Against |
 |---|---|---|---|
 | [Hurricane Electric](https://dns.he.net) | Yes, [since 2019](https://www.ctrl.blog/entry/he-2nd-dns-tsig) (hmac-sha256 works; it refused the key name `he-xfr`, and took `<random ID>.<zone>`) | Free. Large anycast network. | Refuses a zone until its nameservers are listed at the registrar, so they can't answer for a while. A domain in use needs another provider first ([#112](https://github.com/bfren/rivendell/issues/112)). Was said in 2019 to ignore NOTIFY for a zone that changes every hour or more often, which would slow DDNS. |
 | [LEDNS](https://ledns.eu/secondary/) | Yes, hmac-sha256, one key per zone | Free. European. | Up to 5 zones. Two nameservers, IPv4 only as listed. Run by one person, with no warranty. Doesn't mention pre-signed zones. |
-| 1984 FreeDNS | Not mentioned in its product page or FAQ | Free. Has a "failover master", which keeps a zone alive beyond SOA expire. | Can't be used unless it supports TSIG. |
+| 1984 FreeDNS | No | Free. Has a "failover master", which keeps a zone alive beyond SOA expire. | Only for a signed zone (below). |
+
+**1984 is a possible later provider, although it has no TSIG.** The remote's firewall lets in only its address, and DNSSEC (v1.1) would make resolvers that validate refuse a false zone. Together that is secure enough. What is left is that whoever controls the remote could copy the zone, or break it for those who validate. The app would need a change first, because it lets a provider in only by key ([#41](https://github.com/bfren/rivendell/issues/41)).
 
 ### 3.6 Registrar (Namecheap)
 
@@ -265,32 +243,7 @@ The **second provider** isn't chosen yet (§11). It must also serve pre-signed D
 
 ### 4.2 Solution layout
 
-```
-rivendell/
-├─ docs/design.md
-├─ src/
-│  ├─ Rivendell.Domain/     pure: types, parsing, validation, rendering, serials, NS + config generation
-│  ├─ Rivendell.Bind/       effects: zone file IO, named-checkzone, rndc, dig, asking the relay
-│  ├─ Rivendell.Data/       effects: SQLite (Microsoft.Data.Sqlite), migrations, mapping functions
-│  ├─ Rivendell.App/        use cases: host-agnostic handlers, view models, background loops
-│  └─ Rivendell.Web/        Merlin adapter only: route table, form reading, Result → Reply, templates, hosting
-├─ tests/
-│  ├─ Tests.Rivendell.Domain/   round-trip, validation and golden-file tests (no IO)
-│  ├─ Tests.Rivendell.Data/     migrations, zones, providers and snapshots, on real SQLite files
-│  ├─ Tests.Rivendell.App/      handlers with substituted effects
-│  ├─ Tests.Rivendell.Web/      the real app over HTTP, and turning a Result into a reply
-│  └─ Tests.Rivendell.Bind/     file handling, and the rendered files against real BIND in a container (needs Docker)
-├─ overlay/        what the app's image adds to bfren/alpine-s6: its service and health check
-├─ scripts/        run.ps1, aot-check.ps1 and deploy-check.ps1
-└─ deploy/
-   ├─ primary/     docker-compose.yml, .env.example, named.conf, nftables rules
-   ├─ proxy/       what to add to bfren/caddy-proxy to use Authentik, and to a Caddyfile for either login
-   ├─ setup/       the image that makes and checks the files on each machine, and the helper, rv
-   ├─ relay/       Dockerfile for both ends of the tunnel, docker-compose.yml, .env.example, nftables rules, health check
-   └─ wireguard/   *.conf.example
-```
-
-`Rivendell.Domain` has no IO and no clock. Time, the current serial and so on are passed in. `Rivendell.App` references no ASP.NET types. Only `Rivendell.Web` refers to Merlin (§4.11).
+The projects are listed in the [README](../README.md#layout), and §4.11 says what each may refer to.
 
 Shared files (EditorConfig, build settings, workspace, GitHub workflows) follow the other bfren .NET repositories. Rivendell has no `Pack.csproj`, because it ships as Docker images and not as NuGet packages. Publishing a release builds the four images (`rivendell`, `rivendell-relay`, `rivendell-setup` and `rivendell-tunnel`) with bfren/dotnet's shared `docker.yml`, and the compose files in `deploy/` use them, pinned to the version ([#61](https://github.com/bfren/rivendell/issues/61)).
 
@@ -302,130 +255,17 @@ GitHub runs `scripts/deploy-check.ps1` on a pull request that changes the deploy
 
 ### 4.3 Data model (SQLite)
 
-```sql
-CREATE TABLE zone (
-    id            INTEGER PRIMARY KEY AUTOINCREMENT, -- never reused
-    name          TEXT    NOT NULL UNIQUE,          -- 'example.com.' (lower-case, with the trailing dot)
-    serial        INTEGER NOT NULL,                 -- YYYYMMDDnn (unsigned serial)
-    default_ttl   INTEGER NOT NULL,                 -- 3600 for a new zone
-    soa_rname     TEXT    NOT NULL,                 -- 'hostmaster.example.com.'
-    soa_refresh   INTEGER NOT NULL,                 -- 3600 for a new zone
-    soa_retry     INTEGER NOT NULL,                 -- 600
-    soa_expire    INTEGER NOT NULL,                 -- 2419200, 4 weeks (§6.1)
-    soa_minimum   INTEGER NOT NULL,                 -- 300, the negative-caching TTL
-    dnssec        TEXT    NOT NULL,                 -- off | signing | awaiting-ds | secure | unsigning
-    created_at    TEXT    NOT NULL,
-    updated_at    TEXT    NOT NULL
-);
+The tables are in [`src/Rivendell.Data/Migrations`](../src/Rivendell.Data/Migrations).
 
-CREATE TABLE record (
-    id        INTEGER PRIMARY KEY AUTOINCREMENT,  -- never reused
-    zone_id   INTEGER NOT NULL REFERENCES zone(id) ON DELETE CASCADE,
-    name      TEXT    NOT NULL,   -- relative owner: '@', 'www', '_sip._tcp', '*.dev'
-    type      TEXT    NOT NULL,   -- 'A', 'MX', ...
-    ttl       INTEGER NOT NULL,
-    rdata     TEXT    NOT NULL,   -- canonical presentation format; names absolute with trailing dot
-    ddns      TEXT    NULL,       -- NULL | 'home'   (A/AAAA only)
-    comment   TEXT    NULL,       -- a note for people, never published
-    UNIQUE (zone_id, name, type, rdata)
-);
-
-CREATE TABLE provider (               -- an external secondary service
-    id            INTEGER PRIMARY KEY,
-    kind          TEXT NOT NULL,        -- hetzner | hurricane | other: decides the form of its keys' names
-    name          TEXT NOT NULL UNIQUE, -- such as 'Hetzner'
-    ns_names      TEXT NOT NULL,        -- JSON array of FQDNs (published as NS)
-    ns_addresses  TEXT NOT NULL,        -- JSON array (status checks)
-    transfer_ips  TEXT NOT NULL,        -- JSON array (for SECONDARIES on the remote; never in zones.conf)
-    notify_ips    TEXT NOT NULL         -- JSON array (also-notify)
-);
-
-CREATE TABLE zone_provider (
-    zone_id     INTEGER NOT NULL REFERENCES zone(id) ON DELETE CASCADE,
-    provider_id INTEGER NOT NULL REFERENCES provider(id),
-    position    INTEGER NOT NULL,   -- the first provider's first nameserver is the MNAME
-    tsig_key    TEXT    NOT NULL,   -- the name of this zone's key at this provider
-    tsig_secret TEXT    NULL,       -- NULL only for a key from before #69 whose file hasn't been found
-    PRIMARY KEY (zone_id, provider_id),
-    UNIQUE (zone_id, position)
-);
-
-CREATE TABLE snapshot (               -- history; one row per successful publish
-    id           INTEGER PRIMARY KEY,
-    zone_id      INTEGER NOT NULL REFERENCES zone(id) ON DELETE CASCADE,
-    serial       INTEGER NOT NULL,
-    created_at   TEXT    NOT NULL,
-    reason       TEXT    NOT NULL,    -- 'edit', 'ddns', 'restore', 'import', 'provider'
-    records_json TEXT    NOT NULL,    -- for restore
-    zone_text    TEXT    NOT NULL     -- for viewing / diffing
-);
-
-CREATE TABLE pending_reload (         -- zones with a saved change that BIND has not been told about (§4.5)
-    zone_name TEXT NOT NULL PRIMARY KEY   -- a name, not a foreign key: the zone may have been removed
-);
-
-CREATE TABLE setting (key TEXT NOT NULL PRIMARY KEY, value TEXT NOT NULL);
--- 'home.ipv4' and 'home.ip.checked_at': the last address seen, and when (§5.1)
-
--- Later (dyndns2 endpoint)
-CREATE TABLE ddns_token (
-    id           INTEGER PRIMARY KEY,
-    record_id    INTEGER NOT NULL REFERENCES record(id) DEFERRABLE INITIALLY DEFERRED, -- see below
-    token_hash   TEXT    NOT NULL,    -- store a hash, never the token
-    created_at   TEXT    NOT NULL,
-    last_used_at TEXT    NULL
-);
-```
-
-- **Every table is `STRICT`**, so SQLite refuses a value of the wrong type.
-- **Migrations** run at start-up, before the app takes requests. Each is a file in `src/Rivendell.Data/Migrations/`, listed in `Migrations.All`, and runs once in its own transaction. SQLite's `PRAGMA user_version` holds the number of the last one. SimpleMigrations was tried and dropped: it finds migrations by reflection, so it crashes under Native AOT ([#10](https://github.com/bfren/rivendell/issues/10)). There are no down migrations: to go back, restore a backup of the database.
-- **Saving a zone deletes its records and inserts them again**, keeping their IDs. Updating them one at a time would break the unique constraint when two records swap values. So the foreign key of `ddns_token` must be deferred, not cascade: cascading would delete the tokens on every save. A record's tokens must then be deleted before the record is.
-- **IDs of deleted zones and records are never used again**, so an old browser tab can't edit the wrong one.
+- **Migrations** run at start-up, before the app takes requests. Each runs once, in its own transaction. SimpleMigrations was tried and dropped: it finds migrations by reflection, so it crashes under Native AOT ([#10](https://github.com/bfren/rivendell/issues/10)). There are no down migrations: to go back, restore a backup of the database.
 
 **The TSIG secrets are in the database**, because the app makes them, and one transaction then covers the zone and its key. This reverses an earlier rule that they lived only in key files, which would have needed the app to keep files and rows in step. The database file can be read only by the app's user (mode 0600), and its backups must be kept safe. The history doesn't hold them. The rndc, WireGuard and DNSSEC keys are never in the database, and no secret is ever in git ([#69](https://github.com/bfren/rivendell/issues/69)).
 
 **Keys made before that** are in files in `v/keys`. The migration moves each key's name to its zones, and at start-up the app reads the secret of any that has none, so nothing changes at the providers.
 
-### 4.4 Domain types (sketch)
+### 4.4 Domain types
 
-```csharp
-// Owner names are relative to the zone; targets are always absolute.
-// Both can only be created by parsing, so every instance is valid.
-public sealed record DomainName;                         // lower-case, trailing dot
-public sealed record OwnerName;                          // '@', 'www', '*.dev', '_sip._tcp'
-
-public closed record RData;
-public sealed record A(IPAddress Address) : RData;
-public sealed record Aaaa(IPAddress Address) : RData;
-public sealed record Cname(DomainName Target) : RData;
-public sealed record Mx(ushort Preference, DomainName Exchange) : RData;   // "." allowed (null MX)
-public sealed record Txt(string Text) : RData;                            // logical value; chunked on render
-public sealed record Srv(ushort Priority, ushort Weight, ushort Port, DomainName Target) : RData;
-public sealed record Caa(byte Flags, string Tag, string Value) : RData;
-public sealed record Ns(DomainName Host) : RData;          // delegations below the apex only
-public sealed record Raw(string Type, string Text) : RData; // TLSA, SSHFP, HTTPS… validated by named-checkzone only
-
-// An unsaved record has its own negative Id, so a Problem can be traced to it.
-public sealed record Record(long Id, OwnerName Name, uint Ttl, RData Data, Maybe<string> Ddns, Maybe<string> Comment);
-public sealed record Zone(long Id, DomainName Name, uint Serial, uint DefaultTtl, Soa Soa, DnssecState Dnssec,
-                          ImmutableArray<ZoneProvider> Providers, ImmutableArray<Record> Records);
-public sealed record ZoneProvider(Provider Provider, TsigKey Key);          // a key for each zone at each provider (§3.5)
-public sealed record TsigKey(string Name, Maybe<string> Secret);
-
-// Not a Result, which carries a single Failure: the editor needs every problem at once, plus the warnings.
-public sealed record Validation(ImmutableArray<Problem> Errors, ImmutableArray<Problem> Warnings);
-public sealed record Problem(Maybe<long> RecordId, string Field, string Message);   // no RecordId: about the whole zone
-
-// Pure functions (all in Rivendell.Domain):
-Result<RData>  RDataText.Parse(string type, string text);
-string         RDataText.Render(RData data);                // Parse ∘ Render = id (tested)
-Validation     ZoneRules.Validate(Zone zone);               // rules in §4.6, every problem collected
-ImmutableArray<Problem> ZoneRules.ValidateProvider(Provider provider); // the same rules, before a zone uses it
-uint           Serial.Next(uint current, DateOnly today);
-string         ZoneFile.Render(Zone zone);                  // §4.7
-string         ZonesConf.Render(IEnumerable<Zone> zones, BindPaths paths);
-Result<string> TsigKey.NameFor(ProviderKind kind, DomainName zone, Maybe<IPAddress> primary, Guid id);
-```
+The types are in [`src/Rivendell.Domain`](../src/Rivendell.Domain).
 
 `Ns` and `Raw` are in the domain from v1, although the v1 editor can't add or edit them (§10). Without them, importing a zone that holds a delegation, TLSA or SSHFP record would fail or lose that record ([#4](https://github.com/bfren/rivendell/issues/4)).
 
@@ -456,7 +296,7 @@ Using Wrap, steps 2–9 form one railway: each step returns a `Result`, and the 
 
 **Sync** runs at start-up and every minute, on the same background service. It rewrites any file that doesn't match the database, such as after a crash between steps 7 and 8, then tells BIND about every zone that is pending. "Pending reload" is saved with the change itself, so a crash or restart before step 9 can't lose it ([#11](https://github.com/bfren/rivendell/issues/11)).
 
-**`rndc reload` only queues the work**, so it succeeds even if BIND then refuses the file. Step 7 makes that unlikely, and the "Loaded" status check (§4.8) is what confirms it.
+**`rndc reload` only queues the work**, so it succeeds even if BIND then refuses the file. Step 7 makes that unlikely, and the status of Home (§4.8) is what confirms it.
 
 **`zones.conf` can't be checked alone**, because the DNSSEC policy it names is defined in `named.conf`. The app checks it through a temporary file that defines the policy and includes it.
 
@@ -470,7 +310,7 @@ Using Wrap, steps 2–9 form one railway: each step returns a `Result`, and the 
 
 ### 4.6 Validation rules
 
-Errors block publishing. Warnings are shown but allowed. `Validate` returns both lists, each problem naming its record and field (§4.4), and the publish pipeline turns any errors into a single `Failure` ([#5](https://github.com/bfren/rivendell/issues/5)).
+Errors block publishing. Warnings are shown but allowed. `Validate` returns both lists, each problem naming its record and field, and the publish pipeline turns any errors into a single `Failure` ([#5](https://github.com/bfren/rivendell/issues/5)).
 
 - **Owner names:** the UI accepts `www`, `www.example.com` or `www.example.com.`, and an empty name for the zone itself. Labels of 1–63 octets; the whole name at most 253; letters, digits and hyphen, plus `_` for service labels; `*` only as the whole leftmost label.
 - **Host names:** the owners of A, AAAA and MX records, the targets of MX, SRV and NS, the providers' nameservers and the domain of the SOA contact can't have underscores, or a hyphen at either end of a label. BIND refuses to load the whole zone otherwise.
@@ -592,7 +432,7 @@ How the pages work ([#16](https://github.com/bfren/rivendell/issues/16)):
 
 ### 4.11 Layers
 
-The app started on ASP.NET Core minimal APIs and RazorSlices, and moved to [Merlin](https://github.com/bfren/merlin) before v1 ([#47](https://github.com/bfren/rivendell/issues/47)). These rules made that cheap: only `Rivendell.Web` changed. They still hold:
+The app started on ASP.NET Core minimal APIs and RazorSlices, and moved to [Merlin](https://github.com/bfren/merlin) before v1, so that Merlin is tried in a real app before its 1.0 ([#47](https://github.com/bfren/rivendell/issues/47)). These rules made that cheap: only `Rivendell.Web` changed. They still hold:
 
 1. **Handlers are plain functions** in `Rivendell.App`. They take a typed request and their dependencies and return `Task<Result<TViewModel>>`. Nothing from Merlin or ASP.NET appears outside `Rivendell.Web`.
 2. **One route table** (`Routes`). Each ID in it has a type, such as `{zone:long}`, and Merlin checks when the app is built that the handler reads it as that type.
@@ -626,7 +466,7 @@ The app started on ASP.NET Core minimal APIs and RazorSlices, and moved to [Merl
 
 ### 5.2 Other clients (later, optional)
 
-A dyndns2-compatible `/nic/update` endpoint, exposed only through the remote and proxied over the tunnel to the app. Each record has its own token (stored hashed), with rate limiting. This would need an extra forwarding rule and a small reverse proxy on the remote, and an exception to the rule that the tunnel reaches only BIND (§3.2). The rest of the UI stays LAN-only.
+A dyndns2-compatible `/nic/update` endpoint, exposed only through the remote and proxied over the tunnel to the app. Each record has its own token (stored hashed), with rate limiting. Saving a zone deletes its records and inserts them again with the same IDs, so a token's foreign key must be deferred and not cascade, or every save would delete the tokens. A record's tokens must then be deleted before the record is. This would need an extra forwarding rule and a small reverse proxy on the remote, and an exception to the rule that the tunnel reaches only BIND (§3.2). The rest of the UI stays LAN-only.
 
 ### 5.3 Certificates for DDNS names
 
@@ -639,7 +479,7 @@ Rivendell doesn't request certificates. Caddy does, through [docker-caddy-proxy]
 - **Every certificate in the zone must then use the DNS challenge and that account.** The proxy uses the HTTP challenge by default, so set `BF_PROXY_ACME_CHALLENGE=dns`, or `"challenge": "dns"` for each domain. A name whose certificate comes from elsewhere needs a CAA record of its own.
 - **Each host name needs an `_acme-challenge` CNAME** in Rivendell, pointing to a zone that Hetzner hosts as primary (the proxy's `BF_PROXY_DNS_OVERRIDE_ZONE`). The proxy creates the challenge records through Hetzner's API, which can't write to Rivendell's own zones, because they are secondary there.
 - **If the proxy's ACME account is replaced**, change the `accounturi` too, or renewals fail.
-- This works only because every provider uses TSIG (§3.5). Otherwise the remote could forge the CAA record as well.
+- This works only because every provider uses TSIG, or the zone is signed (§3.5). Otherwise the remote could forge the CAA record as well.
 
 ---
 
@@ -731,7 +571,7 @@ Inventory first: for each domain, record its registrar, current DNS host, DNSSEC
 
 ### v1 (as soon as possible): enough to move domains off their current host
 
-**On 23 December 2026 (0.4.1):** everything under *App* and *DDNS* is built. The whole path was tried on a spare domain ([#38](https://github.com/bfren/rivendell/issues/38)), and the first real domain has moved ([#39](https://github.com/bfren/rivendell/issues/39)). §12 lists what isn't recorded as confirmed.
+**On 23 December 2026 (0.4.1):** everything under *App* and *DDNS* is built. The whole path was tried on a spare domain ([#38](https://github.com/bfren/rivendell/issues/38)), and the first real domain has moved ([#39](https://github.com/bfren/rivendell/issues/39)). What is still open in §12 is mostly for DNSSEC.
 
 - **Phase 0, plumbing:** relay container on the remote, WireGuard, home BIND on `10.18.7.2:5353`, a hand-written test zone on a spare domain, Hetzner and the second provider pulling through the remote, the remote's health check → ntfy, simulated home outage. Answers every §12 item except the DNSSEC ones.
 - **App:**
@@ -764,59 +604,39 @@ Hetzner Cloud API provisioning; editing TLSA, SSHFP, HTTPS and delegation NS/DS;
 
 ## 11. Decisions
 
-### Made
+The decisions made are in the section that each is about. Still open:
 
-| Decision | Choice |
-|---|---|
-| Host | **Merlin**, from v1, so that it is tried in a real app before its 1.0 ([#47](https://github.com/bfren/rivendell/issues/47)) |
-| CSS | Tabler for v1; **Sassy in v2** |
-| AOT | Native AOT from day one |
-| Templates | Merlin's, logic-free |
-| Interactivity | htmx 4 |
-| Data access | Microsoft.Data.Sqlite + hand-written mapping |
-| DNS checks | `dig` |
-| Signing | At home (§6) |
-| Relay | on the remote, single container, no DNS software (§3.3) |
-| Providers | Only those that support TSIG (§3.5) |
-| Home network | WireGuard, BIND and the app share one container network, and the tunnel reaches only BIND (§3.2) |
-| Home IP | Asked of the relay, inside the tunnel; IPv4 only (§5.1) |
-| Home host | An arm64 machine |
-| Tunnel subnet | `10.18.7.0/24`, on a WireGuard interface of its own (§3.2) |
-| BIND image | [`bfren/bind`](https://github.com/bfren/docker-bind), on `alpine-s6`, pinned to a minor version so that it gets only fixes. ISC's image has no arm64 version ([#36](https://github.com/bfren/rivendell/issues/36)) |
-
-### Still open (none blocks starting)
-
-1. **Hetzner provisioning:** manual in the Console for now; API later.
-2. **Second provider:** Hurricane Electric, LEDNS or another that supports TSIG (§3.5). Needed before a real domain moves.
+- **Hetzner provisioning:** manual in the Console for now; API later.
 
 ---
 
 ## 12. Verify before relying
 
-Phase 0 must confirm each of these.
+Phase 0 ([#38](https://github.com/bfren/rivendell/issues/38)) confirmed these, apart from those that aren't ticked.
 
-- [x] Hetzner secondary zones: exact NS names to publish and the **source IPs of their SOA/AXFR queries**. *Confirmed 22 December 2026 with a real zone ([#69](https://github.com/bfren/rivendell/issues/69)): the names and addresses in §3.5. It transfers from its nameservers' own addresses.*
-- [ ] Hetzner accepts NOTIFY arriving from the remote's IP (masqueraded), keyed with TSIG.
+- [x] Hetzner secondary zones: exact NS names to publish and the **source IPs of their SOA/AXFR queries**. *Confirmed 22 December 2026 with a real zone ([#69](https://github.com/bfren/rivendell/issues/69)). They are in [`KnownProviders`](../src/Rivendell.Domain/KnownProviders.cs).*
+- [x] Hetzner accepts NOTIFY arriving from the remote's IP (masqueraded), keyed with TSIG. *Confirmed 23 December 2026 on the spare domain ([#38](https://github.com/bfren/rivendell/issues/38)).*
 - [ ] Hetzner serves a **pre-signed** zone correctly (DNSKEY, RRSIG, NSEC intact).
-- [ ] Second provider: **TSIG on transfers**, and the algorithm; whether it accepts a NOTIFY signed with the key; which NS names serve secondary zones; source IPs of their transfers; whether they react to NOTIFY, at which IP and how often; pre-signed DNSSEC served correctly. *Hurricane Electric, seen with a real zone on 22 December 2026 ([#69](https://github.com/bfren/rivendell/issues/69)): transfers work with TSIG (hmac-sha256) and come from 216.218.133.2 (`slave.dns.he.net`), and `ns1.he.net` to `ns5.he.net` serve the zone. The rest is still to be checked.*
+- [x] Hurricane Electric: **TSIG on transfers**, and the algorithm; which NS names serve secondary zones; source IPs of its transfers; whether it reacts to a NOTIFY signed with the key, and at which IP. *Confirmed 22 and 23 December 2026 with real zones ([#69](https://github.com/bfren/rivendell/issues/69), [#38](https://github.com/bfren/rivendell/issues/38)): transfers work with TSIG (hmac-sha256), and it takes NOTIFY. The names and addresses are in [`KnownProviders`](../src/Rivendell.Domain/KnownProviders.cs).*
+- [ ] Hurricane Electric serves a **pre-signed** zone correctly.
 - [ ] Hurricane Electric: the exact error for a zone whose nameservers aren't listed at the registrar, whether one of the five is enough, and whether another account could claim the zone while it is listed but not added ([#112](https://github.com/bfren/rivendell/issues/112)). *It refused such a zone on 23 December 2026. [A user quoted the error in 2020](https://discourse.mailinabox.email/t/secondary-ns-on-hurricane-electric/6405) as "You must delegate to one of the slave nameservers".*
-- [ ] 1984: whether slave zones support TSIG. If not, it can't be used (§3.5).
+- [x] 1984: whether slave zones support TSIG. *They don't (Ben, 23 December 2026). §3.5 says when it could be used.*
 - [ ] BIND 9.20 accepts the `rivendell` policy values (`signatures-refresh P30D` with `signatures-validity P60D`) and `inline-signing yes` with `dnssec-policy none`; policy changes via re-rendered config + `rndc reconfig` behave as expected. *`named-checkconf` 9.20.30 accepts the configuration (19 December 2026); the behaviour is still to be tested.*
 - [x] BIND: `also-notify { <ip> key "<name>"; }`, and `notify-source 10.18.7.2` with the tunnel route. *Confirmed 20 December 2026 with BIND 9.20.30 at both ends (`scripts/deploy-check.ps1`): NOTIFY arrives from the relay's address, signed with the key.*
 - [x] BIND loads a key that is new in `zones.conf` with `rndc reconfig` alone, uses a new secret for the same name, and refuses a key that is removed. *Confirmed 22 December 2026 with BIND 9.20.30; the first is tested in `Tests.Rivendell.Bind`.*
 - [ ] `rndc zonestatus` output fields for inline-signed zones (unsigned vs signed serial).
 - [x] `named-checkzone` flags that restrict integrity checks to in-zone data (no network). *`-i local`. The default, `full`, looks up the targets of MX, SRV and NS records outside the zone. Confirmed 19 December 2026 with BIND 9.20.30, and tested in `Tests.Rivendell.Bind`.*
-- [ ] Relay container: provider source IPs survive Docker's port publishing (iptables DNAT, not the userland proxy), so the `@secondaries` filter works inside the container. The same for UDP 51820, or the relay would report the wrong home address (§5.1). *Both hold between two local Docker hosts (20 December 2026, `scripts/deploy-check.ps1`); the remote itself is still to be checked.*
+- [x] Relay container: provider source IPs survive Docker's port publishing (iptables DNAT, not the userland proxy), so the `@secondaries` filter works inside the container. The same for UDP 51820, or the relay would report the wrong home address (§5.1). *Confirmed between two local Docker hosts (20 December 2026, `scripts/deploy-check.ps1`) and on the remote itself (23 December 2026, [#38](https://github.com/bfren/rivendell/issues/38)).*
 - [x] The rules at both ends (§3.2, §3.3), with real WireGuard and BIND 9.20.30 in local containers. *Confirmed 20 December 2026. A provider's queries and transfers reach BIND, and other addresses get no answer. From the relay, the app and other ports in home's network can't be reached. Caddy reaches only the app. NOTIFY leaves from the relay's address. The relay reports home's new port at once after it changes. A flood of 1,151 queries from one port in 3 s is cut to 99, but all of one got through with the limit after the established rule.*
-- [ ] WireGuard's container starts on a machine with AppArmor's profile for `wg-quick`, as Ubuntu 26.04 has. *In a privileged container on GitHub's runner, that profile stopped `wg-quick` (22 December 2026), so the workflow removes it there. On a real machine Docker's own profile should apply instead; still to be checked.*
+- [x] WireGuard's container starts on a machine with AppArmor's profile for `wg-quick`, as Ubuntu 26.04 has. *In a privileged container on GitHub's runner, that profile stopped `wg-quick` (22 December 2026), so the workflow removes it there. On a real machine Docker's own profile applies instead. Confirmed there on 23 December 2026 ([#38](https://github.com/bfren/rivendell/issues/38)).*
 - [x] The health check's test (§3.3). *Confirmed 20 December 2026 with dig 9.20.30: it passes when home answers, and fails when BIND refuses, when BIND is stopped and when home is gone.*
 - [x] The relay's hardening. *Confirmed 20 December 2026: `bfren/alpine-s6` starts with only `NET_ADMIN` and with `no-new-privileges`, and can then load rules and make a WireGuard interface. With a read-only root it fails.*
 - [x] AOT spike, linux-musl-x64: a `CreateSlimBuilder` app with one RazorSlice, Microsoft.Data.Sqlite and Pure.DI publishes with zero AOT warnings, and the SQLite native library loads on Alpine. *Confirmed 19 December 2026 with `scripts/aot-check.ps1` (.NET 11.0.1, SQLite 3.53.4, dig 9.20.30). Needed Wrap 3.0 (§4.1).*
 - [x] AOT spike, linux-musl-arm64: the same check, run on an arm64 machine. *Confirmed 19 December 2026 with `scripts/aot-check.ps1 -Platform linux/arm64`, on an arm64 Mac with Colima (SQLite 3.53.4, dig 9.20.30). Nothing needed fixing.*
 - [x] htmx 4: how it passes attributes down and handles non-2xx responses (validation errors rendered into the form). *Without `:inherited`, htmx 4 doesn't pass an attribute down. It swaps in every response except 204 and 304, whatever the status, so a 422 needs no setting. Confirmed 19 December 2026 with htmx 4.0.2 in Edge, against the AOT build.*
-- [ ] The second provider serves a 60 s TTL unchanged.
+- [x] The second provider serves a 60 s TTL unchanged. *Confirmed 23 December 2026 on the spare domain ([#38](https://github.com/bfren/rivendell/issues/38)).*
 - [ ] Namecheap: DNSSEC available for each TLD in use.
-- [x] ISC container image: *`internetsystemsconsortium/bind9:9.20` is for amd64 only (20 December 2026), so it isn't used (§11).*
+- [x] ISC container image: *`internetsystemsconsortium/bind9:9.20` is for amd64 only (20 December 2026), so it isn't used (§3.1).*
 
 ---
 
