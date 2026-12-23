@@ -130,14 +130,6 @@ internal static class Sql
 		text is Some<string>(var x) ? x : null;
 
 	/// <summary>
-	/// Return text read from a column or JSON property that may be null.
-	/// </summary>
-	/// <param name="text">The text.</param>
-	/// <returns>The text, or <c>None</c> for <see langword="null"/>.</returns>
-	internal static Maybe<string> ToMaybe(this string? text) =>
-		text is null ? M.None : text;
-
-	/// <summary>
 	/// Return a time to store: UTC, in ISO 8601.
 	/// </summary>
 	/// <param name="time">The time, with any offset.</param>

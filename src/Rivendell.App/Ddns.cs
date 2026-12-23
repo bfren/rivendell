@@ -53,12 +53,7 @@ public static class Ddns
 				break; // it failed only because it was stopped
 			}
 
-			var failures = result switch
-			{
-				Ok<ImmutableArray<Failure>>(var notPublished) => notPublished,
-				Failure failure => [failure],
-			};
-			foreach (var failure in failures)
+			foreach (var failure in result.UnwrapOrElse(f => [f]))
 			{
 				log(failure);
 			}

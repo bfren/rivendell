@@ -144,10 +144,8 @@ public static class ProviderSetups
 	{
 		var (provider, key) = chosen;
 		var problem = KeyProblem(zone, chosen, primary);
-		var refused = log.Match(
-			fFail: _ => M.None,
-			fOk: entries => TransferLog.LastRefusal(
-				entries, zone.Name, chosen, shared, IsCurrent(zone, provider, seen)));
+		var refused = log.ToMaybe().Bind(entries => TransferLog.LastRefusal(
+			entries, zone.Name, chosen, shared, IsCurrent(zone, provider, seen)));
 		// a provider that can't use its key still serves the zone until it next changes, so that says nothing
 		Maybe<string> notice = problem is Some<string> ? $"{provider.Name} needs setting up:"
 			: refused is Some<TransferEntry> ? $"Home refused {provider.Name}:"
@@ -244,9 +242,7 @@ public static class ProviderSetups
 				(primary is None ? " The primary (master) is the remote's public IPv4 address." : ""),
 				[
 					new("Zone", name),
-					.. primary.Match(
-						fNone: () => Enumerable.Empty<SetupValue>(),
-						fSome: x => [new("Primary (master)", x.ToString())]),
+					.. primary.Map(x => new SetupValue("Primary (master)", x.ToString())),
 					new("Port", "53"),
 					new("TSIG key name", keyName),
 					new("TSIG algorithm", "hmac-sha256"),

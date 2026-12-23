@@ -49,9 +49,12 @@ public sealed record FormModel(
 	/// <returns>The form.</returns>
 	internal FormModel WithFocus()
 	{
-		var field = Fields.FirstOrDefault(x => !x.Problems.IsEmpty)
-			?? Fields.FirstOrDefault(x => x.Kind != FieldKind.Hidden);
-		return this with { Fields = [.. Fields.Select(x => x with { Focus = ReferenceEquals(x, field) })] };
+		var field = Fields.FirstOrNone(x => !x.Problems.IsEmpty)
+			.OrElse(() => Fields.FirstOrNone(x => x.Kind != FieldKind.Hidden));
+		return this with
+		{
+			Fields = [.. Fields.Select(x => x with { Focus = field.IsSomeAnd(f => ReferenceEquals(x, f)) })],
+		};
 	}
 
 	/// <summary>

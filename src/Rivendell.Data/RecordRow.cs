@@ -46,5 +46,5 @@ internal sealed record RecordRow(
 	internal Result<Record> ToRecord(long id) =>
 		from name in OwnerName.Parse(Name)
 		from data in RDataText.Parse(Type, Data)
-		select new Record(id, name, Ttl, data, Ddns.ToMaybe(), Comment.ToMaybe());
+		select new Record(id, name, Ttl, data, M.Wrap(Ddns), M.Wrap(Comment));
 }

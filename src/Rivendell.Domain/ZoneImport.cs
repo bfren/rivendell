@@ -82,12 +82,12 @@ public static class ZoneImport
 	}
 
 	private static Result<uint> SerialOf(ImmutableArray<Line> lines) =>
-		lines.FirstOrDefault(x => x.Type == "SOA")?.Data.Split(' ') is [_, _, var serial, ..]
-			? M.Parse<uint>(serial, CultureInfo.InvariantCulture).ToResult(() => NoSerial())
-			: NoSerial();
-
-	private static Failure NoSerial() =>
-		R.Fail("There is no SOA record with a serial").WithKind(FailureKind.Invalid);
+		lines
+			.FirstOrNone(x => x.Type == "SOA")
+			.Bind(x => x.Data.Split(' ') is [_, _, var serial, ..]
+				? M.Parse<uint>(serial, CultureInfo.InvariantCulture)
+				: M.None)
+			.ToResult(() => R.Fail("There is no SOA record with a serial").WithKind(FailureKind.Invalid));
 
 	private static Result<(Record Record, ImmutableArray<Problem> Changes)> Read(DomainName zone, Line line, long id) =>
 		(
@@ -165,7 +165,7 @@ public static class ZoneImport
 			return new(Field(0), Field(1), Field(3), Field(4));
 
 			string Field(int i) =>
-				fields.ElementAtOrDefault(i) ?? string.Empty;
+				fields.ElementAtOrNone(i).UnwrapOr(string.Empty);
 		}
 	}
 }

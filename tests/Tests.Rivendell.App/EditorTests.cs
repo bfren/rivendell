@@ -1053,7 +1053,7 @@ public class EditorTests
 			// Assert
 			Assert.Equal(1, zonesBefore);
 			Assert.Equal(["A", "CNAME", "MX", "TXT", "NS"], Types(page));
-			Assert.All(Rows(page), x => Assert.True(x.Actions is None));
+			Assert.All(Rows(page), x => x.Actions.AssertNone());
 
 			var zone = (await fixture.Editor.Zones(Ct)).AssertOk().Single(x => x.Name == ExampleCom);
 			Assert.Equal($"/zones/{zone.Id}", Url(saved));
@@ -1093,7 +1093,7 @@ public class EditorTests
 
 			// Assert
 			var page = Assert.IsType<Again<ImportPage>>(result.AssertOk()).Page;
-			Assert.True(page.Preview.AssertSome().Save is None);
+			page.Preview.AssertSome().Save.AssertNone();
 			Assert.NotEmpty(Rows(page).SelectMany(x => x.Errors).Concat(page.Form.Fields.SelectMany(x => x.Problems)));
 			Assert.Single((await fixture.Editor.Zones(Ct)).AssertOk());
 		}
@@ -1136,7 +1136,7 @@ public class EditorTests
 			Assert.Equal(fields, string.Join(',', wrong));
 			Assert.Equal(fields.Length == 0, page.Form.Problems.Length == 1);
 			Assert.Equal(text, page.Form.Fields.Single(x => x.Key == "text").Value);
-			Assert.True(page.Preview is None);
+			page.Preview.AssertNone();
 		}
 
 		[Fact]
@@ -1169,7 +1169,7 @@ public class EditorTests
 			// Assert
 			var page = Assert.IsType<Again<ImportPage>>(result.AssertOk()).Page;
 			Assert.Equal(["it is broken"], page.Form.Problems);
-			Assert.True(page.Preview.AssertSome().Save is None);
+			page.Preview.AssertSome().Save.AssertNone();
 		}
 
 		private static Task<Result<Submitted<ImportPage>>> SendAsync(

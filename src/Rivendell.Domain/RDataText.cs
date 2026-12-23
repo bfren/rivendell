@@ -130,8 +130,8 @@ public static class RDataText
 
 	private static Result<RData> ParseCaa(string text, RDataToken flags, string tag, RDataToken value) =>
 		tag is "issue" or "issuewild" or "iodef"
-			? from f in Number<byte>(flags)
-			  from known in f is 0 or 128 ? R.Wrap(f) : Invalid("CAA flags must be 0 or 128, not {Flags}", f)
+			? from known in Number<byte>(flags)
+				  .Filter(f => f is 0 or 128, f => Invalid("CAA flags must be 0 or 128, not {Flags}", f))
 			  from v in RDataToken.ToText(value.Octets)
 			  select (RData)new Caa(known, tag, v)
 			: new Raw("CAA", text);

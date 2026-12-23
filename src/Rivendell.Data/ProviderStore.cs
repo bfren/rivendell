@@ -2,6 +2,7 @@
 // Copyright (c) bfren - licensed under https://mit.bfren.dev/2026
 
 using System.Collections.Immutable;
+using System.Globalization;
 using System.Net;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
@@ -39,7 +40,7 @@ public static class ProviderStore
 	public static Task<Result<Provider>> LoadAsync(SqliteTransaction tx, long id, CancellationToken ct) =>
 		Sql.TryAsync(() => tx
 			.QueryAsync($"SELECT {Columns} FROM provider p WHERE p.id = $id", Map, ct, ("$id", id))
-			.BindAsync(found => found is [var provider] ? R.Wrap(provider) : NotFound(id)));
+			.BindAsync(found => found.SingleOrNone().ToResult(() => NotFound(id))));
 
 	/// <summary>
 	/// Add a provider, or change one.
@@ -112,7 +113,7 @@ public static class ProviderStore
 			WHERE zp.zone_id = $zone_id
 			ORDER BY zp.position
 			""",
-			row => Map(row).Map(x => new ZoneProvider(x, new(row.GetString(7), row.GetText(8).ToMaybe()))),
+			row => Map(row).Map(x => new ZoneProvider(x, new(row.GetString(7), M.Wrap(row.GetText(8))))),
 			ct,
 			("$zone_id", zoneId)));
 
@@ -151,7 +152,7 @@ public static class ProviderStore
 		};
 
 	private static Result<IPAddress> Address(string text) =>
-		R.Try(() => IPAddress.Parse(text));
+		R.Parse<IPAddress>(text, CultureInfo.InvariantCulture);
 
 	private static string ToJson<T>(ImmutableArray<T> items)
 		where T : class =>

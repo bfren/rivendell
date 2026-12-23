@@ -61,9 +61,7 @@ public static class ZonesConf
 		// two keys with one name and different secrets are both written, so that named-checkconf refuses them
 		var keys = sorted
 			.SelectMany(z => z.Providers)
-			.SelectMany(p => p.Key.Secret.Match(
-				fNone: () => Enumerable.Empty<(string Name, string Secret)>(),
-				fSome: secret => [(p.Key.Name, secret)]))
+			.FilterMap(p => p.Key.Secret.Map(secret => (p.Key.Name, Secret: secret)))
 			.DistinctBy(x => (x.Name.ToUpperInvariant(), x.Secret)) // BIND ignores case in a key's name
 			.Select(x => $"key \"{x.Name}\" {{ algorithm hmac-sha256; secret \"{x.Secret}\"; }};\n");
 

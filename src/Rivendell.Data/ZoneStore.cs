@@ -43,7 +43,8 @@ public static class ZoneStore
 	public static Task<Result<Zone>> LoadAsync(SqliteTransaction tx, long id, CancellationToken ct) =>
 		Sql.TryAsync(() => tx
 			.QueryAsync($"SELECT {Columns} FROM zone WHERE id = $id", Map, ct, ("$id", id))
-			.BindAsync(zones => zones is [var zone] ? FillAsync(tx, zone, ct) : NotFound(id).AsTask<Zone>()));
+			.BindAsync(found => found.SingleOrNone().ToResult(() => NotFound(id)))
+			.BindAsync(zone => FillAsync(tx, zone, ct)));
 
 	/// <summary>
 	/// Add a zone, or change one. Its records and providers are replaced by those given.

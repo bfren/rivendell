@@ -136,10 +136,7 @@ public sealed class Publisher(PublishDeps deps)
 		{
 			// catches anything thrown, so that everyone waiting always gets an answer
 			var result = await R.TryAsync(() => Publish.HandleAsync(request, deps, ct)).BindAsync(x => x);
-			if (result is Ok<Published>(var published))
-			{
-				published.NotReloaded.Inspect(log);
-			}
+			result.Inspect(x => x.NotReloaded.Inspect(log));
 
 			foreach (var i in from)
 			{

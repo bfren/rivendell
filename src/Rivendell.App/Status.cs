@@ -60,9 +60,5 @@ public static class GetStatus
 	}
 
 	private static string Describe(Result<string> result) =>
-		result switch
-		{
-			Ok<string>(var value) => value,
-			Failure f => "unavailable: " + f.ToString(),
-		};
+		result.UnwrapOrElse(f => "unavailable: " + f.ToString());
 }

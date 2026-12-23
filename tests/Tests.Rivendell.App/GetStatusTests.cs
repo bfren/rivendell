@@ -9,14 +9,7 @@ public class GetStatusTests
 	private static readonly DateTimeOffset Now = new(2026, 12, 19, 12, 0, 0, TimeSpan.Zero);
 
 	private static StatusDeps FakeDeps(Result<string> sqlite, Result<string> dig) =>
-		new(_ => Task.FromResult(sqlite), _ => Task.FromResult(dig), () => Now);
-
-	private static StatusModel Unwrap(Result<StatusModel> result) =>
-		result switch
-		{
-			Ok<StatusModel>(var model) => model,
-			Failure f => throw new InvalidOperationException(f.Message),
-		};
+		new(_ => sqlite.AsTask(), _ => dig.AsTask(), () => Now);
 
 	[Fact]
 	public async Task HandleAsync_Reports_Dependency_Values()
@@ -25,7 +18,7 @@ public class GetStatusTests
 
 		var result = await GetStatus.HandleAsync(deps, TestContext.Current.CancellationToken);
 
-		var model = Unwrap(result);
+		var model = result.AssertOk();
 		Assert.Equal("3.50.4", model.Sqlite);
 		Assert.Equal("DiG 9.20.31", model.Dig);
 		Assert.Equal(2026121902u, model.ExampleNextSerial);
@@ -39,6 +32,6 @@ public class GetStatusTests
 
 		var result = await GetStatus.HandleAsync(deps, TestContext.Current.CancellationToken);
 
-		Assert.Equal("unavailable: no e_sqlite3", Unwrap(result).Sqlite);
+		Assert.Equal("unavailable: no e_sqlite3", result.AssertOk().Sqlite);
 	}
 }
