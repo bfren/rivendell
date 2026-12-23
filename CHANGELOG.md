@@ -6,7 +6,7 @@ All notable changes to Rivendell are listed here. The format follows [Keep a Cha
 
 ### Added
 
-- Rivendell sends an [ntfy](https://ntfy.sh) alert when a provider has been out of date for 4 hours, or when BIND hasn't been told about a change or hasn't loaded it for 10 minutes. After upgrading home, run `./rv home` to say where to send them ([#123](https://github.com/bfren/rivendell/issues/123)).
+- Rivendell sends an [ntfy](https://ntfy.sh) alert when a provider has been out of date for 4 hours, or when BIND hasn't been told about a change or hasn't loaded it for 10 minutes. After upgrading home, run `./rv alerts` to say where to send them ([#123](https://github.com/bfren/rivendell/issues/123), [#142](https://github.com/bfren/rivendell/issues/142)).
 
 ### Changed
 

@@ -312,7 +312,7 @@ Each is sent once, and another says when it is right again.
 If a provider or BIND doesn't answer home, that doesn't show whether it is out of date, so nothing is sent. Restarting
 Rivendell starts the times again, and can repeat an alert.
 
-To change where home sends them, edit `NTFY_URL` and `NTFY_TOKEN` in `.env`, and run `docker compose up -d --wait`.
+To change where a machine sends them, run `./rv alerts` there. At home, give no topic to send none.
 
 ## Backups
 
