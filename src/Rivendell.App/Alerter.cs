@@ -189,9 +189,10 @@ public sealed class Alerter(AlertDeps deps)
 	private Finding Loaded(Zone zone, Result<ImmutableArray<DomainName>> pending, Result<Maybe<uint>> loaded) =>
 		new(
 			new(Part.Loaded, zone.Name, M.None),
-			pending.IsOkAnd(x => !x.Contains(zone.Name))
-				? loaded.ToMaybe().Map(serial => !serial.IsSomeAnd(x => x == zone.Serial))
-				: M.None,
+			pending.ToMaybe()
+				.Filter(x => !x.Contains(zone.Name))
+				.Bind(_ => loaded.ToMaybe())
+				.Map(serial => !serial.IsSomeAnd(x => x == zone.Serial)),
 			deps.BindLimit,
 			$"BIND still hasn't loaded the latest zone file after {Time(deps.BindLimit)}. Its log says why.",
 			"BIND has loaded the latest zone file.");

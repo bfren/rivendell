@@ -27,7 +27,7 @@ internal static class Config
 			Path.GetFullPath(config["Rivendell:BindDirectory"] ?? "bind"),
 			ReadHomeServer(config["Rivendell:HomeServer"] ?? "10.18.7.2:5353"),
 			ReadRelay(config["Rivendell:Relay"] ?? "http://10.18.7.1:8080"),
-			ReadPrimaryAddress(config["Rivendell:PrimaryAddress"]),
+			ReadPrimaryAddress(ReadIfSet(config, "Rivendell:PrimaryAddress")),
 			config["Rivendell:KeysDirectory"] ?? "/etc/bind/keys",
 			ReadNtfy(ReadIfSet(config, "Rivendell:NtfyUrl"), ReadIfSet(config, "Rivendell:NtfyToken")),
 			ReadBindAlertAfter(ReadIfSet(config, "Rivendell:BindAlertAfter")));
@@ -54,13 +54,11 @@ internal static class Config
 				$"Rivendell__Relay is '{text}', but must be an address such as http://10.18.7.1:8080.");
 
 	// as strict as an address in a record, because the names of keys for Hetzner are made from it
-	private static Maybe<IPAddress> ReadPrimaryAddress(string? text) =>
-		string.IsNullOrEmpty(text)
-			? M.None
-			: RDataText.Parse("A", text) is Ok<RData>(A(var address))
-				? address
-				: throw new InvalidOperationException(
-					$"Rivendell__PrimaryAddress is '{text}', but must be the remote's public IPv4 address.");
+	private static Maybe<IPAddress> ReadPrimaryAddress(Maybe<string> text) =>
+		text.Map(x => RDataText.Parse("A", x) is Ok<RData>(A(var address))
+			? address
+			: throw new InvalidOperationException(
+				$"Rivendell__PrimaryAddress is '{x}', but must be the remote's public IPv4 address."));
 
 	// the values are left out of the messages, which are logged
 	private static Maybe<NtfyTopic> ReadNtfy(Maybe<string> url, Maybe<string> token) =>
