@@ -3,6 +3,8 @@
 Everything needed to run Rivendell on two machines: one at home, and a remote one with a public IPv4 address, such as a
 cloud server. [docs/design.md](../docs/design.md) §3 says why it is like this.
 
+**Already running it?** Go to [Upgrading](#upgrading).
+
 On both machines, everything goes in one folder, and a helper there, `./rv`, makes the files and checks them. It never
 replaces a key or a setting, so you can stop it with Ctrl+C and run it again. These steps use `/data/rivendell`, but any
 folder works: run every command in it.
@@ -322,27 +324,30 @@ Compose restarts them with it. A reboot needs nothing.
 
 ## Upgrading
 
-Do this on the **remote first**, and then at **home**, in Rivendell's folder. The
-[releases](https://github.com/bfren/rivendell/releases) say what has changed:
+The [releases](https://github.com/bfren/rivendell/releases) say what has changed. Do these in Rivendell's folder, the
+remote first. From 0.2.0 or earlier, do [this](#from-020-or-earlier) before you start.
 
-```sh
-./rv upgrade 0.4.1
-```
+1. **Remote, terminal:**
 
-It gets the new images first, so if that fails, nothing has changed. Then it stops Rivendell, backs up, replaces the
-files, starts the new version and checks it. Your providers go on answering for your domains meanwhile.
+   ```sh
+   ./rv upgrade 0.4.1
+   ```
 
-Only home can start the tunnel, and it does that as soon as it starts, so upgrading it last leaves nothing to wait for.
-The remote's check waits for home for up to three minutes. Upgrade home meanwhile. If the remote says that the tunnel is
-down, go on with home anyway. Home asks the remote for its version, and stops before changing anything if the remote
-needs upgrading first.
+   At the end, its check waits for home for up to three minutes. Go on to the next step meanwhile, even if it says that
+   the tunnel is down.
+2. **Home, terminal:** the same command. It ends with a check, which must say `Everything here works`.
+3. **Remote, terminal:** `./rv check example.com`, with one of your domains. It must say
+   `home answers for example.com`.
 
-End with this:
+On each machine it gets the new images first, so if that fails, nothing has changed. Then it stops Rivendell, backs up,
+replaces the files, starts the new version and checks it. Your providers go on answering for your domains meanwhile.
 
-- **Remote, terminal:** `./rv check example.com`, with one of your domains. It must say `home answers for example.com`.
-- **Home, terminal:** `./rv check`
+The remote goes first because only home can start the tunnel, and it does that as soon as it starts. Home asks the
+remote for its version, and stops before changing anything if the remote needs upgrading first.
 
-**From 0.2.0 or earlier,** `./rv` can't do this yet. Run this first, in the same folder, and then the command above:
+### From 0.2.0 or earlier
+
+`./rv` can't upgrade these yet. On each machine, run this in Rivendell's folder before its `./rv upgrade`:
 
 ```sh
 docker run --rm -it --network host -v "$PWD:/rivendell" \
@@ -353,8 +358,11 @@ docker run --rm -it --network host -v "$PWD:/rivendell" \
 
 - **`.env`** has the versions, which it changes, and your settings, which it keeps. Don't change a version there yourself,
   because each needs its own version of the other files.
-- **`docker-compose.yml`, `named.conf`, `rivendell.nft` and `rv`** are Rivendell's. It replaces those that the release
-  changes, shows what is different in the first two, and leaves the old one beside it as `*.old`.
+- **`docker-compose.yml`, `named.conf`, `rivendell.nft` and `rv`** are Rivendell's. The remote has only the first and
+  the last. It replaces those that the release changes, shows what is different in all but `rv`, and leaves the old one
+  beside it as `*.old`.
+- **`v/wg/wg-rivendell.conf`**, at home, is the tunnel's settings. It keeps the keys and the remote's address in it, and
+  replaces the rest in the same way if the release changes it. It doesn't show what is different, because of the keys.
 - **`docker-compose.override.yml`** is for changes of your own to `docker-compose.yml`, which Docker Compose
   [adds to it](https://docs.docker.com/compose/how-tos/multiple-compose-files/merge/). It never touches this.
 
