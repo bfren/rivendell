@@ -115,7 +115,10 @@ public class ProviderSetupTests
 	[InlineData("not served", "Hetzner needs setting up:", false)]
 	[InlineData("no answer", "If Hetzner isn't set up yet,", false)] // it may have been, long ago
 	[InlineData("not checked", "If Hetzner isn't set up yet,", false)]
-	public async Task The_Steps_Are_Open_Until_The_Provider_Serves_The_Zone_And_Ticked_Once_It_Is_Up_To_Date(
+	[InlineData("not listed", "The registrar doesn't list all of Hetzner's nameservers yet:", false)] // the last step
+	[InlineData("partly listed", "The registrar doesn't list all of Hetzner's nameservers yet:", false)]
+	[InlineData("registrar not known", "", true)]
+	public async Task The_Steps_Are_Open_Until_The_Provider_Serves_The_Zone_And_Is_Listed_And_Then_Ticked(
 		string found,
 		string notice,
 		bool ticked)
@@ -127,10 +130,19 @@ public class ProviderSetupTests
 		var zone = (await fixture.Editor.Zones(Ct)).AssertOk().Single();
 		Result<Maybe<uint>> serial = found switch
 		{
-			"serves" or "one is behind" => M.Wrap(zone.Serial),
+			"serves" or "one is behind" or "not listed" or "partly listed" or "registrar not known" =>
+				M.Wrap(zone.Serial),
 			"out of date" => M.Wrap(1u),
 			"not served" => (Maybe<uint>)M.None,
 			_ => R.Fail("It did not answer"),
+		};
+		var names = zone.Providers[0].Provider.NsNames;
+		Result<ImmutableArray<DomainName>> registrar = found switch
+		{
+			"not listed" => ImmutableArray<DomainName>.Empty,
+			"partly listed" => names[..1],
+			"registrar not known" => R.Fail("It did not answer"),
+			_ => names,
 		};
 		var addresses = zone.Providers[0].Provider.NsAddresses;
 		var others = found == "one is behind" ? M.Wrap(1u) : serial;
@@ -140,7 +152,7 @@ public class ProviderSetupTests
 				zone.Serial,
 				M.Wrap(zone.Serial),
 				addresses.ToImmutableDictionary(x => x, x => x.Equals(addresses[0]) ? serial : others),
-				ImmutableArray<DomainName>.Empty,
+				registrar,
 				Now);
 
 		// Act
@@ -211,7 +223,7 @@ public class ProviderSetupTests
 		var home = zone.Serial - checkBehind;
 		fixture.Seen = new Observation(
 			home, M.Wrap(home), ImmutableDictionary<IPAddress, Result<Maybe<uint>>>.Empty
-				.Add(chosen.Provider.NsAddresses[0], M.Wrap(home - providerBehind)), ImmutableArray<DomainName>.Empty, Now);
+				.Add(chosen.Provider.NsAddresses[0], M.Wrap(home - providerBehind)), chosen.Provider.NsNames, Now);
 		var refused = new TransferEntry(
 			Now,
 			chosen.Provider.TransfersFrom[0],

@@ -18,7 +18,10 @@ namespace Rivendell.App;
 /// <param name="Notice">
 /// Why to look at the steps, for the zone's page to put before a link to them, or <c>None</c> if there is no need to.
 /// </param>
-/// <param name="UpToDate">Whether every nameserver of the provider is green, and nothing is wrong with its key.</param>
+/// <param name="UpToDate">
+/// Whether every nameserver of the provider is green, nothing is wrong with its key, and the registrar isn't known to
+/// leave any of them out.
+/// </param>
 /// <param name="Refusal">Why home BIND last refused the provider, and what to do about it.</param>
 /// <param name="Steps">What to do, in the order that works.</param>
 /// <param name="KeyUrl">The form that makes a new key.</param>
@@ -148,7 +151,8 @@ public static class ProviderSetups
 		// a provider that can't use its key still serves the zone until it next changes, so that says nothing
 		Maybe<string> notice = problem is Some<string> ? $"{provider.Name} needs setting up:"
 			: refused is Some<TransferEntry> ? $"Home refused {provider.Name}:"
-			: Unserved(provider, seen);
+			: Unserved(provider, seen) is Some<string>(var unserved) ? unserved
+			: Unlisted(provider, seen);
 		return new(
 			provider.Name,
 			notice,
@@ -311,6 +315,13 @@ public static class ProviderSetups
 			: answers.Length > 0 ? $"{provider.Name} needs setting up:"
 			: $"If {provider.Name} isn't set up yet,";
 	}
+
+	// listing them is the last step, so the steps stay open for it (#112). If the registrar couldn't be checked, they
+	// may have been listed long ago
+	private static Maybe<string> Unlisted(Provider provider, Maybe<Observation> seen) =>
+		seen.IsSomeAnd(x => x.Registrar.IsOkAnd(listed => provider.NsNames.Except(listed).Any()))
+			? $"The registrar doesn't list all of {provider.Name}'s nameservers yet:"
+			: M.None;
 
 	// one address is enough, because the provider copies the zone once and then shares it out. What was seen before the
 	// last change says nothing about it
