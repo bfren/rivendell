@@ -2,6 +2,7 @@
 // Copyright (c) bfren - licensed under https://mit.bfren.dev/2026
 
 using System.Collections.Immutable;
+using System.Globalization;
 using System.Net;
 using Rivendell.Domain;
 using Wrap;
@@ -115,7 +116,14 @@ public static class RecordForm
 		EditorDeps deps,
 		CancellationToken ct)
 	{
-		var change = new EditZone(zoneId, zone => Put(zone, recordId, values), PublishReason.Edit);
+		// DDNS may have been unticked just before saving, when the form had no time to load again
+		var change = new EditZone(
+			zoneId,
+			zone =>
+				from start in Start(zone, recordId)
+				from changed in Put(zone, recordId, WithoutHomeAddress(start, values))
+				select changed,
+			PublishReason.Edit);
 		return await deps.Publish(change) switch
 		{
 			Ok<Published> =>
@@ -123,7 +131,9 @@ public static class RecordForm
 			Failure failure =>
 				await (
 					from zone in deps.Zone(zoneId, ct)
-					from page in PageAsync(zone, recordId, values, Problems.In(failure), focus: true, deps, ct)
+					from start in Start(zone, recordId).AsTask()
+					let sent = WithoutHomeAddress(start, values)
+					from page in PageAsync(zone, recordId, sent, Problems.In(failure), focus: true, deps, ct)
 					select (Submitted<ZonePage>)new Again<ZonePage>(page)),
 		};
 	}
@@ -226,19 +236,12 @@ public static class RecordForm
 	private static FormValues From(params IEnumerable<(string Key, string Value)> values) =>
 		new(values.ToImmutableDictionary(x => x.Key, x => x.Value));
 
-	// ticking DDNS fills in home's address and a short TTL, and unticking it, or choosing a type that doesn't have the
-	// box, puts back what was there (#102). A record that had it already is left alone: what it had before is not known
+	// ticking DDNS fills in home's address and a short TTL (#102). A record that had it already is left alone
 	private static FormValues WithHomeAddress(FormValues start, FormValues values, Maybe<IPAddress> home)
 	{
-		var ticked =
-			values[Type] is "A" or "" // a saved record's form doesn't send its type, and only an A record has the box
-			&& values[ProblemField.Ddns] == Form.Ticked
-			&& start[ProblemField.Ddns] != Form.Ticked;
-		var filled = values[TypedTtl].Length > 0;
-
-		return ticked && !filled ? values.With(Fill())
-			: !ticked && filled ? values.With(PutBack())
-			: values;
+		return UsesDdns(values) && start[ProblemField.Ddns] != Form.Ticked && values[TypedTtl].Length == 0
+			? values.With(Fill())
+			: WithoutHomeAddress(start, values);
 
 		FormValues Fill()
 		{
@@ -248,29 +251,36 @@ public static class RecordForm
 				(TypedTtl, values[ProblemField.Ttl]),
 				(FilledIn, address),
 				(ProblemField.Data, address),
-				(ProblemField.Ttl, SuggestedTtl(start, values)));
+				(ProblemField.Ttl, SuggestedTtl(start, values[ProblemField.Ttl])));
 		}
+	}
 
-		// what was changed after ticking the box is kept
-		FormValues PutBack() =>
-			From(
+	// unticking DDNS, or choosing a type that doesn't have the box, puts back what was there, but keeps what was changed
+	// after ticking it
+	private static FormValues WithoutHomeAddress(FormValues start, FormValues values) =>
+		UsesDdns(values) || values[TypedTtl].Length == 0
+			? values
+			: values.With(From(
 				(ProblemField.Data, values[ProblemField.Data].Trim() == values[FilledIn]
 					? values[TypedData]
 					: values[ProblemField.Data]),
-				(ProblemField.Ttl, values[ProblemField.Ttl] == Form.Text(RecordTtl.Ddns)
+				(ProblemField.Ttl, values[ProblemField.Ttl] == SuggestedTtl(start, values[TypedTtl])
 					? values[TypedTtl]
 					: values[ProblemField.Ttl]),
 				(TypedData, ""),
 				(TypedTtl, ""),
-				(FilledIn, ""));
-	}
+				(FilledIn, "")));
 
-	// unless another TTL was chosen first or it is shorter already
-	private static string SuggestedTtl(FormValues start, FormValues values) =>
-		values[ProblemField.Ttl] == start[ProblemField.Ttl]
-		&& values.Number<uint>(ProblemField.Ttl).IsOkAnd(x => x > RecordTtl.Ddns)
+	// a saved record's form doesn't send its type, and only an A record has the box
+	private static bool UsesDdns(FormValues values) =>
+		values[Type] is "A" or "" && values[ProblemField.Ddns] == Form.Ticked;
+
+	// the same TTL if it isn't the one the form started with, so was chosen, or if it is short already
+	private static string SuggestedTtl(FormValues start, string ttl) =>
+		ttl == start[ProblemField.Ttl]
+		&& M.Parse<uint>(ttl, CultureInfo.InvariantCulture).IsSomeAnd(x => x > RecordTtl.Ddns)
 			? Form.Text(RecordTtl.Ddns)
-			: values[ProblemField.Ttl];
+			: ttl;
 
 	private static (string Key, string Value)[] Fields(RData data) =>
 		data switch
