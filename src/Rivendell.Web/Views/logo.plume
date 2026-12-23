@@ -1,4 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 456 96" role="img" aria-label="Rivendell">
+{~# In the page and not a file of its own, which flickers on every page (#95). Tabler's class sets the size in the header,
+    and the width and height set it on the page for no user, which has no Tabler ~}
+<svg class="navbar-brand-image" width="228" height="48" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 456 96" role="img" aria-label="Rivendell">
   <g fill="#123f42">
     <path d="M58 4C58 22 48.5 29 45.5 41C41.5 57 22 64 22 92A18 18 0 0 1 4 74V22A18 18 0 0 1 22 4Z"/>
     <path d="M67 4C67 26 54 31 54 44C54 59 74 66 74 92A18 18 0 0 0 92 74V22A18 18 0 0 0 74 4Z"/>
