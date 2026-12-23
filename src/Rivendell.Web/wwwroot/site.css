@@ -101,9 +101,9 @@ h1.card-title {
   gap: 0.5rem;
 }
 
-/* In a table, they are faint until they are pointed at or have the focus (#70, #89) */
+/* They are faint until they are pointed at or have the focus (#70, #89) */
 @media (hover: hover) {
-  tr .copy:not(:hover, :focus-visible) {
+  .copy-icon:not(:hover, :focus-visible) {
     opacity: 0.25;
   }
 }
