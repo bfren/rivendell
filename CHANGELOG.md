@@ -4,13 +4,15 @@ All notable changes to Rivendell are listed here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-23
+
 ### Changed
 
 - A TTL is shown in seconds as well, such as "1 hour (3600)" ([#100](https://github.com/bfren/rivendell/issues/100)).
-- On a wide screen, the fields of a form are side by side. A record's TTL is now beside its name ([#101](https://github.com/bfren/rivendell/issues/101)).
-- Ticking DDNS on a record fills in home's current address, and unticking it puts back the address and TTL that were there ([#102](https://github.com/bfren/rivendell/issues/102)).
+- On a wide screen, the fields of a form are side by side. A record's TTL is now beside its name, and a zone's "Negative-cache TTL" is called "Negative TTL" ([#101](https://github.com/bfren/rivendell/issues/101)).
+- Ticking DDNS on a record fills in home's current address, and unticking it before saving puts back the address and TTL that were there ([#102](https://github.com/bfren/rivendell/issues/102)).
 - On a zone's **History** page, "Current" is beside the serial ([#103](https://github.com/bfren/rivendell/issues/103)).
-- **View zone file** is now called **AXFR**.
+- **View zone file** is now called **AXFR** ([#103](https://github.com/bfren/rivendell/issues/103)).
 
 ### Fixed
 
@@ -87,7 +89,8 @@ The first release. Versions before 1.0 may change without notice. It runs on Mer
 - `deploy/` has the files to run the relay on galadriel, and WireGuard, BIND (`quay.io/bfren/bind:1.0`) and the app at home (#34, #36, #45). See [deploy/README.md](deploy/README.md).
 - Publishing a release builds the `rivendell`, `rivendell-relay` and `rivendell-tunnel` images for amd64 and arm64, and pushes them to Quay.io and Docker Hub. The compose files in `deploy/` use them, pinned to the version (#61).
 
-[Unreleased]: https://github.com/bfren/rivendell/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/bfren/rivendell/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/bfren/rivendell/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/bfren/rivendell/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/bfren/rivendell/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/bfren/rivendell/releases/tag/v0.1.0
