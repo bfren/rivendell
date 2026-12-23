@@ -48,5 +48,13 @@ jobs:
           if [ -f "$profile" ]; then sudo apparmor_parser --remove "$profile"; echo "removed $profile"; fi
         done
     -
+      # Building the app takes the longest, and most changes to the deploy files don't change it. The key has everything
+      # that goes into its image, so that an old app is never tested (#92)
+      name: Keep the app's image
+      uses: actions/cache@v6
+      with:
+        path: ${{ runner.temp }}/app-image.tar
+        key: app-image-${{ hashFiles('src/**', 'overlay/**', 'Dockerfile', '.dockerignore', '.editorconfig', 'Directory.Packages.props', 'Version') }}
+    -
       name: Build the images, run both ends of the tunnel and test them
-      run: pwsh scripts/deploy-check.ps1
+      run: pwsh scripts/deploy-check.ps1 -AppArchive "${{ runner.temp }}/app-image.tar"
