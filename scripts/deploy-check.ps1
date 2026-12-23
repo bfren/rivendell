@@ -8,6 +8,8 @@
     machines.
     Passes only if:
       - the setup image makes files that work, and finds a key that is in the wrong place;
+      - './rv check' says when it couldn't look at something, and not that it is wrong;
+      - './rv upgrade' keeps the settings, also of files that 0.2.0 made, backs up, and changes nothing if it can't work;
       - the relay stops if a setting is missing or wrong, or its firewall can't be loaded;
       - Caddy and bfren/caddy-proxy reach the app, which refuses a user name that a browser sent;
       - a zone added only through the app, with a key that the app made, is copied by a provider, which is told of a
@@ -42,7 +44,7 @@ $relayImage = "$registry/rivendell-relay:$version"
 $tunnelImage = "$registry/rivendell-tunnel:$version"
 $appImage = "$registry/rivendell:$version"
 $setupImage = "$registry/rivendell-setup:$version"
-$bind = (Select-String 'image: (.+/bind:.+)' deploy/primary/docker-compose.yml).Matches[0].Groups[1].Value # the one home will run
+$bind = "$registry/bind:" + (Select-String '^BF_BIND_VERSION=(\S+)' deploy/primary/.env.example).Matches[0].Groups[1].Value # the one home will run
 $proxy = 'quay.io/bfren/caddy-proxy:2.1'
 $dind = 'docker:29-dind'
 $remote = '198.51.100.10'
@@ -289,30 +291,57 @@ cp -p /tmp/conf.json ssl/conf.json
     # what someone would run when it doesn't work, for each of the mistakes that it must explain (#65)
     $check = 'cd /data/rivendell; ./rv check 2>&1 || true'
     $lost = Invoke-In 'check-home' "cd /data/rivendell; cp -p v/keys/rndc.key copy.key; $check; rm copy.key"
-    Assert-That 'check finds a key that is in the wrong place' ($lost -match 'copy.key is in the wrong place') $lost
+    Assert-That 'check warns of a key that is in the wrong place' ($lost -match 'warning: copy.key is a key outside v/keys') $lost
 
-    # WireGuard takes a name for the remote, and then only docker-compose.yml has its address (#69)
+    # it must never report a fault because it couldn't look, or looked in the wrong place (#88)
+    $blind = Invoke-In 'check-home' @'
+mkdir -p /tmp/blind /tmp/empty
+cat > /tmp/blind/docker <<'END'
+#!/bin/sh
+case " $* " in *" exec "*) echo "no such luck" >&2; exit 1 ;; esac
+exec /usr/local/bin/docker "$@"
+END
+chmod +x /tmp/blind/docker
+cd /data/rivendell
+PATH=/tmp/blind:$PATH ./rv check 2>&1 || true
+'@
+    Assert-That "check says that it couldn't look at the tunnel, and why" `
+        ($blind -match "unknown: The tunnel couldn't be checked" -and $blind -match 'no such luck') $blind
+    Assert-That 'and not that it is down' ($blind -notmatch "isn't answering|Nothing has arrived") $blind
+    $stopped = Invoke-In 'check-home' "cd /data/rivendell; docker compose stop app 2>&1; $check; docker compose up -d --no-build --wait 2>&1"
+    Assert-That 'check finds a container that has stopped' ($stopped -match 'PROBLEM: app is exited') $stopped
+    $empty = Invoke-In 'check-home' "docker run --rm -v /tmp/empty:/rivendell $setupImage upgrade 2>&1 || true; ls -A /tmp/empty | wc -l"
+    Assert-That 'in the wrong folder, it says so and makes nothing' ($empty -match "aren't in this folder" -and $empty -match '(?m)^0$') $empty
+
+    # WireGuard takes a name for the remote, and then only docker-compose.yml had its address until 0.2.0 (#69). These are
+    # as 0.2.0 made them, with a .env of someone's own (#88)
     $kept = Invoke-In 'check-home' @"
 cp -a /data/rivendell /data/named
 sed -i 's/^\( *Endpoint *= *\)[0-9.]*:/\1remote.example.com:/' /data/named/v/wg/wg-rivendell.conf
+sed -i -e 's/`${RIVENDELL_VERSION[^}]*}/0.2.0/' -e 's/`${BF_BIND_VERSION[^}]*}/1.1/' -e 's/`${REMOTE_IP[^}]*}/$remote/' /data/named/docker-compose.yml
+printf 'MINE=1\nRIVENDELL_VERSION=0.0.1' > /data/named/.env
 docker run --rm -v /data/named:/rivendell $setupImage upgrade 2>&1
-grep -h 'PrimaryAddress=\|^ *Endpoint' /data/named/docker-compose.yml /data/named/v/wg/wg-rivendell.conf
+grep -h '=\|^ *Endpoint' /data/named/.env /data/named/v/wg/wg-rivendell.conf | grep -v Key
+cd /data/named && docker compose config --quiet && echo 'settings are complete'
 "@
     Assert-That "upgrade keeps the remote's address when the tunnel has its name" `
-        ($kept -match "PrimaryAddress=$([regex]::Escape($remote))" -and $kept -match 'remote.example.com:51820') $kept
+        ($kept -match "REMOTE_IP=$([regex]::Escape($remote))" -and $kept -match 'remote.example.com:51820') $kept
+    Assert-That 'and puts the versions in .env, and leaves the rest of it alone' `
+        ($kept -match 'MINE=1' -and $kept -match 'RIVENDELL_ROLE=home' -and $kept -match "RIVENDELL_VERSION=$([regex]::Escape($version))\s" -and
+        $kept -notmatch '0\.0\.1' -and $kept -match 'settings are complete') $kept
     $found = Invoke-In 'check-home' @"
 sed -i 's/^\( *Endpoint *= *\).*:/\1198.51.100.99:/' /data/named/v/wg/wg-rivendell.conf
 echo '// lost.example has no secret for its key lost-key' >> /data/named/v/bind/zones.conf
 docker run --rm -v /data/named:/rivendell $setupImage check 2>&1 || true
 docker run --rm -v /data/named:/rivendell $setupImage home > /dev/null 2>&1
-grep PrimaryAddress= /data/named/docker-compose.yml
+grep REMOTE_IP= /data/named/.env
 sed -i '/^ *Endpoint/d' /data/named/v/wg/wg-rivendell.conf
 docker run --rm -v /data/named:/rivendell $setupImage check 2>&1 || true
 "@
     Assert-That 'check finds that the remote has a new address' ($found -match 'but the tunnel goes to 198.51.100.99') $found
     Assert-That 'and a zone that has lost its key' ($found -match 'lost.example has lost the secret of its key lost-key') $found
     Assert-That 'and settings with no address for the remote' ($found -match 'wg-rivendell.conf has no Endpoint') $found
-    Assert-That 'home takes the new address' ($found -match 'PrimaryAddress=198.51.100.99') $found
+    Assert-That 'home takes the new address' ($found -match 'REMOTE_IP=198.51.100.99') $found
     $axfr = "dig +tries=1 +time=3 @$remote AXFR example.com -y hmac-sha256"
     # the key of another zone
     $unusedName = "example.org.$remote"
@@ -374,6 +403,8 @@ httpd -p 80 -h /www
     Assert-That 'check finds a zone that home has' ($told -match 'home answers for example.com') $told
     $told = Invoke-In 'check-remote' 'cd /data/rivendell; ./rv check other.example 2>&1 || true'
     Assert-That 'check says that home does not have a zone' ($told -match "Home doesn't answer for other.example") $told
+    $told = Invoke-In 'check-remote' "cd /data/rivendell; touch v.key; $check; rm v.key"
+    Assert-That 'a warning does not stop check from saying that it works' ($told -match 'Everything here works, with 1 warning') $told
     Assert-That "NOTIFY comes from the remote's address, with the key" ($log -match [regex]::Escape($remote) -and $log -match [regex]::Escape($keyName)) $log
 
     # the app asks home and the provider directly, and not through the tunnel (design §3.3)
@@ -414,6 +445,25 @@ httpd -p 80 -h /www
     Wait-For 'and the app asks for it' 'check-home' 'docker logs rivendell-app-1 2>&1' "sees home at $([regex]::Escape($homeIp))," 90
     Assert-That "the remote's host can't ask for it" ((Invoke-In 'check-remote' (& $open 172.30.53.2 8080)) -eq 'closed')
     Assert-That 'and nor can a stranger' ((Invoke-In 'check-stranger' (& $open $remote 8080)) -eq 'closed')
+
+    Write-Host '== Upgrading' -ForegroundColor Cyan
+    $running = 'docker ps --quiet --no-trunc | sort | md5sum'
+    $told = Invoke-In 'check-home' "cd /data/rivendell; $running; ./rv upgrade 0.0.0 2>&1 || true; $running"
+    $sums = [regex]::Matches($told, '(?m)^[0-9a-f]{32}') | ForEach-Object Value
+    Assert-That 'a version that is not there changes nothing' `
+        ($told -match 'Nothing has been changed' -and $sums.Count -eq 2 -and $sums[0] -eq $sums[1]) $told
+    foreach ($name in 'remote', 'home') {
+        # the images are there already, so it uses those and not published ones
+        $told = Invoke-In "check-$name" "cd /data/rivendell; ./rv upgrade $version 2>&1 || true; ls -A backups/*"
+        Assert-That "$name can be upgraded with one command" ($told -match 'the tunnel is up' -and $told -notmatch "didn't start|couldn't") $told
+        Assert-That 'and is backed up first' ($told -match 'Backed up to backups/' -and $told -match '(?m)^v$' -and $told -match '(?m)^\.env$') $told
+    }
+    Wait-For 'the provider gets answers after the upgrade' 'check-provider' "dig +short +tries=1 +time=2 @$remote SOA example.com" 'ns1.example.net'
+    # upgrading home stops it for long enough here to send alerts, which aren't those that the restarts must send
+    Start-Sleep -Seconds 10 # a check that began before home answered can still send one
+    Wait-For 'ntfy knows that home answers after the upgrade' 'check-provider' `
+        'touch /tmp/ntfy; [ $(grep -c "has stopped" /tmp/ntfy) = $(grep -c "is answering" /tmp/ntfy) ] && echo settled' 'settled'
+    Invoke-In 'check-provider' ': > /tmp/ntfy; chmod 666 /tmp/ntfy' | Out-Null
 
     Write-Host '== Restarts' -ForegroundColor Cyan
     $soa = "dig +short +tries=1 +time=2 @$remote SOA example.com"
