@@ -4,6 +4,18 @@ All notable changes to Rivendell are listed here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+### Added
+
+- `./rv upgrade` at home stops before changing anything if the remote needs upgrading first. This works for upgrades from this version on ([#116](https://github.com/bfren/rivendell/issues/116)).
+
+### Changed
+
+- [Upgrading](deploy/README.md#upgrading) says to upgrade the remote first and then home, which leaves nothing to wait for ([#116](https://github.com/bfren/rivendell/issues/116)).
+
+### Fixed
+
+- When the relay has only just started, `./rv check` waits up to three minutes for home before it says that the tunnel is down ([#116](https://github.com/bfren/rivendell/issues/116)).
+
 ## [0.4.1] - 2026-12-23
 
 ### Changed

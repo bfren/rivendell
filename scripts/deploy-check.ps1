@@ -483,12 +483,30 @@ httpd -p 80 -h /www
     $sums = [regex]::Matches($told, '(?m)^[0-9a-f]{32}') | ForEach-Object Value
     Assert-That 'a version that is not there changes nothing' `
         ($told -match 'Nothing has been changed' -and $sums.Count -eq 2 -and $sums[0] -eq $sums[1]) $told
+    $told = Invoke-In 'check-home' "cd /data/rivendell; $running; ./rv upgrade 99.0.0 2>&1 || true; $running"
+    $sums = [regex]::Matches($told, '(?m)^[0-9a-f]{32}') | ForEach-Object Value
+    Assert-That 'home is not upgraded before the remote' `
+        ($told -match "upgrade the remote first. It has $([regex]::Escape($version))\." -and
+        $sums.Count -eq 2 -and $sums[0] -eq $sums[1]) $told
     foreach ($name in 'remote', 'home') {
         # the images are there already, so it uses those and not published ones
         $told = Invoke-In "check-$name" "cd /data/rivendell; ./rv upgrade $version 2>&1 || true; ls -A backups/*"
         Assert-That "$name can be upgraded with one command" ($told -match 'the tunnel is up' -and $told -notmatch "didn't start|couldn't") $told
         Assert-That 'and is backed up first' ($told -match 'Backed up to backups/' -and $told -match '(?m)^v$' -and $told -match '(?m)^\.env$') $told
     }
+    # home is started only once the remote waits for it, as when someone upgrades one and then the other (#116). The relay
+    # forgets what it has told ntfy when it restarts, so ntfy must too, or they would never agree below
+    Invoke-In 'check-remote' 'cd /data/rivendell && docker compose stop' | Out-Null
+    Invoke-In 'check-home' 'cd /data/rivendell && docker compose stop' | Out-Null
+    Invoke-In 'check-provider' ': > /tmp/ntfy; chmod 666 /tmp/ntfy' | Out-Null
+    Invoke-In 'check-remote' @'
+cd /data/rivendell
+docker compose up -d --no-build --wait
+nohup ./rv check > /tmp/waited 2>&1 < /dev/null &
+'@ | Out-Null
+    Wait-For 'check waits for home when the relay has only just started' 'check-remote' 'cat /tmp/waited' 'waiting for home'
+    Invoke-In 'check-home' 'cd /data/rivendell && docker compose up -d --no-build --wait' | Out-Null
+    Wait-For 'and finds nothing wrong once home is there' 'check-remote' 'cat /tmp/waited' 'Everything here works\.'
     Wait-For 'the provider gets answers after the upgrade' 'check-provider' "dig +short +tries=1 +time=2 @$remote SOA example.com" 'ns1.example.net'
     # upgrading home stops it for long enough here to send alerts, which aren't those that the restarts must send
     Wait-For 'the relay sees that home answers' 'check-remote' `

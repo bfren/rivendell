@@ -287,6 +287,8 @@ Shared files (EditorConfig, build settings, workspace, GitHub workflows) follow 
 
 On each machine, `.env` says which of the two it is, and which versions it runs. Both halves of the helper read it there: when each guessed from the files, they could disagree, and `./rv check` reported faults that weren't there. An upgrade changes the versions in `.env` and replaces `docker-compose.yml`, so nobody's own changes go in that file ([#88](https://github.com/bfren/rivendell/issues/88)).
 
+The remote is upgraded first, because only home can start the tunnel, and it does so when it starts. The relay serves its version to home at `http://10.18.7.1:8080/version`, and `./rv upgrade` at home stops if that is older than the new one. If there is no answer it goes on, because the tunnel can be down just after the remote's upgrade ([#116](https://github.com/bfren/rivendell/issues/116)).
+
 GitHub runs `scripts/deploy-check.ps1` on a pull request that changes the deploy files, and on `main` when `src/` changes too, so that most pull requests don't wait for it ([#74](https://github.com/bfren/rivendell/issues/74)). It keeps the app's image between runs, and builds it only if something that goes into it has changed ([#92](https://github.com/bfren/rivendell/issues/92)). On `main` it skips the check if a pull request's has passed on exactly the same files ([#106](https://github.com/bfren/rivendell/issues/106)).
 
 ### 4.3 Data model (SQLite)
