@@ -196,6 +196,26 @@ public class EditorTests
 			Assert.Equal(("192.0.2.1", "300"), AddressAndTtl(unticked));
 		}
 
+		[Fact]
+		public async Task Unticking_Ddns_Puts_Back_The_Ttl_Even_If_The_Record_Has_Changed_Since()
+		{
+			// Arrange
+			using var fixture = await PublishFixture.CreateAsync();
+			var zone = await fixture.AddAsync();
+			var id = zone.Records[0].Id;
+			await SeeHomeAsync(fixture);
+			var form = Open(await RecordForm.ViewAsync(zone.Id, id, FormValues.Empty, fixture.Editor, Ct));
+			var ticked = Open(await RecordForm.ViewAsync(zone.Id, id, Filled(form, "ddns=yes"), fixture.Editor, Ct));
+			Url(await RecordForm.SaveAsync(zone.Id, id, Filled(form, "ttl=900"), fixture.Editor, Ct));
+
+			// Act
+			var unticked = Open(await RecordForm.ViewAsync(
+				zone.Id, id, Without(Filled(ticked), "ddns"), fixture.Editor, Ct));
+
+			// Assert
+			Assert.Equal(("192.0.2.1", "3600"), AddressAndTtl(unticked));
+		}
+
 		// or the record would keep home's address, which nothing would put right later
 		[Fact]
 		public async Task Saving_Before_The_Form_Has_Loaded_Again_Puts_Back_What_Was_There_Before_Ddns()
