@@ -46,12 +46,14 @@ const providers = {
 def "main home" [
     --remote-key: string    # The remote's public key
     --remote-ip: string     # The remote's public IPv4 address
+    --ntfy-url: string      # The ntfy topic for alerts
+    --ntfy-token: string    # The token for that topic
 ] {
     need_root
     if (find_role) == "remote" { stop "This folder has the remote's files in it. Run 'remote' here, not 'home'." }
 
     for file in $files.home.names { add_file $"primary/($file)" $file "644" }
-    add_settings home "644"
+    add_settings home
     add_file rv rv "755"
     folders [v v/keys v/named] "0:0" "755"
     folders [v/data v/bind] "1000:1000" "755"
@@ -65,6 +67,7 @@ def "main home" [
     # Rivendell needs it too: the names of keys for Hetzner have it in them. The remote may have moved since last time
     let address = remote_address
     write_env REMOTE_IP $address
+    set_ntfy $ntfy_url $ntfy_token
     print "\nHome's files are ready."
 }
 
@@ -79,7 +82,7 @@ def "main remote" [
     if (find_role) == "home" { stop "This folder has home's files in it. Run 'home' here, not 'remote'." }
 
     add_file "relay/docker-compose.yml" "docker-compose.yml" "644"
-    add_settings remote "600"
+    add_settings remote
     add_file rv rv "755"
     folders [v] "0:0" "755"
     let public = tunnel_key "relay.conf.example" "<remote-private>"
@@ -88,10 +91,7 @@ def "main remote" [
     fill "<home-public>" $home_key "Home's public key, which 'home' prints" $wg_key --not $public
     let own = if $own_ip != null { $own_ip } else { own_address }
     set_env RELAY_IP $own "This machine's own IPv4 address, as 'ip addr' shows it" (ip_pattern)
-    # compose would read $ and quotes as its own
-    let topic = "The ntfy topic for alerts, e.g. https://ntfy.sh/my-topic"
-    set_env NTFY_URL $ntfy_url $topic `^https?://[^\s"'$#\\]+$`
-    set_env NTFY_TOKEN $ntfy_token "The token for that topic" '^[A-Za-z0-9_.~+/=-]+$'
+    set_ntfy $ntfy_url $ntfy_token
 
     print "\nThe remote's files are ready. These must reach this machine from the internet:"
     print "  UDP 51820, and TCP and UDP 53"
@@ -153,7 +153,7 @@ def "main check" [] {
     let problems = if $role == "home" { check_home } else { check_remote }
     for problem in $problems { print $"PROBLEM: ($problem)" }
     if ($problems | is-empty) { print "ok:      the files are right" }
-    for warning in ((check_strays) ++ (check_versions $role)) { print $"warning: ($warning)" }
+    for warning in ((check_strays) ++ (check_versions $role) ++ (check_alerts $role)) { print $"warning: ($warning)" }
 }
 
 # List the images that a machine needs for this version, one on each line, for rv to get before it upgrades
@@ -188,7 +188,7 @@ def "main upgrade" [
     let role = role
     # .env first, because the address may be only in the old docker-compose.yml
     let address = if $role == "home" { remote_address } else { "" }
-    add_settings $role (if $role == "home" { "644" } else { "600" })
+    add_settings $role
     let example = open --raw $"/setup/($files | get $role | get from)/.env.example"
     for key in [RIVENDELL_ROLE RIVENDELL_VERSION BF_BIND_VERSION] {
         if $key in (env_keys $example) { write_env $key (read_env $example $key) }
@@ -332,6 +332,12 @@ def check_strays []: nothing -> list<string> {
     | lines
     | each {|x| $"($x | path relative-to $root) is a key outside v/keys, which Rivendell doesn't use.
          If it is a copy, keep it somewhere private." }
+}
+
+# An upgrade adds these to .env, but can't fill them in. On the remote, one that is empty is a problem and not a warning
+def check_alerts [role: string]: nothing -> list<string> {
+    if $role != "home" or (read_env (settings) NTFY_URL) != "" { return [] }
+    ["NTFY_URL in .env is empty, so Rivendell sends no alerts. To fill it in: ./rv home, then docker compose up -d --wait"]
 }
 
 # A version that was changed by hand has the wrong files, and one that was upgraded has the right ones
@@ -492,9 +498,12 @@ def settings []: nothing -> string {
 }
 
 # Make .env, or add what isn't in it yet, each with the lines that say what it is. What is there stays as it is
-def add_settings [role: string, mode: string] {
+# Only the folder's owner can read it, because it has the ntfy token in it. Until 0.5.0 anyone could at home (#123)
+def add_settings [role: string] {
     let from = $"($files | get $role | get from)/.env.example"
-    if not ($env_file | path exists) { add_file $from ".env" $mode; return }
+    if not ($env_file | path exists) { add_file $from ".env" "600"; return }
+    ^chown (^stat -c "%u:%g" $root | str trim) $env_file
+    ^chmod 600 $env_file
     let text = settings
     let mine = env_keys $text
     let new = open --raw $"/setup/($from)"
@@ -537,6 +546,13 @@ def write_env [key: string, value: string] {
 def set_env [key: string, given: any, question: string, pattern: string] {
     if (read_env (settings) $key) != "" { return }
     write_env $key (value $given $question $pattern)
+}
+
+def set_ntfy [url: any, token: any] {
+    # compose would read $ and quotes as its own
+    let topic = "The ntfy topic for alerts, e.g. https://ntfy.sh/my-topic"
+    set_env NTFY_URL $url $topic `^https?://[^\s"'$#\\]+$`
+    set_env NTFY_TOKEN $token "The token for that topic" '^[A-Za-z0-9_.~+/=-]+$'
 }
 
 
