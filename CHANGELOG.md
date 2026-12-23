@@ -4,8 +4,13 @@ All notable changes to Rivendell are listed here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+### Added
+
+- Rivendell sends an [ntfy](https://ntfy.sh) alert when a provider has been out of date for 4 hours, or when BIND hasn't been told about a change or hasn't loaded it for 10 minutes. After upgrading home, run `./rv home` to say where to send them ([#123](https://github.com/bfren/rivendell/issues/123)).
+
 ### Changed
 
+- `.env` at home can be read only by the owner of its folder, because it has the ntfy token in it ([#123](https://github.com/bfren/rivendell/issues/123)).
 - The status page shows whether everything between home and the providers is working: the tunnel, home's address, the remote's version, BIND and the zones. It loads quickly even when they are down ([#138](https://github.com/bfren/rivendell/issues/138)).
 - On a zone's page, the records have a heading with **Add a record** beside it, and **Delete** and **Remove** are normal buttons with red text ([#137](https://github.com/bfren/rivendell/issues/137)).
 

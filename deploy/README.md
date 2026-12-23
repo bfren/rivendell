@@ -31,7 +31,8 @@ If your user isn't in the `docker` group, put `sudo` before `docker` and `./rv`.
   Open them in the **cloud provider's** firewall. If the machine is behind NAT, as in Azure, forward all three to its
   private address too. ufw makes no difference, because Docker opens its ports ahead of it. Nothing needs opening or
   forwarding at home.
-- **Alerts:** an [ntfy](https://ntfy.sh) topic that refuses anyone without a token, and a token for it.
+- **Alerts:** an [ntfy](https://ntfy.sh) topic that refuses anyone without a token, and a token for it. Both machines
+  ask for them, and can use the same ones. [Alerts](#alerts) says what is sent.
 - **A domain to start with.** Use a spare one. If it is in use, leave its nameservers alone at the registrar until a
   step in Rivendell says to change them (step 6).
 
@@ -298,6 +299,21 @@ Do this in the folder of bfren/caddy-proxy.
    at the routes.
 5. Open the address in a browser. Authentik asks you to log in, and then Rivendell opens.
 
+## Alerts
+
+Each is sent once, and another says when it is right again.
+
+| From | When |
+|---|---|
+| The remote | Home has stopped answering |
+| Home | A provider has been out of date, or hasn't served a zone, for 4 hours. This can be one that isn't set up yet |
+| Home | BIND hasn't been told about a change, or hasn't loaded the latest zone file, for 10 minutes |
+
+If a provider or BIND doesn't answer home, that doesn't show whether it is out of date, so nothing is sent. Restarting
+Rivendell starts the times again, and can repeat an alert.
+
+To change where home sends them, edit `NTFY_URL` and `NTFY_TOKEN` in `.env`, and run `docker compose up -d --wait`.
+
 ## Backups
 
 Back up `v/data` at home (the database) and above all `v/named/keys` (the DNSSEC keys, which can't be made again).
@@ -367,7 +383,8 @@ remote needs upgrading first.
 
 ### What it replaces
 
-- **`.env`** has the versions, which it changes, and your settings, which it keeps. Don't change a version there yourself,
+- **`.env`** has the versions, which it changes, and your settings, which it keeps. It makes the file private,
+  because the ntfy token is in it. Don't change a version there yourself,
   because each needs its own version of the other files.
 - **`docker-compose.yml`, `named.conf`, `rivendell.nft` and `rv`** are Rivendell's. The remote has only the first and
   the last. It replaces those that the release changes, shows what is different in all but `rv`, and leaves the old one
