@@ -82,7 +82,7 @@ public class SyncTests
 		Assert.Contains("it is broken", Assert.Single(failed));
 		Assert.Equal(["example.com."], stillPending);
 		Assert.Empty(worked);
-		Assert.Equal(["rndc reconfig", "rndc reload example.com"], fixture.Calls);
+		Assert.Equal(["rndc reconfig", "rndc reload example.com", "rndc notify example.com"], fixture.Calls);
 		Assert.Empty(await fixture.PendingAsync());
 	}
 

@@ -209,18 +209,21 @@ public class EditProviderTests
 		// Assert
 		result.AssertOk().NotReloaded.AssertNone();
 		Assert.Contains("also-notify { 192.0.2.9 key \"hetzner-xfr\"; };", fixture.ConfText());
-		Assert.Equal(["named-checkconf", "rndc reconfig"], fixture.Calls);
+		Assert.Equal(["named-checkconf", "rndc reconfig", "rndc notify example.com"], fixture.Calls);
 		await fixture.AssertUnchangedAsync(zone, zoneText, fixture.ConfText());
 	}
 
-	// zones.conf is right by then, so only the pending list can say that BIND has not read it
-	[Fact]
-	public async Task A_Configuration_That_Bind_Has_Not_Read_Is_Tried_Again()
+	// zones.conf is right by then, so only the pending list can say that BIND has not read it, or that a provider that
+	// missed a change has not been notified at its new address
+	[Theory]
+	[InlineData("rndc reconfig")]
+	[InlineData("rndc notify")]
+	public async Task A_Configuration_That_Bind_Has_Not_Acted_On_Is_Tried_Again(string command)
 	{
 		// Arrange
 		using var fixture = await PublishFixture.CreateAsync();
 		var zone = await fixture.AddAsync();
-		fixture.Broken.Add("rndc reconfig");
+		fixture.Broken.Add(command);
 
 		// Act
 		var result = await fixture.PublishAsync(new EditProvider(zone.Providers[0].Provider.Id, NewNotifyIp));
@@ -233,7 +236,7 @@ public class EditProviderTests
 		result.AssertOk().NotReloaded.AssertSome();
 		Assert.Equal(["example.com."], pending);
 		Assert.Empty(log);
-		Assert.Contains("rndc reconfig", fixture.Calls);
+		Assert.Equal(["rndc reconfig", "rndc reload example.com", "rndc notify example.com"], fixture.Calls);
 		Assert.Empty(await fixture.PendingAsync());
 	}
 

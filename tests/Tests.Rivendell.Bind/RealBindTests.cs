@@ -180,8 +180,10 @@ public class RealBindTests(BindContainer bind) : IClassFixture<BindContainer>
 		(await PutZoneAsync(zone)).AssertOk();
 		(await ZoneFiles.PutConfAsync(bind.Paths, bind.RunAsync, [zone], Ct)).AssertOk();
 		(await Rndc.ReloadAsync(bind.RunAsync, zone.Name, Ct)).AssertFailure(); // needs a reconfig first
+		(await Rndc.NotifyAsync(bind.RunAsync, zone.Name, Ct)).AssertFailure();
 		(await Rndc.ReconfigAsync(bind.RunAsync, Ct)).AssertOk();
 		(await Rndc.ReloadAsync(bind.RunAsync, zone.Name, Ct)).AssertOk();
+		(await Rndc.NotifyAsync(bind.RunAsync, zone.Name, Ct)).AssertOk();
 		await AssertServesAsync("192.0.2.1");
 
 		// change

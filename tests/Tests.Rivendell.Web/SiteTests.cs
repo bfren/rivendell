@@ -714,6 +714,7 @@ public sealed class SiteTests : IAsyncLifetime
 					"edit",
 					DateTimeOffset.UnixEpoch,
 					Ct)).AssertOk();
+				(await SnapshotStore.AddAsync(tx, zone, "the new file", "edit", DateTimeOffset.UnixEpoch, Ct)).AssertOk();
 				return R.Wrap(zone);
 			},
 			Ct)).AssertOk();
