@@ -20,6 +20,9 @@ public enum Mark
 
 	/// <summary>It differs.</summary>
 	Different,
+
+	/// <summary>The server answered, but does not serve the zone.</summary>
+	NotServed,
 }
 
 /// <summary>
@@ -36,11 +39,13 @@ public static class ZoneStatus
 	/// </summary>
 	/// <param name="served">The serial home BIND serves.</param>
 	/// <param name="saved">The serial in the database.</param>
-	/// <returns>Whether home BIND has loaded the latest change.</returns>
+	/// <returns>Whether home BIND has loaded the latest change, or that it does not serve the zone.</returns>
 	public static Mark Home(Result<Maybe<uint>> served, uint saved) =>
 		served.Match(
 			fFail: _ => Mark.Unknown,
-			fOk: serial => serial.IsSomeAnd(x => x >= saved) ? Mark.Same : Mark.Different);
+			fOk: serial => serial.Match(
+				fNone: () => Mark.NotServed,
+				fSome: x => x >= saved ? Mark.Same : Mark.Different));
 
 	/// <summary>
 	/// Compare the serial that a provider's nameserver serves with the one home BIND serves.
@@ -48,12 +53,12 @@ public static class ZoneStatus
 	/// <param name="found">The serial the nameserver serves.</param>
 	/// <param name="home">The serial home BIND serves.</param>
 	/// <returns>
-	/// Whether they are the same. A nameserver that does not serve the zone differs, even if home could not be checked.
+	/// Whether they are the same, or that the nameserver does not serve the zone, even if home could not be checked.
 	/// </returns>
 	public static Mark Nameserver(Result<Maybe<uint>> found, Result<Maybe<uint>> home) =>
 		(found, home) switch
 		{
-			(Ok<Maybe<uint>>(None), _) => Mark.Different,
+			(Ok<Maybe<uint>>(None), _) => Mark.NotServed,
 			(Ok<Maybe<uint>>(Some<uint>(var theirs)), Ok<Maybe<uint>>(Some<uint>(var ours))) =>
 				theirs == ours ? Mark.Same : Mark.Different,
 			_ => Mark.Unknown,
@@ -64,10 +69,11 @@ public static class ZoneStatus
 	/// </summary>
 	/// <param name="marks">The marks.</param>
 	/// <returns>
-	/// Different if any is, otherwise the same if they all are. Unknown if one could not be checked, or there are none.
+	/// The worst of them: not served, then different, then unknown, then the same. Unknown if there are none.
 	/// </returns>
 	public static Mark All(ImmutableArray<Mark> marks) =>
-		marks.Contains(Mark.Different) ? Mark.Different
+		marks.Contains(Mark.NotServed) ? Mark.NotServed
+			: marks.Contains(Mark.Different) ? Mark.Different
 			: marks.IsEmpty || marks.Contains(Mark.Unknown) ? Mark.Unknown
 			: Mark.Same;
 

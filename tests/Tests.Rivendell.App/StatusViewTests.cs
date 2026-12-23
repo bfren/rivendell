@@ -80,12 +80,32 @@ public class StatusViewTests
 		Assert.Equal(
 			[
 				"Home ✓ Serves serial 2026121901.",
-				"Hetzner 192.0.2.1 ✗ Serves serial 5.",
+				"Hetzner 192.0.2.1 ! Serves serial 5.",
 				"Hetzner 2001:db8::2 ? It did not answer",
 				"1984 ? No nameserver addresses have been added to this provider.",
 				"Registrar ✓ Lists the same nameservers as Rivendell.",
 			],
 			rows.Select(x => $"{x.Name} {x.Pill.Text} {string.Join(' ', x.Details)}"));
+	}
+
+	// an old version still answers visitors, but a nameserver without the zone doesn't (#134)
+	[Fact]
+	public void Not_Serving_The_Zone_Is_Worse_Than_Serving_An_Old_Version()
+	{
+		// Arrange
+		var behind = UpToDate with { Nameservers = UpToDate.Nameservers.SetItem(First, Serial(5)) };
+		var missing = behind with { Nameservers = behind.Nameservers.SetItem(Second, R.Wrap<Maybe<uint>>(M.None)) };
+
+		// Act
+		var old = StatusView.Pills(Example, behind)[1];
+		var none = StatusView.Pills(Example, missing)[1];
+		var row = StatusView.Card(Example, missing).Rows[2];
+
+		// Assert
+		Assert.Equal(new("Hetzner 1/2 !", "out of date", "bg-yellow-lt"), old);
+		Assert.Equal(new("Hetzner 0/2 ✗", "not served", "bg-red-lt"), none);
+		Assert.Equal(new("✗", "not served", "bg-red-lt"), row.Pill);
+		Assert.Equal(["Answers, but does not serve this zone."], row.Details);
 	}
 
 	[Fact]
@@ -101,7 +121,7 @@ public class StatusViewTests
 		var row = StatusView.Card(Example, seen).Rows[^1];
 
 		// Assert
-		Assert.Equal("✗", row.Pill.Text);
+		Assert.Equal(new("!", "different", "bg-yellow-lt"), row.Pill);
 		Assert.Equal(
 			[
 				"To add at the registrar: robotns2.second-ns.de, ns0.1984.is",

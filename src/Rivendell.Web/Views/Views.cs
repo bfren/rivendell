@@ -1,9 +1,11 @@
 // Rivendell: DNS Zone Manager for BIND
 // Copyright (c) bfren - licensed under https://mit.bfren.dev/2026
 
+using System.Reflection;
 using Merlin.Plume;
 using Rivendell.App;
 using Wrap;
+using Wrap.Extensions;
 
 namespace Rivendell.Web;
 
@@ -14,6 +16,12 @@ namespace Rivendell.Web;
 /// </summary>
 internal static partial class Views
 {
+	// from the Version file, by way of the build, which adds the commit after a +. Native AOT keeps this attribute
+	private static readonly string Version =
+		M.Wrap(typeof(Views).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>())
+			.Map(x => x.InformationalVersion.Split('+')[0])
+			.UnwrapOr("");
+
 	public static Html Error(int status, string message, string user) =>
 		Layout(ErrorBody(status, message), user);
 

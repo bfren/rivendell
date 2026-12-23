@@ -144,6 +144,20 @@ public sealed class SiteTests : IAsyncLifetime
 	}
 
 	[Fact]
+	public async Task The_Footer_Has_The_Version_Without_The_Commit()
+	{
+		// Arrange
+		using var client = await StartAsync();
+		var version = (await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "Version"), Ct)).Trim();
+
+		// Act
+		var page = await client.GetStringAsync("/", Ct);
+
+		// Assert
+		Assert.Matches($"<footer[^>]*>\\s*<div[^>]*>copyright &copy; 2026 bfren<br>Rivendell {Regex.Escape(version)}</div>", page);
+	}
+
+	[Fact]
 	public async Task No_Change_Is_Accepted_From_Another_Site()
 	{
 		// Arrange: what a browser sends when another site makes it send a form, as it adds the user by itself

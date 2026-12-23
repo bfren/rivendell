@@ -23,8 +23,8 @@ public sealed record ProviderListModel(ImmutableArray<ProviderRow> Providers, Ma
 /// <param name="Name">The name.</param>
 /// <param name="Url">The form that edits it.</param>
 /// <param name="Nameservers">The names of its nameservers.</param>
-/// <param name="Zones">The names of the zones that use it.</param>
-public sealed record ProviderRow(string Name, string Url, string Nameservers, string Zones);
+/// <param name="Zones">How many zones use it.</param>
+public sealed record ProviderRow(string Name, string Url, string Nameservers, int Zones);
 
 /// <summary>
 /// The list of providers, and the form that adds and edits them.
@@ -67,9 +67,7 @@ public static class ProviderPages
 					x.Name,
 					Links.Provider(x),
 					string.Join(", ", x.NsNames.Select(ZonePages.Display)),
-					string.Join(
-						", ",
-						zones.Where(z => z.Providers.Any(p => p.Provider.Id == x.Id)).Select(z => ZonePages.Display(z.Name))))),
+					zones.Count(z => z.Providers.Any(p => p.Provider.Id == x.Id)))),
 			],
 			providers.IsEmpty ? NoProviders : M.None);
 
