@@ -98,7 +98,7 @@ public sealed record Provider(
 }
 
 /// <summary>
-/// Which provider it is. It decides what a new key is called, and what the zone's page says to do there.
+/// Which provider it is. It decides what a new key is called, and what the zone's settings say to do there.
 /// </summary>
 public enum ProviderKind
 {

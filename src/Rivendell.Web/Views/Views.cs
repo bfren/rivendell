@@ -28,6 +28,9 @@ internal static partial class Views
 	public static Html Providers(ProviderListModel list, string user) =>
 		Layout(ProvidersBody(list), user);
 
+	public static Html Settings(SettingsPage page, string user) =>
+		Layout(SettingsBody(page), user);
+
 	public static Html Status(StatusModel status, string user) =>
 		Layout(StatusBody(status), user);
 
@@ -89,6 +92,9 @@ internal static partial class Views
 	[Template("no-user")]
 	public static partial Html NoUser();
 
+	[Template("not-told")]
+	private static partial Html NotTold();
+
 	[Template("open-link")]
 	private static partial Html OpenLink(string css, string url, string label, string place);
 
@@ -98,11 +104,17 @@ internal static partial class Views
 	[Template("providers")]
 	private static partial Html ProvidersBody(ProviderListModel list);
 
+	[Template("settings")]
+	private static partial Html SettingsBody(SettingsPage page);
+
 	[Template("setup")]
 	private static partial Html Setup(ProviderSetup setup);
 
 	[Template("status")]
 	private static partial Html StatusBody(StatusModel status);
+
+	[Template("tick")]
+	private static partial Html Tick(string meaning);
 
 	[Template("zone")]
 	private static partial Html ZoneBody(ZonePage page);

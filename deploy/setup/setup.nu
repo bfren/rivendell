@@ -105,8 +105,8 @@ def "main provider" [
 ] {
     need_root
     if (role) == "home" {
-        stop "Rivendell makes the keys itself. In your browser, add the provider and choose it for a zone. The zone's page
-then says what to do. This command is only for the remote."
+        stop "Rivendell makes the keys itself. In your browser, add the provider and choose it for a zone. The zone's settings
+then say what to do. This command is only for the remote."
     }
     let question = "hetzner, hurricane, or the addresses that it transfers from and takes NOTIFY at"
     let provider = value $provider $question $"^\(hetzner|hurricane|(ip_text)\(\\s*,\\s*(ip_text)\)*)$"
@@ -281,7 +281,7 @@ def check_home []: nothing -> list<string> {
     if ($zones_conf | path exists) {
         for lost in (open --raw $zones_conf | parse --regex '(?m)^// (?<zone>\S+) has no secret for its key (?<name>\S+)$') {
             $found ++= [$"($lost.zone) has lost the secret of its key ($lost.name), so BIND lets nobody copy the zone with it.
-         The zone's page in Rivendell says what to do."]
+         The zone's settings in Rivendell say what to do."]
         }
     }
 

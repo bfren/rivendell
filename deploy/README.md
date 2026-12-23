@@ -162,8 +162,9 @@ One provider is enough to try Rivendell, but use two for a domain that matters, 
    which must support TSIG, choose **Other** and enter its nameservers and addresses.
 2. Under **Zones**, add your domain, and tick the providers for it. If the domain is in use, use **Import a zone**
    instead, to bring in its records.
-3. The zone's page now has steps for each provider, with what to paste at its website and a button to copy each value. Do
-   them in order. Rivendell has already made a key for this zone at that provider, and told BIND.
+3. On the zone's page, open **Settings**. Under the settings are steps for each provider, with what to paste at its
+   website and a button to copy each value. Do them in order. Rivendell has already made a key for this zone at that
+   provider, and told BIND.
 
 Some of the steps are commands, to run in a **terminal** at home or on the remote, as each says.
 
@@ -362,8 +363,9 @@ the same disk, so they don't replace those in [Backups](#backups).
 ### Keys from earlier versions
 
 **From a version that kept the zones' keys in `v/keys`:** Rivendell reads them from there when it starts, so nothing
-changes at the providers. You can delete them once no zone's page says that Rivendell doesn't have the secret of a key,
-but keep `rndc.key`. A green status isn't enough, because a provider that has lost its key goes on serving what it has.
+changes at the providers. You can delete them once no zone's settings say that Rivendell doesn't have the secret of a
+key, but keep `rndc.key`. A green status isn't enough, because a provider that has lost its key goes on serving what it
+has.
 
 ## Checking a change
 

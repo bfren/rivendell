@@ -9,12 +9,15 @@
     </div>
     <div class="card-body">
         {~@ if page.Pending ~}
-        <div class="alert alert-warning" role="alert">
-            The latest change is saved, but BIND has not been told yet. Rivendell tries again every minute, and its log says why.
-        </div>
+        {~ NotTold() ~}
         {~@ /if ~}
         {~@ each problem in page.Problems ~}
         <div class="alert alert-danger" role="alert">{~ problem ~}</div>
+        {~@ /each ~}
+        {~@ each notice in page.Notices ~}
+        <div class="alert alert-warning" role="alert">
+            <div>{~ notice ~} see <a class="alert-link" href="{~ page.SettingsUrl ~}">Settings</a>.</div>
+        </div>
         {~@ /each ~}
         Serial {~ page.Serial ~} · Default TTL {~ page.DefaultTtl ~} · Served by {~ page.Providers ~}
     </div>
@@ -23,10 +26,7 @@
     <summary class="card-header">
         <h2 class="card-title">Status</h2>
         {~@ if page.Status.UpToDate ~}
-        <span class="text-green ms-2">
-            <svg class="icon" aria-hidden="true"><use href="/lib/bootstrap-icons/bootstrap-icons.svg#check2"></use></svg>
-            <span class="visually-hidden">everything is up to date</span>
-        </span>
+        {~ Tick("everything is up to date") ~}
         {~@ /if ~}
         <div class="card-actions text-secondary">{~ page.Status.Checked ~}</div>
     </summary>
@@ -45,9 +45,6 @@
         </table>
     </div>
 </details>
-{~@ each setup in page.Setups ~}
-{~ Setup(setup) ~}
-{~@ /each ~}
 <div class="card mb-3"{~ InPlace(RecordForm.NewPlace) ~}>
     <div class="card-body">
         {~@ if page.Add is Some add ~}

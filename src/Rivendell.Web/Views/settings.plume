@@ -1,0 +1,11 @@
+{~@ if page.Pending ~}
+{~ NotTold() ~}
+{~@ /if ~}
+<div class="card mb-3">
+    <div class="card-body">
+        {~ FormBody(page.Form) ~}
+    </div>
+</div>
+{~@ each setup in page.Setups ~}
+{~ Setup(setup) ~}
+{~@ /each ~}

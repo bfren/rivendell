@@ -15,18 +15,27 @@ namespace Rivendell.App;
 /// How to set a zone up at one of its providers.
 /// </summary>
 /// <param name="Provider">The provider's name.</param>
-/// <param name="Open">
-/// Whether to show the steps at once, because the provider doesn't serve the zone yet or was refused.
+/// <param name="Notice">
+/// Why to look at the steps, for the zone's page to put before a link to them, or <c>None</c> if there is no need to.
 /// </param>
+/// <param name="UpToDate">Whether every nameserver of the provider is green, and nothing is wrong with its key.</param>
 /// <param name="Refusal">Why home BIND last refused the provider, and what to do about it.</param>
 /// <param name="Steps">What to do, in the order that works.</param>
 /// <param name="KeyUrl">The form that makes a new key.</param>
 public sealed record ProviderSetup(
 	string Provider,
-	bool Open,
+	Maybe<string> Notice,
+	bool UpToDate,
 	Maybe<string> Refusal,
 	ImmutableArray<SetupStep> Steps,
-	PageLink KeyUrl);
+	PageLink KeyUrl)
+{
+	/// <summary>
+	/// Gets a value indicating whether to show the steps at once.
+	/// </summary>
+	public bool Open =>
+		Notice is Some<string>;
+}
 
 /// <summary>
 /// One thing to do.
@@ -74,7 +83,7 @@ public static class ProviderSetups
 	/// <param name="deps">Effects to call.</param>
 	/// <param name="ct">Cancellation token.</param>
 	/// <returns>
-	/// The zone's page to go to, or the form again if it was refused, or a failure if there is no such zone, it doesn't
+	/// The zone's settings to go to, or the form again if it was refused, or a failure if there is no such zone, it doesn't
 	/// use the provider or it can't be read.
 	/// </returns>
 	public static Task<Result<Submitted<FormModel>>> SaveKeyAsync(
@@ -89,7 +98,7 @@ public static class ProviderSetups
 			from zones in deps.Zones(ct)
 			from key in NewKey(zones, zone, chosen.Provider, values[ProblemField.TsigKey].Trim(), deps.MakeSecret).AsTask()
 			from published in deps.Publish(new EditZone(zoneId, x => SetKey(x, providerId, key), PublishReason.Edit))
-			select Links.Zone(zoneId),
+			select Links.Settings(zoneId),
 			KeyForm(zone, chosen.Provider, values[ProblemField.TsigKey]))
 		select submitted;
 
@@ -132,15 +141,18 @@ public static class ProviderSetups
 	{
 		var (provider, key) = chosen;
 		var problem = KeyProblem(zone, chosen, primary);
-		var serves = Serves(provider, seen);
 		var refused = log.Match(
 			fFail: _ => M.None,
 			fOk: entries => TransferLog.LastRefusal(
 				entries, zone.Name, chosen, shared, IsCurrent(zone, provider, seen)));
+		// a provider that can't use its key still serves the zone until it next changes, so that says nothing
+		Maybe<string> notice = problem is Some<string> ? $"{provider.Name} needs setting up:"
+			: refused is Some<TransferEntry> ? $"Home refused {provider.Name}:"
+			: Unserved(provider, seen);
 		return new(
 			provider.Name,
-			// a provider that can't use its key still serves the zone until it next changes, so that says nothing
-			Open: problem is Some<string> || refused is Some<TransferEntry> || !serves,
+			notice,
+			UpToDate: notice is None && StatusView.IsUpToDate(zone, provider, seen),
 			// a problem with the key here is why it was refused, and says what to do
 			Refusal: problem is Some<string>
 				? M.None
@@ -232,7 +244,7 @@ public static class ProviderSetups
 					new("TSIG secret", secret),
 				]),
 			new(
-				"Wait for the provider's nameservers to turn green under Status." +
+				"Wait for the provider's nameservers to turn green under Status on the zone's page." +
 				(provider.Kind == ProviderKind.HurricaneElectric ? " This can take up to an hour." : "") +
 				" If they don't, load this page again. If home refused the provider, the reason is above these steps. " +
 				"If it isn't there, run this at home, in Rivendell's folder. It says what else may be wrong.",
@@ -266,11 +278,17 @@ public static class ProviderSetups
 				[new("Command", $"./rv provider {who}".TrimEnd())]);
 	}
 
-	// any serial will do: a provider that is only out of date has been set up
-	private static bool Serves(Provider provider, Maybe<Observation> seen) =>
-		seen.IsSomeAnd(x => provider.NsAddresses.Any(address => x.Nameservers
-			.GetValueOrNone(address)
-			.IsSomeAnd(found => found.IsOkAnd(serial => serial is Some<uint>))));
+	// any serial will do: a provider that is only out of date has been set up. One that couldn't be checked may have been
+	// set up long ago, and someone told that it wasn't could replace a key that works (#94)
+	private static Maybe<string> Unserved(Provider provider, Maybe<Observation> seen)
+	{
+		var answers = seen
+			.Map(x => provider.NsAddresses.FilterMap(address => x.Nameservers.GetValueOrNone(address)).Values().ToArray())
+			.UnwrapOr([]);
+		return answers.Any(x => x is Some<uint>) ? M.None
+			: answers.Length > 0 ? $"{provider.Name} needs setting up:"
+			: $"If {provider.Name} isn't set up yet,";
+	}
 
 	// one address is enough, because the provider copies the zone once and then shares it out. What was seen before the
 	// last change says nothing about it
@@ -318,7 +336,7 @@ public static class ProviderSetups
 			$"New key for {ZonePages.Display(zone.Name)} at {provider.Name}",
 			Links.ZoneKey(zone.Id, provider.Id),
 			"Make a new key",
-			Links.Zone(zone.Id),
+			Links.Settings(zone.Id),
 			provider.Kind == ProviderKind.Other
 				? [
 					new(ProblemField.TsigKey, "TSIG key name", FieldKind.Text, name)
@@ -329,6 +347,6 @@ public static class ProviderSetups
 				: [])
 		{
 			Warning = "This replaces the old key at once. The provider can't copy the zone until you enter the new one " +
-				"there, which the zone's page then shows.",
+				"there, which the zone's settings then show.",
 		};
 }

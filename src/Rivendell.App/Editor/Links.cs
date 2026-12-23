@@ -39,10 +39,18 @@ public static class Links
 	/// Return the address of a zone's page, or of one below it.
 	/// </summary>
 	/// <param name="zoneId">The zone's ID.</param>
-	/// <param name="page">What to add, such as <c>/settings</c>.</param>
+	/// <param name="page">What to add, such as <c>/history</c>.</param>
 	/// <returns>The address.</returns>
 	public static string Zone(long zoneId, string page = "") =>
 		string.Create(CultureInfo.InvariantCulture, $"/zones/{zoneId}{page}");
+
+	/// <summary>
+	/// Return the address of a zone's settings, which also say how to set it up at each provider.
+	/// </summary>
+	/// <param name="zoneId">The zone's ID.</param>
+	/// <returns>The address.</returns>
+	public static string Settings(long zoneId) =>
+		Zone(zoneId, "/settings");
 
 	/// <summary>
 	/// Return the address of the form that changes the name of a zone's key at a provider.
