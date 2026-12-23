@@ -120,7 +120,7 @@ public enum ProviderKind
 public sealed record ZoneProvider(Provider Provider, TsigKey Key);
 
 /// <summary>
-/// Where a zone is in the DNSSEC lifecycle (design §6.2).
+/// Where a zone is in the DNSSEC lifecycle (#122).
 /// </summary>
 public enum DnssecState
 {

@@ -185,7 +185,7 @@ public class ZoneStoreTests
 		Assert.Equal(current.Records, (await db.LoadAsync(stale.Id)).Records);
 	}
 
-	// SaveAsync replaces every record, so this relies on loading and saving in one write transaction (design §4.5)
+	// SaveAsync replaces every record, so this relies on loading and saving in one write transaction
 	[Fact]
 	public async Task Changes_Made_At_The_Same_Time_Are_All_Kept()
 	{

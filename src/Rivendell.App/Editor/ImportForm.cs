@@ -28,7 +28,7 @@ public sealed record ImportPreview(
 	ImmutableArray<RecordGroup> Groups);
 
 /// <summary>
-/// The form that adds a zone from another server's zone file (design §4.9).
+/// The form that adds a zone from another server's zone file.
 /// </summary>
 public static class ImportForm
 {

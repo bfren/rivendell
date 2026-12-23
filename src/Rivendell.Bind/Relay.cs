@@ -7,7 +7,7 @@ using Wrap.Extensions;
 namespace Rivendell.Bind;
 
 /// <summary>
-/// Asks the relay where home's tunnel comes from (design §5.1).
+/// Asks the relay where home's tunnel comes from.
 /// </summary>
 public static class Relay
 {

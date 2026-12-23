@@ -1,4 +1,4 @@
-# The relay's firewall (design §3.3). settings.nft is written when the container starts, by init.d/10-settings.nu
+# The relay's firewall. settings.nft is written when the container starts, by init.d/10-settings.nu
 
 include "/etc/rivendell/settings.nft"
 
@@ -22,12 +22,13 @@ table inet rivendell {
         iifname "lo" accept
         ct state established,related accept
         iifname "eth0" udp dport 51820 accept
-        iifname "wg-rivendell" ip saddr $home tcp dport 8080 accept # home's address (§5.1)
+        iifname "wg-rivendell" ip saddr $home tcp dport 8080 accept # home asks for its own address
     }
 
     chain forward {
         type filter hook forward priority filter; policy drop;
-        # must come before the established rule, which would let a flood from one port past it
+        # only UDP, because its source address can be forged, and home would send larger answers there.
+        # Transfers use TCP. This must come before the established rule, which would let a flood from one port past it
         iifname "eth0" oifname "wg-rivendell" udp dport $home_port limit rate over 20/second burst 40 packets drop
         ct state established,related accept
         iifname "eth0" oifname "wg-rivendell" ip saddr @secondaries ip daddr $home \
@@ -38,6 +39,7 @@ table inet rivendell {
 
     chain postrouting {
         type nat hook postrouting priority srcnat;
+        # NOTIFY, which is all that home starts, must come from the address that the providers transfer from
         iifname "wg-rivendell" oifname "eth0" ip saddr $home ip daddr @secondaries masquerade
     }
 }

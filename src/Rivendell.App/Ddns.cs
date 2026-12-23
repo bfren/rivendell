@@ -24,7 +24,7 @@ public sealed record DdnsDeps(
 	Func<PublishRequest, Task<Result<Published>>> Publish);
 
 /// <summary>
-/// Keeps the records that follow home's address up to date (design §5.1).
+/// Keeps the records that follow home's address up to date.
 /// </summary>
 public static class Ddns
 {

@@ -3,6 +3,30 @@
 A small, self-hosted web interface for managing authoritative DNS zones on a hidden-primary BIND server,
 published to external secondary providers. See [docs/design.md](docs/design.md).
 
+## Deploy
+
+Follow the steps in [deploy/README.md](deploy/README.md).
+
+## Upgrade
+
+Choose a version from the [releases](https://github.com/bfren/rivendell/releases), which say what has changed. Do these
+in Rivendell's folder on each machine, the remote first, with that version in place of `VERSION`:
+
+1. **Remote, terminal:**
+
+   ```sh
+   ./rv upgrade VERSION
+   ```
+
+   At the end, its check waits for home for up to three minutes. Go on to the next step meanwhile, even if it says that
+   the tunnel is down.
+2. **Home, terminal:** the same command. It ends with a check, which must say `Everything here works`.
+3. **Remote, terminal:** `./rv check example.com`, with one of your domains. It must say
+   `home answers for example.com`.
+
+Your providers go on answering for your domains meanwhile. See also
+[what an upgrade replaces](deploy/README.md#what-it-replaces) and [how to go back](deploy/README.md#going-back).
+
 ## Layout
 
 | Project | Role |
@@ -44,7 +68,7 @@ It is a normal build, not Native AOT, so run the [AOT check](#aot-check) before 
 
 `dotnet run` is enough to look at the pages, but saving or importing a zone needs BIND's tools, which Windows doesn't
 have. Don't run it in WSL from a checkout that Windows also builds: they share `obj/`, and the build
-fails.
+fails. The app has no HTTPS, so a `launchSettings.json` of your own must have only an `http://` address.
 
 The app refuses every request that doesn't come through the proxy with a user's name in a header. To run it without the
 proxy, set `Rivendell__DevUser` to any name, as the script does. This works only when `ASPNETCORE_ENVIRONMENT` is
@@ -69,20 +93,21 @@ engine in the default WSL distribution.
 ./scripts/aot-check.ps1
 ```
 
-## Deploy
+This runs the tests, builds the live image with Native AOT, and tests the app in it. Any AOT or trim warning fails the
+build. GitHub runs it on every pull request.
 
-[deploy/README.md](deploy/README.md) has the steps to run the relay on a remote machine, and BIND and the app at home.
+## Deploy check
 
 ```pwsh
 ./scripts/deploy-check.ps1
 ```
 
-This runs both ends from those files, with a pretend provider, and tests them. Docker must be able to run privileged
-containers. `-NoBuild` uses the images that are already there.
+This runs both ends of the tunnel from the files in `deploy/`, with a pretend provider, and tests them. Docker must be
+able to run privileged containers. `-NoBuild` uses the images that are already there.
 
-GitHub runs it on a pull request that changes `deploy/`, `overlay/`, `Dockerfile`, `.dockerignore`, `Version` or the script,
-and on `main` when `src/` changes too, unless a pull request's check has passed on the same files. It isn't a required
-check, so look at its result before merging.
+GitHub runs it on a pull request that changes `deploy/`, `overlay/`, `Dockerfile`, `.dockerignore`, `Version` or the
+script, and on `main` when `src/` or `Directory.Packages.props` changes too, unless a pull request's check has passed on
+the same files. It isn't a required check, so look at its result before merging.
 
 ## Vendored front-end files
 

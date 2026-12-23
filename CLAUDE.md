@@ -2,8 +2,8 @@
 
 Rivendell is a FreeDNS-style web UI for a home BIND hidden primary that signs zones and publishes them,
 through a packet-forwarding relay on a remote machine, to external secondaries (Hetzner and a second one).
-**`docs/design.md` is the source of truth** — read it before changing anything structural, and keep it
-up to date when a decision changes.
+The code is the source of truth. `docs/design.md` has only what no single file can say: read it before changing
+anything structural, and keep it that short. A reason goes beside the code, and a plan in an issue.
 
 ## Shared rules
 
@@ -19,7 +19,7 @@ The shared bfren .NET rules come from the `dotnet` plugin in [bfren/dotnet](http
   - no configuration binding to objects (read keys with the indexer);
   - JSON only with a source-generated `JsonSerializerContext`;
   - no Dapper or EF — Microsoft.Data.Sqlite with hand-written mapping functions.
-- **Layering (design §4.11):**
+- **Layering:**
   - `Rivendell.Domain` is pure: no IO, no clock, no randomness (pass them in).
   - `Rivendell.App` references no Merlin or ASP.NET types. Handlers are plain functions:
     typed request + dependencies → `Task<Result<TViewModel>>`. Dependencies are records of functions.
@@ -37,8 +37,8 @@ The shared bfren .NET rules come from the `dotnet` plugin in [bfren/dotnet](http
 - **Never commit, except in the `task-to-pr` and `prep-release` skills**, which make signed commits as they say.
   Otherwise Ben signs his commits himself: stage changes in sensible batches and propose a commit message (use the
   bfren/dotnet `commit` skill if it's available).
-- Verify empirically — build, run, test — rather than trusting documentation. When a design assumption is
-  confirmed or disproved, update `docs/design.md` (especially the §12 checklist).
+- Verify empirically — build, run, test — rather than trusting documentation. When an assumption is
+  confirmed or disproved, record it in its issue, or beside the code that relies on it.
 - Tests: xUnit v3 (+ NSubstitute where a substitute genuinely helps); always pass
   `TestContext.Current.CancellationToken`. Domain code is tested without mocks.
 - Docker Compose files use list syntax for `environment` (`- KEY=VAL`).

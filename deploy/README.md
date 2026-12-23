@@ -1,7 +1,9 @@
 # Running Rivendell
 
 Everything needed to run Rivendell on two machines: one at home, and a remote one with a public IPv4 address, such as a
-cloud server. [docs/design.md](../docs/design.md) §3 says why it is like this.
+cloud server. [docs/design.md](../docs/design.md) says why it is like this.
+
+**Already running it?** See how to [upgrade](../README.md#upgrade).
 
 On both machines, everything goes in one folder, and a helper there, `./rv`, makes the files and checks them. It never
 replaces a key or a setting, so you can stop it with Ctrl+C and run it again. These steps use `/data/rivendell`, but any
@@ -183,7 +185,7 @@ The steps in Rivendell say when to do this for each provider, with its nameserve
 **Your registrar's website:** if the domain has a DS record, even a spare one, remove that first and wait for it to
 age out, which can take a day or two. If the domain is in use, check that every record is in Rivendell before you change
 its nameservers. When you list the first provider's, remove those of the old host.
-[docs/design.md](../docs/design.md) §9 has the full steps for moving a domain.
+[Moving a domain that is in use](#moving-a-domain-that-is-in-use) has the full order.
 
 **Rivendell, in your browser:** when you have finished, the zone's status is green for each provider and for the
 registrar.
@@ -299,10 +301,45 @@ Do this in the folder of bfren/caddy-proxy.
 ## Backups
 
 Back up `v/data` at home (the database) and above all `v/named/keys` (the DNSSEC keys, which can't be made again).
-`v/bind` is written again from the database.
+`v/bind` is written again from the database. The other keys, and the ntfy token on the remote, can be
+made again if they are lost.
 
 The database holds the secret of each zone's keys, so keep its backups as safe as a password. Someone with a secret
 who also controls the remote could give that provider false records for the zone.
+
+## Moving a domain that is in use
+
+Steps 6 and 7 say how to do each part. This is the order, which matters:
+
+1. Note what updates the domain's records at the old host, if anything does.
+2. If the domain has a DS record, remove it at the registrar, and wait for it to age out.
+3. Import the zone into Rivendell, and set up the first provider. This can't be Hurricane Electric.
+4. When that provider is green, compare its answers with the old host's, with `dig`.
+5. At the registrar, change the nameservers to that provider's **only**. Wait for the old ones to age out, which often
+   takes a day.
+6. Set up the second provider.
+7. Tick DDNS on the records that something updated at the old host, and stop whatever did that. Then see
+   [below](#certificates-for-ddns-names).
+8. Delete the zone at the old host, and **never before step 5 is done**: 1984 FreeDNS warns that any other user can
+   claim a deleted zone whose nameservers are still theirs.
+
+## Certificates for DDNS names
+
+The remote decides which address DDNS publishes. If someone took it over, they could point a name at their own server
+and get a certificate for it. To stop that, add a CAA record to each zone that has DDNS records, with the ID of your ACME
+account:
+
+```
+@  CAA  0 issue "letsencrypt.org; validationmethods=dns-01; accounturi=https://acme-v02.api.letsencrypt.org/acme/acct/<id>"
+```
+
+- **Every certificate in the zone must then use the DNS challenge and that account.** With bfren/caddy-proxy, set
+  `BF_PROXY_ACME_CHALLENGE=dns`, or `"challenge": "dns"` for each domain. A name whose certificate comes from elsewhere
+  needs a CAA record of its own.
+- **Each host name needs an `_acme-challenge` CNAME** in Rivendell, to a zone that Hetzner hosts as primary (the proxy's
+  `BF_PROXY_DNS_OVERRIDE_ZONE`). The proxy makes the challenge records there, because it can't write to
+  Rivendell's zones.
+- **If the proxy's ACME account is replaced,** change the `accounturi` too, or renewals fail.
 
 ## Adding a zone or a provider
 
@@ -322,39 +359,21 @@ Compose restarts them with it. A reboot needs nothing.
 
 ## Upgrading
 
-Do this on the **remote first**, and then at **home**, in Rivendell's folder. The
-[releases](https://github.com/bfren/rivendell/releases) say what has changed:
+The steps are in the [main README](../README.md#upgrade).
 
-```sh
-./rv upgrade 0.4.1
-```
-
-It gets the new images first, so if that fails, nothing has changed. Then it stops Rivendell, backs up, replaces the
-files, starts the new version and checks it. Your providers go on answering for your domains meanwhile.
-
-Only home can start the tunnel, and it does that as soon as it starts, so upgrading it last leaves nothing to wait for.
-The remote's check waits for home for up to three minutes. Upgrade home meanwhile. If the remote says that the tunnel is
-down, go on with home anyway. Home asks the remote for its version, and stops before changing anything if the remote
-needs upgrading first.
-
-End with this:
-
-- **Remote, terminal:** `./rv check example.com`, with one of your domains. It must say `home answers for example.com`.
-- **Home, terminal:** `./rv check`
-
-**From 0.2.0 or earlier,** `./rv` can't do this yet. Run this first, in the same folder, and then the command above:
-
-```sh
-docker run --rm -it --network host -v "$PWD:/rivendell" \
-    quay.io/bfren/rivendell-setup:0.4.1 upgrade
-```
+On each machine, `./rv upgrade` gets the new images first, so if that fails, nothing has changed. Then it stops
+Rivendell, backs up, replaces the files, starts the new version and checks it. Home stops before changing anything if the
+remote needs upgrading first.
 
 ### What it replaces
 
 - **`.env`** has the versions, which it changes, and your settings, which it keeps. Don't change a version there yourself,
   because each needs its own version of the other files.
-- **`docker-compose.yml`, `named.conf`, `rivendell.nft` and `rv`** are Rivendell's. It replaces those that the release
-  changes, shows what is different in the first two, and leaves the old one beside it as `*.old`.
+- **`docker-compose.yml`, `named.conf`, `rivendell.nft` and `rv`** are Rivendell's. The remote has only the first and
+  the last. It replaces those that the release changes, shows what is different in all but `rv`, and leaves the old one
+  beside it as `*.old`.
+- **`v/wg/wg-rivendell.conf`**, at home, is the tunnel's settings. It keeps the keys and the remote's address in it, and
+  replaces the rest in the same way if the release changes it. It doesn't show what is different, because of the keys.
 - **`docker-compose.override.yml`** is for changes of your own to `docker-compose.yml`, which Docker Compose
   [adds to it](https://docs.docker.com/compose/how-tos/multiple-compose-files/merge/). It never touches this.
 
@@ -367,12 +386,11 @@ yours:
 ```sh
 docker compose down
 sudo mv v v.failed
-sudo cp -a backups/2026-01-31-120000-0.2.0/. .
+sudo cp -a backups/2026-01-31-120000-0.4.0/. .
 docker compose up -d --wait
 ```
 
-Changes made in Rivendell since then are lost. For the first upgrade from 0.2.0, also put back the files that end in
-`.old`, because they were replaced before the backup.
+Changes made in Rivendell since then are lost.
 
 The backups have your keys in them, and only root can read them. Delete old ones when you no longer need them. They are on
 the same disk, so they don't replace those in [Backups](#backups).

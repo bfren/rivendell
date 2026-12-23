@@ -31,7 +31,8 @@ internal static class Site
 		app.Use(b => b.UseStaticFiles());
 
 		// on the router, so a new route can't be left out. ErrorPages is for what isn't a failure: an address that
-		// doesn't exist, and an exception
+		// doesn't exist, and an exception. Csrf needs no token, because the browser says which site sent a form. It
+		// never refuses a GET, so a GET must not change anything
 		app.Router
 			.Use(Respond.ErrorPages())
 			.Use(Respond.Failures())

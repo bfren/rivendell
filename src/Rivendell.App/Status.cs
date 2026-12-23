@@ -29,7 +29,7 @@ public sealed record StatusDeps(
 
 /// <summary>
 /// Status page / AOT check handler. A handler is a plain function: typed input and dependencies
-/// in, <see cref="Result{T}"/> out — no host types (design §4.11).
+/// in, <see cref="Result{T}"/> out — no host types.
 /// </summary>
 public static class GetStatus
 {

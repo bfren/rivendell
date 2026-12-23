@@ -20,7 +20,7 @@ namespace Rivendell.Web;
 internal sealed record Access(string UserHeader, string StandIn);
 
 /// <summary>
-/// Refuses requests that didn't come through the proxy (design §4.10). It is middleware and not a hook, because hooks
+/// Refuses requests that didn't come through the proxy. It is middleware and not a hook, because hooks
 /// don't run for static files. It runs before everything else, so a new route can't be left out.
 /// </summary>
 internal static class Guard

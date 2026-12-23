@@ -10,7 +10,7 @@ All notable changes to Rivendell are listed here. The format follows [Keep a Cha
 
 ### Changed
 
-- [Upgrading](deploy/README.md#upgrading) says to upgrade the remote first and then home, which leaves nothing to wait for ([#116](https://github.com/bfren/rivendell/issues/116)).
+- The steps to [upgrade](README.md#upgrade) say to upgrade the remote first and then home, which leaves nothing to wait for ([#116](https://github.com/bfren/rivendell/issues/116)).
 
 ### Fixed
 
@@ -92,7 +92,7 @@ All notable changes to Rivendell are listed here. The format follows [Keep a Cha
 
 ## [0.1.0] - 2026-12-22
 
-The first release. Versions before 1.0 may change without notice. It runs on Merlin 1.0.0-rc.4 and Wrap 3.0.0-rc.4, and v1 follows once a real domain has run on it for a week ([design §10](docs/design.md#10-delivery)).
+The first release. Versions before 1.0 may change without notice. It runs on Merlin 1.0.0-rc.4 and Wrap 3.0.0-rc.4, and v1 follows once a real domain has run on it for a week.
 
 ### Added
 

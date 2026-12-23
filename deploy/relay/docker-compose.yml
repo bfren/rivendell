@@ -1,4 +1,4 @@
-# The relay, on the remote machine (design §3.3). It needs .env (see .env.example) and v/wg/wg-rivendell.conf.
+# The relay, on the remote machine. It needs .env (see .env.example) and v/wg/wg-rivendell.conf.
 #
 # './rv upgrade' replaces this file, so make changes of your own in docker-compose.override.yml, which Docker reads too.
 
@@ -11,7 +11,7 @@ services:
       - ALL
     cap_add:
       - NET_ADMIN
-    security_opt:
+    security_opt: # not 'read_only' as well, because the base image writes in /etc/bf when it starts (#34)
       - no-new-privileges:true
     sysctls:
       - net.ipv4.ip_forward=1
