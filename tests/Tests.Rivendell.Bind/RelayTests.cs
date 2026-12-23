@@ -45,6 +45,7 @@ public class RelayTests
 	[InlineData("visit example.net")]
 	[InlineData("200 OK\r\nvisit example.net")]
 	[InlineData("200 OK\r\nContent-Type: text/plain; charset=example.net")]
+	[InlineData("200 OK\r\nContent-Length: 100")] // cut off, because less than that is sent
 	public async Task What_The_Relay_Sends_Is_Never_In_The_Reason_For_A_Failure(string status)
 	{
 		// Act
