@@ -70,14 +70,19 @@ public static class Rndc
 	/// <param name="run">Runs the tool.</param>
 	/// <param name="ct">Cancellation token.</param>
 	/// <returns>
-	/// Its version and when it started, or a failure, which is <see cref="FailureKind.Unavailable"/> only if BIND can't
-	/// be reached: not if the tool can't be run, or its output can't be read.
+	/// Its version and when it started, or a failure, which is <see cref="FailureKind.Unavailable"/> only if BIND doesn't
+	/// answer: not if the tool can't be run or has the wrong key, or its output can't be read.
 	/// </returns>
 	public static Task<Result<BindStatus>> StatusAsync(RunTool run, CancellationToken ct) =>
 		run("rndc", ["-t", "5", "status"], ct) // it waits a minute by default, if BIND has hung
 			.BindAsync(output => output.MustSucceed("rndc")
-				.MapFailure(f => f.WithKind(FailureKind.Unavailable))
+				.MapFailure(f => f.WithKind(DidNotAnswer(output) ? FailureKind.Unavailable : FailureKind.Unexpected))
 				.Bind(_ => ReadStatus(output.StdOut)));
+
+	// the exit code is the same for a missing or wrong key, when BIND may well be running
+	private static bool DidNotAnswer(ProcessOutput output) =>
+		output.StdErr.Contains("connect failed", StringComparison.Ordinal)
+		|| output.StdErr.Contains("timed out", StringComparison.Ordinal);
 
 	private static Result<BindStatus> ReadStatus(string output)
 	{

@@ -2,6 +2,7 @@
 // Copyright (c) bfren - licensed under https://mit.bfren.dev/2026
 
 using System.Net;
+using System.Text;
 using System.Text.RegularExpressions;
 using Wrap;
 using Wrap.Extensions;
@@ -29,7 +30,7 @@ public static partial class Relay
 	/// <param name="ct">Cancellation token.</param>
 	/// <returns>
 	/// What it answered, which has not been checked, or a failure: <see cref="FailureKind.Unavailable"/> if it did not
-	/// answer, or <see cref="FailureKind.Unexpected"/> if it answered with an error.
+	/// answer, or <see cref="FailureKind.Unexpected"/> if it answered with an error or something that can't be read.
 	/// </returns>
 	public static Task<Result<string>> EndpointsAsync(Uri relay, CancellationToken ct) =>
 		AskAsync(relay, "home's address", ct).BindAsync(x => x.Text());
@@ -58,12 +59,26 @@ public static partial class Relay
 	private static Task<Result<Answer>> AskAsync(Uri address, string what, CancellationToken ct) =>
 		R.TryAsync(async () =>
 		{
-			using var response = await Client.GetAsync(address, ct);
-			return new Answer(what, response.StatusCode, await response.Content.ReadAsStringAsync(ct));
+			try
+			{
+				using var response = await Client.GetAsync(address, ct);
+
+				// not as a string, which would use whatever encoding the relay names
+				var body = Encoding.ASCII.GetString(await response.Content.ReadAsByteArrayAsync(ct));
+				return R.Wrap(new Answer(what, response.StatusCode, body));
+			}
+			catch (HttpRequestException e) when (e.HttpRequestError
+				is HttpRequestError.InvalidResponse or HttpRequestError.ConfigurationLimitExceeded)
+			{
+				// it did answer, so the tunnel is up. The exception is left out, because it can repeat what was sent
+				return R.Fail("The relay's answer could not be read when it was asked for {What}", what)
+					.WithKind(FailureKind.Unexpected);
+			}
 		})
 			.MapFailureAsync(x => R
 				.Fail("The relay could not be asked for {What}: {Reason}", what, x.ToString())
-				.WithKind(FailureKind.Unavailable));
+				.WithKind(FailureKind.Unavailable))
+			.BindAsync(x => x);
 
 	[GeneratedRegex(@"^[0-9]{1,5}(\.[0-9]{1,5}){2}(-[0-9A-Za-z.]{1,30})?\z")]
 	private static partial Regex VersionPattern();
