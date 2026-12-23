@@ -286,7 +286,7 @@ public sealed class SiteTests : IAsyncLifetime
 		Assert.Matches("data-copy=\"a(\\+|&#43;|&#x2B;)b/c=\"", shown[$"/zones/{zone.Id}/settings"]);
 		Assert.Contains("Set up at Hetzner", shown[$"/zones/{zone.Id}/settings"]);
 		Assert.DoesNotContain("Set up at", shown[$"/zones/{zone.Id}"]); // it has a link to them instead (#94)
-		Assert.Contains($"needs setting up: see <a class=\"alert-link\" href=\"/zones/{zone.Id}/settings\"", shown[$"/zones/{zone.Id}"]);
+		Assert.Contains($"set up yet, see <a class=\"alert-link\" href=\"/zones/{zone.Id}/settings\"", shown[$"/zones/{zone.Id}"]);
 		Assert.Contains("the old file", shown[$"/zones/{zone.Id}/history/1"]);
 		Assert.Contains("BIND not told yet", shown["/"]);
 		Assert.Contains("BIND has not been told yet", shown[$"/zones/{zone.Id}"]);
@@ -496,7 +496,7 @@ public sealed class SiteTests : IAsyncLifetime
 	public void A_Provider_Has_A_Tick_By_Its_Steps_Only_When_It_Is_Up_To_Date(bool upToDate)
 	{
 		// Arrange
-		var setup = new ProviderSetup("Hetzner", Open: !upToDate, upToDate, M.None, [], new("Make a new key", "/key"));
+		var setup = new ProviderSetup("Hetzner", upToDate ? M.None : "See", upToDate, M.None, [], new("Make a new key", "/key"));
 		var page = new SettingsPage(new("Settings", "/settings", "Save", "/", []), Pending: false, [setup]);
 
 		// Act

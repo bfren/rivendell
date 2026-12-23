@@ -305,7 +305,7 @@ cp -p /tmp/conf.json ssl/conf.json
     Assert-That 'and so can Hetzner, with nothing to fill in' ($saved -match 'robotns2.second-ns.de') $saved
     $saved = Send-Form '/zones/new' @{ name = 'example.com'; providers = '1' }
     Assert-That 'BIND loads a new zone' ($saved -match 'example.com' -and $saved -notmatch 'BIND has not been told yet') $saved
-    Assert-That 'and its page says that the provider needs setting up' ($saved -match 'Pretend needs setting up') $saved
+    Assert-That 'and its page says where to set the provider up' ($saved -match 'If Pretend isn') $saved
     $paste = Get-ZoneSettings
     $keyName = [regex]::Match($paste, 'data-copy="([0-9a-f-]{36}\.example\.com)"').Groups[1].Value
     $secret = [regex]::Match($paste, 'data-copy="([A-Za-z0-9+/]{43}=)"').Groups[1].Value

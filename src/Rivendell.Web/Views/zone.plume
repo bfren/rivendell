@@ -14,9 +14,9 @@
         {~@ each problem in page.Problems ~}
         <div class="alert alert-danger" role="alert">{~ problem ~}</div>
         {~@ /each ~}
-        {~@ each provider in page.NeedSetup ~}
+        {~@ each notice in page.Notices ~}
         <div class="alert alert-warning" role="alert">
-            <div>{~ provider ~} needs setting up: see <a class="alert-link" href="{~ page.SettingsUrl ~}">Settings</a>.</div>
+            <div>{~ notice ~} see <a class="alert-link" href="{~ page.SettingsUrl ~}">Settings</a>.</div>
         </div>
         {~@ /each ~}
         Serial {~ page.Serial ~} · Default TTL {~ page.DefaultTtl ~} · Served by {~ page.Providers ~}

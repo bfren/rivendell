@@ -15,8 +15,8 @@ namespace Rivendell.App;
 /// How to set a zone up at one of its providers.
 /// </summary>
 /// <param name="Provider">The provider's name.</param>
-/// <param name="Open">
-/// Whether to show the steps at once, because the provider doesn't serve the zone yet or was refused.
+/// <param name="Notice">
+/// Why to look at the steps, for the zone's page to put before a link to them, or <c>None</c> if there is no need to.
 /// </param>
 /// <param name="UpToDate">Whether every nameserver of the provider is green, and nothing is wrong with its key.</param>
 /// <param name="Refusal">Why home BIND last refused the provider, and what to do about it.</param>
@@ -24,11 +24,18 @@ namespace Rivendell.App;
 /// <param name="KeyUrl">The form that makes a new key.</param>
 public sealed record ProviderSetup(
 	string Provider,
-	bool Open,
+	Maybe<string> Notice,
 	bool UpToDate,
 	Maybe<string> Refusal,
 	ImmutableArray<SetupStep> Steps,
-	PageLink KeyUrl);
+	PageLink KeyUrl)
+{
+	/// <summary>
+	/// Gets a value indicating whether to show the steps at once.
+	/// </summary>
+	public bool Open =>
+		Notice is Some<string>;
+}
 
 /// <summary>
 /// One thing to do.
@@ -134,17 +141,18 @@ public static class ProviderSetups
 	{
 		var (provider, key) = chosen;
 		var problem = KeyProblem(zone, chosen, primary);
-		var serves = Serves(provider, seen);
 		var refused = log.Match(
 			fFail: _ => M.None,
 			fOk: entries => TransferLog.LastRefusal(
 				entries, zone.Name, chosen, shared, IsCurrent(zone, provider, seen)));
 		// a provider that can't use its key still serves the zone until it next changes, so that says nothing
-		var open = problem is Some<string> || refused is Some<TransferEntry> || !serves;
+		Maybe<string> notice = problem is Some<string> ? $"{provider.Name} needs setting up:"
+			: refused is Some<TransferEntry> ? $"Home refused {provider.Name}:"
+			: Unserved(provider, seen);
 		return new(
 			provider.Name,
-			open,
-			UpToDate: !open && StatusView.IsUpToDate(zone, provider, seen),
+			notice,
+			UpToDate: notice is None && StatusView.IsUpToDate(zone, provider, seen),
 			// a problem with the key here is why it was refused, and says what to do
 			Refusal: problem is Some<string>
 				? M.None
@@ -270,11 +278,17 @@ public static class ProviderSetups
 				[new("Command", $"./rv provider {who}".TrimEnd())]);
 	}
 
-	// any serial will do: a provider that is only out of date has been set up
-	private static bool Serves(Provider provider, Maybe<Observation> seen) =>
-		seen.IsSomeAnd(x => provider.NsAddresses.Any(address => x.Nameservers
-			.GetValueOrNone(address)
-			.IsSomeAnd(found => found.IsOkAnd(serial => serial is Some<uint>))));
+	// any serial will do: a provider that is only out of date has been set up. One that couldn't be checked may have been
+	// set up long ago, and someone told that it wasn't could replace a key that works (#94)
+	private static Maybe<string> Unserved(Provider provider, Maybe<Observation> seen)
+	{
+		var answers = seen
+			.Map(x => provider.NsAddresses.FilterMap(address => x.Nameservers.GetValueOrNone(address)).Values().ToArray())
+			.UnwrapOr([]);
+		return answers.Any(x => x is Some<uint>) ? M.None
+			: answers.Length > 0 ? $"{provider.Name} needs setting up:"
+			: $"If {provider.Name} isn't set up yet,";
+	}
 
 	// one address is enough, because the provider copies the zone once and then shares it out. What was seen before the
 	// last change says nothing about it

@@ -79,15 +79,15 @@ public class ProviderSetupTests
 	}
 
 	[Theory]
-	[InlineData("serves", false, true)]
-	[InlineData("one is behind", false, false)] // the same as its mark under Status
-	[InlineData("out of date", false, false)] // it has been set up
-	[InlineData("not served", true, false)]
-	[InlineData("no answer", true, false)]
-	[InlineData("not checked", true, false)]
+	[InlineData("serves", "", true)]
+	[InlineData("one is behind", "", false)] // the same as its mark under Status
+	[InlineData("out of date", "", false)] // it has been set up
+	[InlineData("not served", "Hetzner needs setting up:", false)]
+	[InlineData("no answer", "If Hetzner isn't set up yet,", false)] // it may have been, long ago
+	[InlineData("not checked", "If Hetzner isn't set up yet,", false)]
 	public async Task The_Steps_Are_Open_Until_The_Provider_Serves_The_Zone_And_Ticked_Once_It_Is_Up_To_Date(
 		string found,
-		bool open,
+		string notice,
 		bool ticked)
 	{
 		// Arrange
@@ -118,8 +118,8 @@ public class ProviderSetupTests
 		var page = (await ZonePages.ViewAsync(zone.Id, fixture.Editor, Ct)).AssertOk();
 
 		// Assert: the steps are on another page, so the zone's own says when they are needed (#94)
-		Assert.Equal((open, ticked), (setup.Open, setup.UpToDate));
-		Assert.Equal(open ? ["Hetzner"] : [], page.NeedSetup);
+		Assert.Equal((notice.Length > 0, ticked), (setup.Open, setup.UpToDate));
+		Assert.Equal(notice.Length > 0 ? [notice] : [], page.Notices);
 		Assert.Equal($"/zones/{zone.Id}/settings", page.SettingsUrl);
 	}
 
@@ -159,7 +159,7 @@ public class ProviderSetupTests
 		var refusal = page.Setups[0].Refusal.AssertSome();
 		Assert.Contains(expected, refusal);
 		Assert.Contains("2026-12-19 12:00:00Z", refusal);
-		Assert.Equal([chosen.Provider.Name], editing.NeedSetup);
+		Assert.Equal([$"Home refused {chosen.Provider.Name}:"], editing.Notices);
 	}
 
 	// after a new key is made, the provider goes on serving its old copy until that expires, but can't get a new one
@@ -366,6 +366,7 @@ public class ProviderSetupTests
 		// Assert
 		Assert.Equal((0, 1), (noFolder.AssertOk(), added.AssertOk()));
 		Assert.Contains("old-key", Assert.Single(before.Setups[0].Steps).Text);
+		Assert.Equal("Hetzner needs setting up:", before.Setups[0].Notice.AssertSome());
 		Assert.Equal((true, false), (before.Setups[0].Open, before.Setups[0].UpToDate)); // although it still answers
 		Assert.Single(unread);
 		Assert.Empty(log);
