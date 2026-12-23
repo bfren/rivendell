@@ -16,5 +16,6 @@ COPY deploy/relay/relay/ /
 COPY Version /tmp/
 RUN apk add --no-cache bind-tools \
     && chmod +x /srv/address/cgi-bin/index.cgi \
+    && install -m 644 /tmp/Version /srv/address/version \
     && BF_IMAGE=rivendell-relay BF_VERSION="$(cat /tmp/Version)" bf-install
 ENV CHECK_EVERY=5min

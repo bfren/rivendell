@@ -36,6 +36,7 @@ check() {
     problems=0
     warnings=0
     unknown=0
+    waiting=
     check_files
     if check_running; then
         check_tunnel
@@ -99,8 +100,9 @@ check_tunnel() {
             return
         fi
         last=$(echo "$shaken" | awk '{ print $2; exit }')
+        [ "${last:-0}" = 0 ] || break
         # home calls the remote when it starts, which can take a few seconds
-        [ "${last:-0}" = 0 ] && [ $tries -lt 10 ] || break
+        [ $tries -lt 10 ] || wait_for_home || break
         tries=$((tries + 1))
         sleep 1
     done
@@ -120,9 +122,22 @@ check_tunnel() {
     fi
 }
 
+# Only home can start the tunnel. If the relay restarts, home goes on using the old connection until it notices that
+# nothing comes back, which can take two minutes. So nothing is wrong until the relay has been up for three (#116).
+wait_for_home() {
+    [ $end = relay ] || return 1
+    case "$(docker compose ps --format '{{.Status}}' relay)" in
+        "Up "*second* | "Up About a minute"* | "Up 2 minutes"*) ;;
+        *) return 1 ;;
+    esac
+    [ -n "$waiting" ] || echo "note:    relay has only just started, so this is waiting for home, for up to three
+         minutes. If you are upgrading, upgrade home now."
+    waiting=yes
+}
+
 check_remote() {
-    # BIND answers this about itself, whatever zones it has
-    ask_home CH TXT version.bind || return
+    # BIND answers this about itself, whatever zones it has. At home it starts after the tunnel
+    while ask_home CH TXT version.bind || return; [ -z "$answer" ] && wait_for_home; do sleep 1; done
     if [ -n "$answer" ]; then
         good "home answers"
     else
@@ -205,6 +220,7 @@ END
 upgrade() {
     [ -n "$1" ] || stop "Say which version, such as: ./rv upgrade 0.3.0
 They are listed here: https://github.com/bfren/rivendell/releases"
+    [ "$role" = remote ] || remote_first "${1#v}"
     image=quay.io/bfren/rivendell-setup:${1#v}
     fetch "$image" || stop "There is no version ${1#v}, or it couldn't be downloaded. Nothing has been changed."
     images=$(docker run --rm "$image" images "$role") ||
@@ -226,6 +242,24 @@ $back"
 $back"
     echo
     exec ./rv check # the new one
+}
+
+# Home connects as soon as it starts, so upgrading it last leaves nothing to wait for (#116). Just after the remote's
+# upgrade the tunnel can be down until home restarts, so no answer mustn't stop this
+remote_first() {
+    # Compose can write warnings first, such as about docker-compose.override.yml
+    found=$(docker compose exec -T app wget -T 5 -qO- http://10.18.7.1:8080/version 2>&1 < /dev/null | tail -n 1)
+    case "$found" in
+        *" 404 "*) found="a version that is too old to say which it is" ;;
+        [0-9]*.[0-9]*.[0-9]*)
+            [ "$(printf '%s\n' "$found" "$1" | sort -V | head -n 1)" != "$1" ] || return 0 ;;
+        *)
+            echo "note:    the remote didn't say which version it has. If you haven't upgraded it yet, do that next."
+            return 0 ;;
+    esac
+    stop "You need to upgrade the remote first. It has $found. Run this there, and then here again:
+    ./rv upgrade $1
+Nothing has been changed."
 }
 
 fetch() { docker image inspect "$1" > /dev/null 2>&1 || docker pull "$1"; }

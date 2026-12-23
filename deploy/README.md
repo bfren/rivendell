@@ -322,16 +322,22 @@ Compose restarts them with it. A reboot needs nothing.
 
 ## Upgrading
 
-Do this on both machines, in Rivendell's folder. The [releases](https://github.com/bfren/rivendell/releases) say what has
-changed:
+Do this on the **remote first**, and then at **home**, in Rivendell's folder. The
+[releases](https://github.com/bfren/rivendell/releases) say what has changed:
 
 ```sh
 ./rv upgrade 0.4.1
 ```
 
 It gets the new images first, so if that fails, nothing has changed. Then it stops Rivendell, backs up, replaces the
-files, starts the new version and checks it. Your providers go on answering for your domains meanwhile. The first machine
-may say that the tunnel is down until the other one is done, so end with this:
+files, starts the new version and checks it. Your providers go on answering for your domains meanwhile.
+
+Only home can start the tunnel, and it does that as soon as it starts, so upgrading it last leaves nothing to wait for.
+The remote's check waits for home for up to three minutes. Upgrade home meanwhile. If the remote says that the tunnel is
+down, go on with home anyway. Home asks the remote for its version, and stops before changing anything if the remote
+needs upgrading first.
+
+End with this:
 
 - **Remote, terminal:** `./rv check example.com`, with one of your domains. It must say `home answers for example.com`.
 - **Home, terminal:** `./rv check`
