@@ -12,6 +12,10 @@ All notable changes to Rivendell are listed here. The format follows [Keep a Cha
 - On a zone's **History** page, "Current" is beside the serial ([#103](https://github.com/bfren/rivendell/issues/103)).
 - **View zone file** is now called **AXFR**.
 
+### Fixed
+
+- When the remote's address has changed, `./rv check` says that the button for a new key is in the zone's settings, where it is now ([#105](https://github.com/bfren/rivendell/issues/105)).
+
 ## [0.3.0] - 2026-12-23
 
 ### Added

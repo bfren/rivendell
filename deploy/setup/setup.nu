@@ -273,8 +273,8 @@ def check_home []: nothing -> list<string> {
         $found ++= ["REMOTE_IP in .env is empty. Run 'home' again."]
     } else if $now != null and $address != $now {
         $found ++= [$"REMOTE_IP in .env is ($address), but the tunnel goes to ($now).
-         Run 'home' again, then docker compose up -d --wait. Then make a new key for each zone at Hetzner, on the zone's
-         page: the name of the old one has the old address in it."]
+         Run 'home' again, then docker compose up -d --wait. Then make a new key for each zone at Hetzner, in the
+         zone's settings: the name of the old one has the old address in it."]
     }
 
     # the app leaves out a provider that it has no key for, and says so in a comment
