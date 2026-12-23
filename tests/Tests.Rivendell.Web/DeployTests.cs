@@ -65,6 +65,21 @@ public class DeployTests
 		);
 	}
 
+	// The app would find no log, and so never say why a provider was refused (#76). Its time must be the same everywhere.
+	[Fact]
+	public void BIND_Writes_The_Log_That_The_App_Reads()
+	{
+		// Arrange
+		var folder = Regex.Match(Read("deploy/primary/docker-compose.yml"), @"\./v/bind:(\S+)").Groups[1].Value;
+
+		// Act
+		var conf = Read("deploy/primary/named.conf");
+
+		// Assert
+		Assert.Contains($"file \"{new BindPaths(folder).LogPath}\" versions 1 ", conf);
+		Assert.Contains("print-time iso8601-utc;", conf);
+	}
+
 	private static string Read(string path) =>
 		File.ReadAllText(Path.Combine(AppContext.BaseDirectory, path));
 }

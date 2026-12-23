@@ -12,6 +12,7 @@
       - Caddy and bfren/caddy-proxy reach the app, which refuses a user name that a browser sent;
       - a zone added only through the app, with a key that the app made, is copied by a provider, which is told of a
         change;
+      - the zone's page says why the provider was refused, until it copies the zone;
       - the app sees that both home and the provider are up to date;
       - nobody else gets an answer, and a provider without the key gets no zone;
       - the tunnel reaches nothing at home but BIND;
@@ -261,6 +262,9 @@ cp -p /tmp/conf.json ssl/conf.json
     function Send-Form([string] $Path, [hashtable] $Form) {
         (Invoke-WebRequest "$base$Path" -Method Post -Body $Form -Headers $user -SkipHttpErrorCheck).Content
     }
+    function Get-ZonePage {
+        [Net.WebUtility]::HtmlDecode((Invoke-WebRequest "$base/zones/1" -Headers $user -SkipHttpErrorCheck).Content)
+    }
     $saved = Send-Form '/providers/new' @{
         kind = 'Other'; name = 'Pretend'; nameservers = 'ns1.example.net'; 'ns-addresses' = $provider
         'transfer-ips' = $provider; 'notify-ips' = $provider
@@ -318,10 +322,17 @@ docker run --rm -v /data/named:/rivendell $setupImage check 2>&1 || true
     Invoke-In 'check-provider' "dig +tries=1 +time=3 @$remote AXFR example.com || true" | Out-Null
     $told = Invoke-In 'check-home' $check
     Assert-That 'check finds a provider that uses no key' ($told -match "at $([regex]::Escape($provider)) asked for example.com without a key") $told
+    $page = Get-ZonePage
+    Assert-That "and so does the zone's page" ($page -match 'Home refused Pretend at .* without a key') $page
     Invoke-In 'check-provider' "${axfr}:strange-key:$unused || true; ${axfr}:${unusedName}:$unused || true" | Out-Null
     $told = Invoke-In 'check-home' $check
     Assert-That 'check names a key that home does not have' ($told -match 'uses the key name strange-key,') $told
     Assert-That 'check names a key that Rivendell does not use' ($told -match "with the key $([regex]::Escape($unusedName)), but Rivendell") $told
+    $page = Get-ZonePage
+    Assert-That "and so does the zone's page" ($page -match "Home refused Pretend at .* with the key $([regex]::Escape($unusedName)),") $page
+    Invoke-In 'check-provider' "${axfr}:${keyName}:$unused || true" | Out-Null
+    $page = Get-ZonePage
+    Assert-That "the zone's page finds a wrong secret" ($page -match "wrong secret for the key $([regex]::Escape($keyName))") $page
 
     Write-Host '== The provider' -ForegroundColor Cyan
     $tsig = "key ""$keyName"" { algorithm hmac-sha256; secret ""$secret""; };"
@@ -346,6 +357,8 @@ chmod +x /www/cgi-bin/ntfy
 httpd -p 80 -h /www
 "@ | Out-Null
     Wait-For 'the provider copies the zone' 'check-provider' "dig +short @$provider SOA example.com" 'ns1.example.net'
+    $page = Get-ZonePage
+    Assert-That "the zone's page forgets the refusal" ($page -match 'Set up at Pretend' -and $page -notmatch 'Home refused Pretend at') $page
     Send-Form '/zones/1/records/new' @{ type = 'A'; name = 'www'; data = '192.0.2.1'; ttl = '300' } | Out-Null
     # it would look by itself only after the SOA refresh time, an hour
     Wait-For 'the provider is told of a change, and copies it' 'check-provider' "dig +short @$provider www.example.com" '192.0.2.1' 30
