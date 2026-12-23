@@ -9,18 +9,23 @@ Follow the steps in [deploy/README.md](deploy/README.md).
 
 ## Upgrade
 
-Choose a version from the [releases](https://github.com/bfren/rivendell/releases), which say what has changed. In
-Rivendell's folder, run this on the **remote first**, and then at **home**, with that version in place of `VERSION`:
+Choose a version from the [releases](https://github.com/bfren/rivendell/releases), which say what has changed. Do these
+in Rivendell's folder on each machine, the remote first, with that version in place of `VERSION`:
 
-```sh
-./rv upgrade VERSION
-```
+1. **Remote, terminal:**
 
-It backs up, changes to the new version, starts it and checks it. Your providers go on answering for your domains
-meanwhile. At the end, the remote's check waits for home for up to three minutes, so upgrade home while it does.
+   ```sh
+   ./rv upgrade VERSION
+   ```
 
-[Upgrading](deploy/README.md#upgrading) has the rest: what to check afterwards, how to go back, and what to do first
-from 0.2.0 or earlier.
+   At the end, its check waits for home for up to three minutes. Go on to the next step meanwhile, even if it says that
+   the tunnel is down.
+2. **Home, terminal:** the same command. It ends with a check, which must say `Everything here works`.
+3. **Remote, terminal:** `./rv check example.com`, with one of your domains. It must say
+   `home answers for example.com`.
+
+Your providers go on answering for your domains meanwhile. See also
+[what an upgrade replaces](deploy/README.md#what-it-replaces) and [how to go back](deploy/README.md#going-back).
 
 ## Layout
 
@@ -100,9 +105,9 @@ build. GitHub runs it on every pull request.
 This runs both ends of the tunnel from the files in `deploy/`, with a pretend provider, and tests them. Docker must be
 able to run privileged containers. `-NoBuild` uses the images that are already there.
 
-GitHub runs it on a pull request that changes `deploy/`, `overlay/`, `Dockerfile`, `.dockerignore`, `Version` or the script,
-and on `main` when `src/` or `Directory.Packages.props` changes too, unless a pull request's check has passed on the same files. It isn't a required
-check, so look at its result before merging.
+GitHub runs it on a pull request that changes `deploy/`, `overlay/`, `Dockerfile`, `.dockerignore`, `Version` or the
+script, and on `main` when `src/` or `Directory.Packages.props` changes too, unless a pull request's check has passed on
+the same files. It isn't a required check, so look at its result before merging.
 
 ## Vendored front-end files
 

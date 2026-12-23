@@ -3,7 +3,7 @@
 Everything needed to run Rivendell on two machines: one at home, and a remote one with a public IPv4 address, such as a
 cloud server. [docs/design.md](../docs/design.md) §3 says why it is like this.
 
-**Already running it?** Go to [Upgrading](#upgrading).
+**Already running it?** See how to [upgrade](../README.md#upgrade).
 
 On both machines, everything goes in one folder, and a helper there, `./rv`, makes the files and checks them. It never
 replaces a key or a setting, so you can stop it with Ctrl+C and run it again. These steps use `/data/rivendell`, but any
@@ -324,35 +324,11 @@ Compose restarts them with it. A reboot needs nothing.
 
 ## Upgrading
 
-The [releases](https://github.com/bfren/rivendell/releases) say what has changed. Do these in Rivendell's folder, the
-remote first. From 0.2.0 or earlier, do [this](#from-020-or-earlier) before you start.
+The steps are in the [main README](../README.md#upgrade).
 
-1. **Remote, terminal:**
-
-   ```sh
-   ./rv upgrade 0.4.1
-   ```
-
-   At the end, its check waits for home for up to three minutes. Go on to the next step meanwhile, even if it says that
-   the tunnel is down.
-2. **Home, terminal:** the same command. It ends with a check, which must say `Everything here works`.
-3. **Remote, terminal:** `./rv check example.com`, with one of your domains. It must say
-   `home answers for example.com`.
-
-On each machine it gets the new images first, so if that fails, nothing has changed. Then it stops Rivendell, backs up,
-replaces the files, starts the new version and checks it. Your providers go on answering for your domains meanwhile.
-
-The remote goes first because only home can start the tunnel, and it does that as soon as it starts. Home asks the
-remote for its version, and stops before changing anything if the remote needs upgrading first.
-
-### From 0.2.0 or earlier
-
-`./rv` can't upgrade these yet. On each machine, run this in Rivendell's folder before its `./rv upgrade`:
-
-```sh
-docker run --rm -it --network host -v "$PWD:/rivendell" \
-    quay.io/bfren/rivendell-setup:0.4.1 upgrade
-```
+On each machine, `./rv upgrade` gets the new images first, so if that fails, nothing has changed. Then it stops
+Rivendell, backs up, replaces the files, starts the new version and checks it. Home stops before changing anything if the
+remote needs upgrading first.
 
 ### What it replaces
 
@@ -375,12 +351,11 @@ yours:
 ```sh
 docker compose down
 sudo mv v v.failed
-sudo cp -a backups/2026-01-31-120000-0.2.0/. .
+sudo cp -a backups/2026-01-31-120000-0.4.0/. .
 docker compose up -d --wait
 ```
 
-Changes made in Rivendell since then are lost. For the first upgrade from 0.2.0, also put back the files that end in
-`.old`, because they were replaced before the backup.
+Changes made in Rivendell since then are lost.
 
 The backups have your keys in them, and only root can read them. Delete old ones when you no longer need them. They are on
 the same disk, so they don't replace those in [Backups](#backups).

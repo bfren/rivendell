@@ -10,7 +10,7 @@ All notable changes to Rivendell are listed here. The format follows [Keep a Cha
 
 ### Changed
 
-- [Upgrading](deploy/README.md#upgrading) says to upgrade the remote first and then home, which leaves nothing to wait for ([#116](https://github.com/bfren/rivendell/issues/116)).
+- The steps to [upgrade](README.md#upgrade) say to upgrade the remote first and then home, which leaves nothing to wait for ([#116](https://github.com/bfren/rivendell/issues/116)).
 
 ### Fixed
 
