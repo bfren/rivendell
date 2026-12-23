@@ -83,6 +83,9 @@ internal static partial class Views
 	[Template("import")]
 	private static partial Html ImportBody(ImportPage page);
 
+	[Template("logo")]
+	private static partial Html Logo();
+
 	[Template("no-user")]
 	public static partial Html NoUser();
 

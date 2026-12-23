@@ -122,11 +122,25 @@ public sealed class SiteTests : IAsyncLifetime
 				["/lib/outfit/Outfit-SemiBold.woff2"] = "font/woff2",
 				["/lib/tabler/tabler.min.css"] = "text/css",
 				["/lib/tabler/tabler.min.js"] = "text/javascript",
-				["/logo.svg"] = "image/svg+xml",
 				["/site.css"] = "text/css",
 				["/site.js"] = "text/javascript",
 			},
 			types);
+	}
+
+	// a browser draws the page without waiting for an image, so a logo in a file of its own flickers on every page (#95)
+	[Fact]
+	public async Task The_Logo_Is_In_The_Page()
+	{
+		// Arrange
+		using var client = await StartAsync();
+
+		// Act
+		var page = await client.GetStringAsync("/", Ct);
+
+		// Assert
+		Assert.Matches("<a class=\"navbar-brand[^>]*>\\s*<svg [^>]*role=\"img\" aria-label=\"Rivendell\"", page);
+		Assert.DoesNotContain("<img", page);
 	}
 
 	[Fact]

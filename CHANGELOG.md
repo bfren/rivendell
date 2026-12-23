@@ -19,6 +19,7 @@ All notable changes to Rivendell are listed here. The format follows [Keep a Cha
 ### Fixed
 
 - `./rv check` no longer takes home for the remote if there is a `.env`, and so says that the tunnel is down when it isn't ([#88](https://github.com/bfren/rivendell/issues/88)).
+- The logo no longer flickers when a page loads, because it is in the page and not in a file of its own ([#95](https://github.com/bfren/rivendell/issues/95)).
 
 ## [0.2.0] - 2026-12-23
 
