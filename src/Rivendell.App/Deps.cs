@@ -108,6 +108,7 @@ public static class Deps
 			Publish: publish,
 			Seen: seen,
 			Transfers: ct => TransferLogFile.ReadAsync(paths, ct),
+			HomeAddress: ct => Db.ReadAsync(db, tx => HomeIpStore.LastAsync(tx, ct), ct),
 			MakeSecret: MakeSecret,
 			PrimaryAddress: settings.PrimaryAddress);
 	}

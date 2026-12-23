@@ -15,6 +15,20 @@ namespace Rivendell.Data;
 public static class HomeIpStore
 {
 	/// <summary>
+	/// Return the last address that was seen.
+	/// </summary>
+	/// <param name="tx">The transaction.</param>
+	/// <param name="ct">Cancellation token.</param>
+	/// <returns>The address, or <c>None</c> if there is none, or a failure if it can't be read.</returns>
+	public static Task<Result<Maybe<IPAddress>>> LastAsync(SqliteTransaction tx, CancellationToken ct) =>
+		Sql.TryAsync(async () =>
+		{
+			var last = await tx.QueryAsync(
+				"SELECT value FROM setting WHERE key = 'home.ipv4'", row => R.Wrap(row.GetString(0)), ct);
+			return last.Map(x => x.FirstOrNone().Bind(y => M.Parse<IPAddress>(y, CultureInfo.InvariantCulture)));
+		});
+
+	/// <summary>
 	/// Save the address that has just been seen in place of the last one.
 	/// </summary>
 	/// <param name="tx">The transaction.</param>
@@ -29,8 +43,7 @@ public static class HomeIpStore
 		CancellationToken ct) =>
 		Sql.TryAsync(async () =>
 		{
-			var last = await tx.QueryAsync(
-				"SELECT value FROM setting WHERE key = 'home.ipv4'", row => R.Wrap(row.GetString(0)), ct);
+			var last = await LastAsync(tx, ct);
 			await tx.ExecuteAsync(
 				"""
 				INSERT INTO setting (key, value) VALUES ('home.ipv4', $address), ('home.ip.checked_at', $now)
@@ -40,6 +53,6 @@ public static class HomeIpStore
 				("$address", address.ToString()),
 				("$now", Sql.FormatTime(now)));
 
-			return last.Map(x => x.FirstOrNone().Bind(y => M.Parse<IPAddress>(y, CultureInfo.InvariantCulture)));
+			return last;
 		});
 }

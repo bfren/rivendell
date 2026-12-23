@@ -2,6 +2,7 @@
 // Copyright (c) bfren - licensed under https://mit.bfren.dev/2026
 
 using System.Collections.Immutable;
+using System.Net;
 using Rivendell.Domain;
 using Wrap;
 using Wrap.Extensions;
@@ -38,6 +39,16 @@ public static class RecordForm
 	// the address when the form was opened, to tell whether it has been edited since
 	private const string Opened =
 		"opened";
+
+	// the address and TTL that were there when DDNS was ticked, and the address it filled in, or empty if it isn't ticked
+	private const string TypedData =
+		"typed-data";
+
+	private const string TypedTtl =
+		"typed-ttl";
+
+	private const string FilledIn =
+		"filled-in";
 
 	private const string Comment =
 		"comment";
@@ -79,8 +90,10 @@ public static class RecordForm
 		CancellationToken ct) =>
 		from zone in deps.Zone(zoneId, ct)
 		from start in Start(zone, recordId).AsTask()
+		from home in deps.HomeAddress(ct)
+		let filled = WithHomeAddress(start, start.With(values), home)
 		let focus = values.Values.IsEmpty // when a field loads the form again, the cursor stays in that field
-		from page in PageAsync(zone, recordId, WithDdnsTtl(start, start.With(values)), [], focus, deps, ct)
+		from page in PageAsync(zone, recordId, filled, [], focus, deps, ct)
 		select page;
 
 	/// <summary>
@@ -160,8 +173,9 @@ public static class RecordForm
 		CancellationToken ct) =>
 		from type in TypeOf(zone, recordId, values).AsTask()
 		from pending in deps.Pending(ct)
+		from home in deps.HomeAddress(ct)
 		let own = refused.Where(x => x.RecordId.Match(fNone: () => true, fSome: id => id == recordId))
-		let form = Build(zone, recordId, type, values).With(own)
+		let form = Build(zone, recordId, type, values, home).With(own)
 		let seen = deps.Seen(zone.Id)
 		from setups in ProviderSetups.AllAsync(zone, seen, deps, ct)
 		select ZonePages.Page(
@@ -207,20 +221,56 @@ public static class RecordForm
 					.. Fields(x.Data),
 					(Opened, x.Data is A ? RDataText.Render(x.Data) : ""),
 				]));
-
-		static FormValues From(params IEnumerable<(string Key, string Value)> values) =>
-			new(values.ToImmutableDictionary(x => x.Key, x => x.Value));
 	}
 
-	// when DDNS has just been ticked, unless another TTL was chosen first or it is shorter already
-	private static FormValues WithDdnsTtl(FormValues start, FormValues values) =>
-		values[Type] is "A" or "" // a saved record's form doesn't send its type, and only an A record has the box
-		&& values[ProblemField.Ddns] == Form.Ticked
-		&& start[ProblemField.Ddns] != Form.Ticked
-		&& values[ProblemField.Ttl] == start[ProblemField.Ttl]
-		&& values.Number<uint>(ProblemField.Ttl).IsOkAnd(x => x > RecordTtl.Ddns)
-			? new(values.Values.SetItem(ProblemField.Ttl, Form.Text(RecordTtl.Ddns)))
+	private static FormValues From(params IEnumerable<(string Key, string Value)> values) =>
+		new(values.ToImmutableDictionary(x => x.Key, x => x.Value));
+
+	// ticking DDNS fills in home's address and a short TTL, and unticking it, or choosing a type that doesn't have the
+	// box, puts back what was there (#102). A record that had it already is left alone: what it had before is not known
+	private static FormValues WithHomeAddress(FormValues start, FormValues values, Maybe<IPAddress> home)
+	{
+		var ticked =
+			values[Type] is "A" or "" // a saved record's form doesn't send its type, and only an A record has the box
+			&& values[ProblemField.Ddns] == Form.Ticked
+			&& start[ProblemField.Ddns] != Form.Ticked;
+		var filled = values[TypedTtl].Length > 0;
+
+		return ticked && !filled ? values.With(Fill())
+			: !ticked && filled ? values.With(PutBack())
 			: values;
+
+		FormValues Fill()
+		{
+			var address = home.Match(fNone: () => values[ProblemField.Data].Trim(), fSome: x => x.ToString());
+			return From(
+				(TypedData, values[ProblemField.Data]),
+				(TypedTtl, values[ProblemField.Ttl]),
+				(FilledIn, address),
+				(ProblemField.Data, address),
+				(ProblemField.Ttl, SuggestedTtl(start, values)));
+		}
+
+		// what was changed after ticking the box is kept
+		FormValues PutBack() =>
+			From(
+				(ProblemField.Data, values[ProblemField.Data].Trim() == values[FilledIn]
+					? values[TypedData]
+					: values[ProblemField.Data]),
+				(ProblemField.Ttl, values[ProblemField.Ttl] == Form.Text(RecordTtl.Ddns)
+					? values[TypedTtl]
+					: values[ProblemField.Ttl]),
+				(TypedData, ""),
+				(TypedTtl, ""),
+				(FilledIn, ""));
+	}
+
+	// unless another TTL was chosen first or it is shorter already
+	private static string SuggestedTtl(FormValues start, FormValues values) =>
+		values[ProblemField.Ttl] == start[ProblemField.Ttl]
+		&& values.Number<uint>(ProblemField.Ttl).IsOkAnd(x => x > RecordTtl.Ddns)
+			? Form.Text(RecordTtl.Ddns)
+			: values[ProblemField.Ttl];
 
 	private static (string Key, string Value)[] Fields(RData data) =>
 		data switch
@@ -242,9 +292,16 @@ public static class RecordForm
 				[(ProblemField.Data, RDataText.Render(data))],
 		};
 
-	private static FormModel Build(Zone zone, long recordId, string type, FormValues values)
+	private static FormModel Build(
+		Zone zone,
+		long recordId,
+		string type,
+		FormValues values,
+		Maybe<IPAddress> home)
 	{
 		var url = Links.Record(zone.Id, recordId);
+		// loading the form of a saved record that uses DDNS would tick the box again, as browsers don't send an empty one
+		var ddnsUrl = zone.Records.Any(x => x.Id == recordId && x.Ddns is Some<string>) ? M.None : M.Wrap(url);
 		return new(
 			recordId == NewId ? "Add a record" : $"Edit the {type} record",
 			url,
@@ -262,7 +319,7 @@ public static class RecordForm
 				},
 				Form.Ttl(ProblemField.Ttl, "TTL", values[ProblemField.Ttl]) with { Width = 4 },
 				.. WholeSetField(zone, recordId, type, values),
-				.. DataFields(type, url, values),
+				.. DataFields(type, ddnsUrl, home is Some<IPAddress>, values),
 				new(Comment, "Comment", FieldKind.Text, values[Comment]) { Hint = "Never published." },
 			])
 		{
@@ -270,11 +327,23 @@ public static class RecordForm
 		};
 	}
 
-	private static ImmutableArray<FormField> DataFields(string type, string url, FormValues values)
+	private static ImmutableArray<FormField> DataFields(
+		string type,
+		Maybe<string> ddnsUrl,
+		bool homeIsKnown,
+		FormValues values)
 	{
 		return type switch
 		{
-			"A" => [Data("IPv4 address") with { Width = 4 }, Ddns(), new(Opened, "", FieldKind.Hidden, values[Opened])],
+			"A" =>
+				[
+					Data("IPv4 address") with { Width = 4 },
+					Ddns(),
+					Hidden(Opened),
+					Hidden(TypedData),
+					Hidden(TypedTtl),
+					Hidden(FilledIn),
+				],
 			"AAAA" => [Data("IPv6 address")],
 			"CNAME" => [Target()],
 			"MX" => [Number(Priority, "Preference"), Target() with { Width = 10 }],
@@ -322,13 +391,18 @@ public static class RecordForm
 		FormField Number(string key, string label) =>
 			new(key, label, FieldKind.Number, values[key]) { Width = 2 };
 
+		FormField Hidden(string key) =>
+			new(key, "", FieldKind.Hidden, values[key]);
+
 		FormField Ddns() =>
 			Form.Tick(ProblemField.Ddns, "Use my home IP address (DDNS)", values) with
 			{
-				Hint = "Home's address replaces what is typed above within about two minutes, and whenever it changes. "
+				Hint = (homeIsKnown
+						? "The address is then home's, and is updated whenever that changes. "
+						: "Home's address has not been seen yet, so type any address: home's replaces it once it is seen. ")
 					+ $"The TTL should be {Form.Duration(RecordTtl.Ddns)}, so that everyone soon sees a new address.",
 				Width = 8,
-				ReloadUrl = values[ProblemField.Ddns] == Form.Ticked ? M.None : url, // to suggest that TTL
+				ReloadUrl = ddnsUrl, // to fill in the address and TTL, or put back what was there
 			};
 	}
 
