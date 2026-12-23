@@ -3,7 +3,7 @@
 #
 # The files are made by the image below, as root, so that they get the right owners.
 
-image=quay.io/bfren/rivendell-setup:0.1.0 # the same as Version, which DeployTests checks
+image=quay.io/bfren/rivendell-setup:0.2.0 # the same as Version, which DeployTests checks
 cd "$(dirname "$0")" || exit 1
 
 setup() {

@@ -10,7 +10,6 @@ Do the steps in order. Each says where to do it, such as **Home, terminal**. If 
 `./rv check` on both machines: it says what is wrong and what to do about it.
 
 Read this page at the tag of the latest release, and not on `main`, which may name images that aren't published yet.
-These steps need a release after 0.1.0.
 
 If your user isn't in the `docker` group, put `sudo` before `docker` and `./rv`.
 
@@ -43,7 +42,7 @@ Do this on both machines at once, because each asks for a key that the other pri
 sudo install -d -o "$(id -u)" -g "$(id -g)" /data/rivendell
 cd /data/rivendell
 docker run --rm -it --network host -v /data/rivendell:/rivendell \
-    quay.io/bfren/rivendell-setup:0.1.0 home
+    quay.io/bfren/rivendell-setup:0.2.0 home
 ```
 
 **Remote, terminal:** the same, but with `remote` as the last word:
@@ -52,7 +51,7 @@ docker run --rm -it --network host -v /data/rivendell:/rivendell \
 sudo install -d -o "$(id -u)" -g "$(id -g)" /data/rivendell
 cd /data/rivendell
 docker run --rm -it --network host -v /data/rivendell:/rivendell \
-    quay.io/bfren/rivendell-setup:0.1.0 remote
+    quay.io/bfren/rivendell-setup:0.2.0 remote
 ```
 
 ## Step 3: start
@@ -246,7 +245,7 @@ Do this in the folder of bfren/caddy-proxy.
 
    ```sh
    sudo install -d -o 1000 -g 1000 sites/rivendell.example.com.d
-   docker run --rm --entrypoint cat quay.io/bfren/rivendell-setup:0.1.0 /setup/proxy/caddy-proxy-authentik.json \
+   docker run --rm --entrypoint cat quay.io/bfren/rivendell-setup:0.2.0 /setup/proxy/caddy-proxy-authentik.json \
        | sudo tee sites/rivendell.example.com.d/10-authentik.json > /dev/null
    ```
 
@@ -315,7 +314,7 @@ Open this page in the new release, and run this on each machine. It has that rel
 ```sh
 cd /data/rivendell
 docker run --rm -it --network host -v /data/rivendell:/rivendell \
-    quay.io/bfren/rivendell-setup:0.1.0 upgrade
+    quay.io/bfren/rivendell-setup:0.2.0 upgrade
 docker compose pull
 docker compose up -d --wait
 ./rv check

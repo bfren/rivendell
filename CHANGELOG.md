@@ -4,19 +4,17 @@ All notable changes to Rivendell are listed here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-23
+
 ### Added
 
-- `./rv`, a helper for each machine, from the new `rivendell-setup` image. It makes the keys and settings of each machine. `./rv check` says what is wrong with a running system, such as a blocked port or a wrong key, and what to do about it ([#65](https://github.com/bfren/rivendell/issues/65)).
-
+- `./rv`, a helper from the new `rivendell-setup` image, makes the keys and settings of each machine. `./rv check` says what is wrong with a running system, such as a blocked port or a wrong key, and what to do about it ([#65](https://github.com/bfren/rivendell/issues/65)).
 - Hetzner and Hurricane Electric can be chosen from a list, with nothing to fill in. A zone's page shows how to set it up at each of its providers, with what to paste there ([#69](https://github.com/bfren/rivendell/issues/69)).
-
 - Buttons copy a record's short name, full name or data, and a whole zone file ([#70](https://github.com/bfren/rivendell/issues/70)).
-
 - The menu shows who is logged in, and folds behind a button on a narrow screen ([#72](https://github.com/bfren/rivendell/issues/72)).
-
 - A popup says when a change is being saved, when it is saved, or why it wasn't. The page can't be changed while it is being saved ([#81](https://github.com/bfren/rivendell/issues/81)).
-
-- A zone's page says why home BIND last refused a provider, such as for a wrong key name or secret, and what to do about it. This needs the `bfren/bind` 1.1 image and the new `named.conf`, which `upgrade` puts in place ([#76](https://github.com/bfren/rivendell/issues/76)).
+- A zone's page says why home BIND last refused a provider, such as for a wrong key name or secret, and what to do about it. This needs the `bfren/bind` 1.1 image and the new `named.conf`, which are both in `deploy/` ([#76](https://github.com/bfren/rivendell/issues/76)).
+- A button on a zone's page makes a new key for it at a provider, such as after a leak ([#69](https://github.com/bfren/rivendell/issues/69)).
 
 ### Changed
 
@@ -27,11 +25,12 @@ All notable changes to Rivendell are listed here. The format follows [Keep a Cha
 - A zone's status box closes to its header when everything is up to date ([#73](https://github.com/bfren/rivendell/issues/73)).
 - A request with no user gets a page that says what to do, without a menu that doesn't work ([#66](https://github.com/bfren/rivendell/issues/66)).
 - A provider's transfer and notify addresses can be left empty if they are the same as its nameserver addresses, and each list says to put one on each line ([#67](https://github.com/bfren/rivendell/issues/67)).
-- Rivendell makes a TSIG key for each zone at each provider, and gives it to BIND in `zones.conf`. The secrets are in the database, so keep its backups safe. Keys already in `v/keys` are read once and stay the same ([#69](https://github.com/bfren/rivendell/issues/69)).
-- The steps in [deploy/README.md](deploy/README.md) are in the order that they are done in, and put everything in `/data/rivendell`, with all that is mounted in `v`. `deploy/home/` is now `deploy/primary/`, and both `compose.yml` files are now `docker-compose.yml`. ([#65](https://github.com/bfren/rivendell/issues/65)).
+- Rivendell makes a TSIG key for each zone at each provider, and keeps those that are already in `v/keys`. The secrets are now in the database, which only the app's user can read, so keep its backups safe ([#69](https://github.com/bfren/rivendell/issues/69)).
+- **Breaking:** Everything on each machine is now in `/data/rivendell`, `deploy/home/` is now `deploy/primary/`, and both `compose.yml` files are now `docker-compose.yml`. There are no steps for moving from 0.1.0, so set up both machines again with [deploy/README.md](deploy/README.md) ([#65](https://github.com/bfren/rivendell/issues/65)).
 - The files in `deploy/` and the docs use generic names: the machine that runs the relay is "the remote", not galadriel, and the Caddy example uses `rivendell.example.com` ([#65](https://github.com/bfren/rivendell/issues/65)).
 - The providers' addresses are only in `SECONDARIES` on the remote, not at home as well ([#65](https://github.com/bfren/rivendell/issues/65)).
 - The relay's check that home answers no longer needs a zone, so `CANARY_ZONE` is gone ([#65](https://github.com/bfren/rivendell/issues/65)).
+- The status checks ask the providers directly, and not through the tunnel ([#65](https://github.com/bfren/rivendell/issues/65)).
 - The deploy steps use [bfren/caddy-proxy](https://github.com/bfren/docker-caddy-proxy) 2.1 with a password login. `deploy/proxy/` has what to add to use Authentik, or Caddy itself ([#65](https://github.com/bfren/rivendell/issues/65)).
 
 ## [0.1.0] - 2026-12-22
@@ -56,5 +55,6 @@ The first release. Versions before 1.0 may change without notice. It runs on Mer
 - `deploy/` has the files to run the relay on galadriel, and WireGuard, BIND (`quay.io/bfren/bind:1.0`) and the app at home (#34, #36, #45). See [deploy/README.md](deploy/README.md).
 - Publishing a release builds the `rivendell`, `rivendell-relay` and `rivendell-tunnel` images for amd64 and arm64, and pushes them to Quay.io and Docker Hub. The compose files in `deploy/` use them, pinned to the version (#61).
 
-[Unreleased]: https://github.com/bfren/rivendell/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/bfren/rivendell/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/bfren/rivendell/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/bfren/rivendell/releases/tag/v0.1.0

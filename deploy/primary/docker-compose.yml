@@ -5,7 +5,7 @@ name: rivendell
 
 services:
   wg:
-    image: quay.io/bfren/rivendell-tunnel:0.1.0 # the same as Version, which DeployTests checks (#61)
+    image: quay.io/bfren/rivendell-tunnel:0.2.0 # the same as Version, which DeployTests checks (#61)
     cap_drop:
       - ALL
     cap_add:
@@ -24,7 +24,7 @@ services:
     restart: unless-stopped
 
   app:
-    image: quay.io/bfren/rivendell:0.1.0 # the same as Version, which DeployTests checks (#61)
+    image: quay.io/bfren/rivendell:0.2.0 # the same as Version, which DeployTests checks (#61)
     network_mode: service:wg
     depends_on:
       wg:

@@ -34,8 +34,9 @@ The shared bfren .NET rules come from the `dotnet` plugin in [bfren/dotnet](http
 
 ## Working conventions
 
-- **Never commit.** Ben signs his commits himself. Stage changes in sensible batches and propose a commit
-  message (use the bfren/dotnet `commit` skill if it's available).
+- **Never commit, except in the `task-to-pr` and `prep-release` skills**, which make signed commits as they say.
+  Otherwise Ben signs his commits himself: stage changes in sensible batches and propose a commit message (use the
+  bfren/dotnet `commit` skill if it's available).
 - Verify empirically — build, run, test — rather than trusting documentation. When a design assumption is
   confirmed or disproved, update `docs/design.md` (especially the §12 checklist).
 - Tests: xUnit v3 (+ NSubstitute where a substitute genuinely helps); always pass

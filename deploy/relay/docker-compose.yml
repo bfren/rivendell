@@ -4,7 +4,7 @@ name: rivendell-relay
 
 services:
   relay:
-    image: quay.io/bfren/rivendell-relay:0.1.0 # the same as Version, which DeployTests checks (#61)
+    image: quay.io/bfren/rivendell-relay:0.2.0 # the same as Version, which DeployTests checks (#61)
     cap_drop:
       - ALL
     cap_add:
