@@ -180,7 +180,7 @@ public static class ProviderSetups
 			_ => throw new InvalidOperationException($"{refused.Outcome} is not a refusal."), // an enum is open
 		};
 		return $"Home refused {provider.Name} at {refused.At.ToString("u", F.DisplayCulture)}, because {why} " +
-			"If you have put this right since then, ignore it: it goes once the provider copies the zone.";
+			"If you have put this right since then, ignore it: it goes once the provider is up to date.";
 	}
 
 	private static Maybe<string> KeyProblem(Zone zone, ZoneProvider chosen, Maybe<IPAddress> primary)

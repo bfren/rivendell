@@ -66,10 +66,14 @@ public static partial class TransferLog
 	/// Find why a provider was last refused a zone.
 	/// </summary>
 	/// <remarks>
+	/// A provider that is up to date has nothing to copy, so the log can't show that a problem was put right. Its
+	/// refusals are all left out.
+	/// <para>
 	/// BIND names the zone only when it refuses a good key or none. An unknown key could be for any zone at that
 	/// provider, and so could a wrong secret for a key that zones share, which only keys from before #69 do. Those are
-	/// left out if the provider is up to date with this zone, or if another line is certainly about this zone, unless that is
-	/// a copy made earlier with a key that has been replaced since.
+	/// left out if another line is certainly about this zone, unless that is a copy made earlier with a key that has
+	/// been replaced since.
+	/// </para>
 	/// </remarks>
 	/// <param name="entries">The log, oldest first.</param>
 	/// <param name="zone">The zone.</param>
@@ -79,7 +83,9 @@ public static partial class TransferLog
 	/// Whether the provider is known to serve the zone as it is now. One that still uses a key that has been replaced
 	/// goes on serving an old copy.
 	/// </param>
-	/// <returns>The refusal, or <c>None</c> if there was none, or the provider has copied the zone since.</returns>
+	/// <returns>
+	/// The refusal, or <c>None</c> if there was none, or the provider is up to date or has copied the zone since.
+	/// </returns>
 	public static Maybe<TransferEntry> LastRefusal(
 		ImmutableArray<TransferEntry> entries,
 		DomainName zone,
@@ -87,6 +93,11 @@ public static partial class TransferLog
 		bool shared,
 		bool current)
 	{
+		if (current)
+		{
+			return M.None;
+		}
+
 		var (provider, key) = chosen;
 		var last = entries.LastOrNone(IsCertain);
 		return last.Match(
@@ -96,7 +107,7 @@ public static partial class TransferLog
 				: LastPossible(entries[(entries.LastIndexOf(x) + 1)..]));
 
 		Maybe<TransferEntry> LastPossible(ImmutableArray<TransferEntry> later) =>
-			current ? M.None : later.LastOrNone(IsPossible);
+			later.LastOrNone(IsPossible);
 
 		bool IsCertain(TransferEntry entry) =>
 			entry.Outcome switch

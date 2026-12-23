@@ -122,28 +122,23 @@ public class TransferLogTests
 	public void A_Shared_Key_May_Be_About_Another_Zone(string line)
 	{
 		// Act
-		var upToDate = Last([line], current: true, shared: true);
 		var copied = Last([Copied, line], shared: true);
-		var behind = Last([line], shared: true);
+		var alone = Last([line], shared: true);
 
 		// Assert
-		upToDate.AssertNone();
 		copied.AssertNone();
-		behind.AssertSome();
+		alone.AssertSome();
 	}
 
-	// BIND doesn't say which zone an unknown key was for, so a zone that is up to date must not be blamed
-	[Fact]
-	public void An_Unknown_Key_Is_Left_Out_For_A_Zone_That_Is_Up_To_Date()
-	{
-		// Act
-		var alone = Last([BadKey], current: true);
-		var hidden = Last([BadSecret, BadKey], current: true);
-
-		// Assert
-		alone.AssertNone();
-		Assert.Equal(TransferOutcome.WrongSecret, hidden.AssertSome().Outcome);
-	}
+	// it has nothing to copy until the zone changes, so the log would never say that a problem was put right
+	[Theory]
+	[InlineData(Keyless)]
+	[InlineData(OtherKey)]
+	[InlineData(BadKey)]
+	[InlineData(BadSecret)]
+	[InlineData(BadTime)]
+	public void A_Provider_That_Is_Up_To_Date_Has_No_Refusal(string line) =>
+		Last([line], current: true).AssertNone();
 
 	[Fact]
 	public void Another_Provider_Or_Zone_Is_Left_Out()

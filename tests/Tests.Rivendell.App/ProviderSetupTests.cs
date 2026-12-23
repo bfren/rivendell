@@ -154,34 +154,15 @@ public class ProviderSetupTests
 		Assert.Equal(refusal, editing.Setups[0].Refusal.AssertSome());
 	}
 
-	[Fact]
-	public async Task A_Refusal_Opens_The_Steps_Of_A_Provider_That_Still_Serves_The_Zone()
-	{
-		// Arrange
-		using var fixture = await PublishFixture.CreateAsync();
-		var (zone, chosen) = await AddWithAsync(fixture, "Hetzner");
-		fixture.Seen = new Observation(
-			zone.Serial, M.Wrap(zone.Serial), ImmutableDictionary<IPAddress, Result<Maybe<uint>>>.Empty
-				.Add(chosen.Provider.NsAddresses[0], M.Wrap(zone.Serial)), ImmutableArray<DomainName>.Empty, Now);
-		var refused = new TransferEntry(
-			Now, IPAddress.Loopback, chosen.Key.Name, M.None, TransferOutcome.WrongSecret);
-
-		// Act
-		var before = (await ZonePages.ViewAsync(zone.Id, fixture.Editor, Ct)).AssertOk().Setups[0];
-		var after = (await ZonePages.ViewAsync(zone.Id, WithLog(fixture, refused), Ct)).AssertOk().Setups[0];
-
-		// Assert
-		Assert.False(before.Open);
-		before.Refusal.AssertNone();
-		Assert.True(after.Open);
-	}
-
 	// after a new key is made, the provider goes on serving its old copy until that expires, but can't get a new one
 	[Theory]
-	[InlineData(0, 0, false)]
-	[InlineData(1, 0, true)] // it has an old copy
-	[InlineData(0, 1, true)] // it was up to date before the last change, and hasn't been checked since
-	public async Task An_Unknown_Key_Is_Shown_Unless_The_Provider_Is_Up_To_Date(
+	[InlineData(TransferOutcome.UnknownKey, 0, 0, false)]
+	[InlineData(TransferOutcome.UnknownKey, 1, 0, true)] // it has an old copy
+	[InlineData(TransferOutcome.UnknownKey, 0, 1, true)] // the last check was before the last change
+	[InlineData(TransferOutcome.WrongSecret, 0, 0, false)]
+	[InlineData(TransferOutcome.WrongSecret, 1, 0, true)]
+	public async Task A_Refusal_Is_Shown_Unless_The_Provider_Is_Up_To_Date(
+		TransferOutcome outcome,
 		uint providerBehind,
 		uint checkBehind,
 		bool shown)
@@ -194,7 +175,11 @@ public class ProviderSetupTests
 			home, M.Wrap(home), ImmutableDictionary<IPAddress, Result<Maybe<uint>>>.Empty
 				.Add(chosen.Provider.NsAddresses[0], M.Wrap(home - providerBehind)), ImmutableArray<DomainName>.Empty, Now);
 		var refused = new TransferEntry(
-			Now, chosen.Provider.TransfersFrom[0], "old-key", M.None, TransferOutcome.UnknownKey);
+			Now,
+			chosen.Provider.TransfersFrom[0],
+			outcome == TransferOutcome.UnknownKey ? "old-key" : chosen.Key.Name,
+			M.None,
+			outcome);
 
 		// Act
 		var setup = (await ZonePages.ViewAsync(zone.Id, WithLog(fixture, refused), Ct)).AssertOk().Setups[0];
