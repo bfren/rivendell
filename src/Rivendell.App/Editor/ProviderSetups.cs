@@ -214,7 +214,7 @@ public static class ProviderSetups
 		[
 			.. LetIn(provider),
 			new(
-				"On the remote, wait a minute and then run this in /data/rivendell. Don't go on until it says " +
+				"On the remote, wait a minute and then run this in Rivendell's folder. Don't go on until it says " +
 				$"\"home answers for {name}\".",
 				[new("Command", $"./rv check {name}")]),
 			new(
@@ -235,7 +235,7 @@ public static class ProviderSetups
 				"Wait for the provider's nameservers to turn green under Status." +
 				(provider.Kind == ProviderKind.HurricaneElectric ? " This can take up to an hour." : "") +
 				" If they don't, load this page again. If home refused the provider, the reason is above these steps. " +
-				"If it isn't there, run this at home, in /data/rivendell. It says what else may be wrong.",
+				"If it isn't there, run this at home, in Rivendell's folder. It says what else may be wrong.",
 				[new("Command", "./rv check")]),
 		];
 	}
@@ -261,7 +261,7 @@ public static class ProviderSetups
 
 		SetupStep Step(string who) =>
 			new(
-				$"On the remote, run this in /data/rivendell. It adds {provider.Name} to SECONDARIES, so that the relay " +
+				$"On the remote, run this in Rivendell's folder. It adds {provider.Name} to SECONDARIES, so that the relay " +
 				"lets it in. Once is enough for every zone.",
 				[new("Command", $"./rv provider {who}".TrimEnd())]);
 	}
