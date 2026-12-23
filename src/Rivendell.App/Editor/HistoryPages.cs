@@ -46,12 +46,13 @@ public static class HistoryPages
 		select new HistoryPage(
 			ZonePages.Display(zone.Name),
 			[
-				.. history.Select(x => new HistoryRow(
+				// the newest is the current one. Another can have the same serial, if restoring it changed only comments
+				.. history.Select((x, i) => new HistoryRow(
 					Form.Text(x.Serial),
 					Time(x),
 					x.Reason,
 					Links.Snapshot(zoneId, x.Id),
-					x.Serial == zone.Serial ? M.None : Links.Snapshot(zoneId, x.Id, "/restore"))),
+					i == 0 ? M.None : Links.Snapshot(zoneId, x.Id, "/restore"))),
 			],
 			Links.Zone(zoneId));
 
@@ -128,8 +129,8 @@ public static class HistoryPages
 		{
 			Warning =
 				$"This replaces all the zone's records with those published {Time(snapshot)}. Only the records come " +
-				"back: the SOA settings, default TTL and providers stay as they are now. If the zone " +
-				"changes, its serial goes up, and the current version stays in the history.",
+				"back: the SOA settings, default TTL and providers stay as they are now. The serial goes " +
+				"up only if that changes the zone file. The current version stays in the history.",
 		};
 
 	// the form doesn't show the records, so each problem has to say which one it is about

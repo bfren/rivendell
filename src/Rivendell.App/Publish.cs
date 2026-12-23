@@ -133,7 +133,8 @@ public sealed record Published(
 /// <param name="NewConf">Whether <c>zones.conf</c> changed too.</param>
 /// <param name="ToFinish">The zones to reload, or whose files to delete.</param>
 /// <param name="ToReconfigure">
-/// The zones that are pending only until BIND has read <c>zones.conf</c>, because their files are the same.
+/// The zones that are pending only until BIND has read <c>zones.conf</c> and notified their providers, because their
+/// files are the same.
 /// </param>
 public sealed record Saved(
 	ImmutableArray<Zone> Zones,
@@ -160,6 +161,7 @@ public sealed record Saved(
 /// <param name="RemoveFiles">Deletes the files of a removed zone.</param>
 /// <param name="Reconfig">Makes BIND read <c>zones.conf</c>.</param>
 /// <param name="Reload">Makes BIND read a zone's file.</param>
+/// <param name="Notify">Makes BIND tell a zone's providers its serial.</param>
 /// <param name="MakeKey">Makes the key for a provider to copy a zone with.</param>
 /// <param name="RequestCheck">Asks for a status check, without waiting for it.</param>
 /// <param name="Now">The time.</param>
@@ -178,6 +180,7 @@ public sealed record PublishDeps(
 	Func<DomainName, Result<bool>> RemoveFiles,
 	Func<CancellationToken, Task<Result<bool>>> Reconfig,
 	Func<DomainName, CancellationToken, Task<Result<bool>>> Reload,
+	Func<DomainName, CancellationToken, Task<Result<bool>>> Notify,
 	Func<ProviderKind, DomainName, Result<TsigKey>> MakeKey,
 	Action RequestCheck,
 	Func<DateTimeOffset> Now);
@@ -263,10 +266,11 @@ public static class Publish
 			first = first.OrElse(() => finished.FailureOrNone());
 		}
 
+		// reconfig alone notifies nobody, so a provider whose address was wrong would stay out of date (#136)
 		foreach (var zone in saved.ToReconfigure)
 		{
-			var cleared = await deps.ClearPending(zone, ct);
-			first = first.OrElse(() => cleared.FailureOrNone());
+			var notified = await deps.Notify(zone, ct).BindAsync(_ => deps.ClearPending(zone, ct));
+			first = first.OrElse(() => notified.FailureOrNone());
 		}
 
 		return first;
@@ -420,7 +424,9 @@ public static class Publish
 		{
 			return
 				from saved in ZoneStore.SaveAsync(tx, zone, now, ct)
-				from kept in SnapshotStore.SetLatestRecordsAsync(tx, saved, ct)
+				from kept in reason == PublishReason.Restore // or the comments that it replaces would be lost (#136)
+					? SnapshotStore.AddAsync(tx, saved, ZoneFile.Render(saved), reason, now, ct).MapAsync(_ => true)
+					: SnapshotStore.SetLatestRecordsAsync(tx, saved, ct)
 				select (saved, (Maybe<string>)M.None, validation.Warnings);
 		}
 
