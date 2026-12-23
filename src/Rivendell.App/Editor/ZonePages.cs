@@ -114,10 +114,6 @@ public sealed record ZoneTextModel(string Title, string Text, Maybe<bool> Passed
 /// </summary>
 public static class ZonePages
 {
-	// those that can be edited come in the order of the form, and the rest after them
-	private static readonly ImmutableArray<string> TypeOrder =
-		["NS", .. RecordForm.Types];
-
 	/// <summary>
 	/// Return a zone's page.
 	/// </summary>
@@ -245,7 +241,9 @@ public static class ZonePages
 		[
 			.. Nameservers(zone).Concat(rows)
 				.GroupBy(x => x.Type, x => x.Row)
-				.OrderBy(x => TypeOrder.IndexOf(x.Key) is >= 0 and var i ? i : TypeOrder.Length)
+				// those that can be edited come in the order of the form, then the rest, and nameservers last (#112)
+				.OrderBy(x => x.Key == "NS")
+				.ThenBy(x => RecordForm.Types.IndexOf(x.Key) is >= 0 and var i ? i : RecordForm.Types.Length)
 				.ThenBy(x => x.Key, StringComparer.Ordinal)
 				.Select(x => new RecordGroup(x.Key, [.. x])),
 		];

@@ -537,7 +537,7 @@ An **ntfy** alert fires if any provider is stale for more than an hour, a reload
   - New record form with fields that change by type (MX/SRV priority; SRV weight, port and target; CAA flags, tag and value; and so on).
   - Records grouped by type with inline edit/delete via htmx, and a DDNS toggle on A.
   - Status card: what the last check found about home, each provider address and the registrar (§4.8). It closes to its header, with a tick, when every row is green ([#73](https://github.com/bfren/rivendell/issues/73)). The NS rows have no marks of their own, because a provider's names and addresses are separate lists.
-  - NS rows read-only.
+  - NS rows read-only, and last, so that the records that can be edited come first ([#112](https://github.com/bfren/rivendell/issues/112)).
   - A line for each provider that needs setting up, was refused or couldn't be checked, with a link to the settings, which have the steps. It says which, because one that couldn't be checked may have been set up long ago ([#94](https://github.com/bfren/rivendell/issues/94)).
   - DNSSEC card: state, DS values with copy buttons, and parent check.
 - **Zone settings:** the SOA and default TTL, and a tick for each provider that serves the zone. The steps are here and not on the zone's page, because they are rarely needed once it is set up. Saving comes back here, so that a provider that was just ticked shows its steps ([#94](https://github.com/bfren/rivendell/issues/94)).
