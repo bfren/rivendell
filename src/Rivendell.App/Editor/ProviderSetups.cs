@@ -261,15 +261,17 @@ public static class ProviderSetups
 	private static SetupStep AtRegistrar(Provider provider, bool listedFirst) =>
 		new(
 			listedFirst
-				? $"At your registrar, add these nameservers to the domain, because {provider.Name} refuses a " +
-					"zone until they are listed. They can't answer for it until the next step is done, so if the " +
-					"domain is in use, get another provider green and listed there first. Wait until Registrar, " +
-					"under Status on the zone's page, no longer says to add them, then do the next step straight " +
-					$"away. If the zone is still refused, the change may not have reached {provider.Name} yet, so " +
-					"wait and try again."
-				: "Once they are green, add these nameservers to the domain at your registrar. If it is in use, " +
-					"check first that every record is in Rivendell. Registrar, under Status on the zone's page, " +
-					"says what is still to add or remove there.",
+				? "If the domain is in use, get another provider green and listed at your registrar first. Then " +
+					$"add these nameservers there, because {provider.Name} refuses a zone until they are listed. " +
+					"They can't answer for it until the next step is done, so do that as soon as Registrar, under " +
+					"Status on the zone's page, no longer says to add them. If the zone is still refused, the " +
+					$"change may not have reached {provider.Name} yet, so wait and try again."
+				: "If the domain is in use, first check that every record is in Rivendell. If it has a DS " +
+					"record at your registrar, remove that too, and wait for it to age out, which can take a day " +
+					"or two. Once the provider's nameservers are green, add these at your registrar, and remove " +
+					"the old host's. Registrar, under Status on the zone's page, says what is left to do. If it " +
+					"lists another provider's nameservers too, leave those until the steps for that provider say " +
+					"to add them.",
 			[.. provider.NsNames.Select(x => new SetupValue("Nameserver", ZonePages.Display(x)))]);
 
 	// Hetzner's addresses are in SECONDARIES as it ships, and rv knows Hurricane Electric's. Either can be edited here

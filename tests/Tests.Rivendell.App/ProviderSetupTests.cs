@@ -83,6 +83,10 @@ public class ProviderSetupTests
 		var add = Assert.Single(steps, x => x.Values.Any(v => v.Label == "Zone"));
 		Assert.Equal(nameservers, registrar.Values.Select(x => x.Value));
 		Assert.Equal(before ? steps.IndexOf(add) - 1 : steps.Length - 1, steps.IndexOf(registrar));
+
+		// what a domain in use needs comes before the change that would break it
+		Assert.StartsWith("If the domain is in use, ", registrar.Text);
+		Assert.Equal(!before, registrar.Text.Contains("DS record", StringComparison.Ordinal));
 	}
 
 	// the relay would drop what it sends from an address that isn't let in (#67)
