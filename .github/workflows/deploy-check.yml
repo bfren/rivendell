@@ -29,6 +29,7 @@ concurrency: # a newer push cancels the superseded run
   cancel-in-progress: true
 
 permissions:
+  actions: read # to look for a pull request's passed check
   contents: read
 
 jobs:
@@ -40,9 +41,35 @@ jobs:
       name: Checkout
       uses: actions/checkout@v7
     -
+      # A merge often has exactly the files that its pull request's check tested. The tree says so; the commits always
+      # differ. If the lookup fails or finds nothing, the check runs (#106)
+      name: Look for a pull request's check that passed on the same files
+      id: earlier
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        tree=$(git rev-parse 'HEAD^{tree}')
+        echo "tree=$tree" >> "$GITHUB_OUTPUT"
+        if [ "$GITHUB_EVENT_NAME" != push ]; then exit 0; fi
+
+        # not from a fork, which could give an artifact any name
+        run=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=deploy-check-passed-$tree" --jq '
+          [.artifacts[] | select(.workflow_run.head_repository_id == .workflow_run.repository_id)][0].workflow_run.id // empty
+        ') || run=
+        if [ -z "$run" ]; then echo "None found, so the check runs"; exit 0; fi
+
+        # a run that passed can be run again and fail
+        conclusion=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq .conclusion) || conclusion=
+        if [ "$conclusion" != success ]; then echo "Run $run didn't pass, so the check runs"; exit 0; fi
+
+        echo "passed=true" >> "$GITHUB_OUTPUT"
+        echo "Skipped: [an earlier check]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run) passed on the same files." |
+          tee -a "$GITHUB_STEP_SUMMARY"
+    -
       # Ubuntu's profiles for these go by path, so they also apply in the check's containers, which are privileged and so
       # don't have Docker's own profile. wg-quick then can't run anything (#74)
       name: Turn off AppArmor for WireGuard
+      if: steps.earlier.outputs.passed != 'true'
       run: |
         for profile in /etc/apparmor.d/wg /etc/apparmor.d/wg-quick; do
           if [ -f "$profile" ]; then sudo apparmor_parser --remove "$profile"; echo "removed $profile"; fi
@@ -51,10 +78,20 @@ jobs:
       # Building the app takes the longest, and most changes to the deploy files don't change it. The key has everything
       # that goes into its image, so that an old app is never tested (#92)
       name: Keep the app's image
+      if: steps.earlier.outputs.passed != 'true'
       uses: actions/cache@v6
       with:
         path: ${{ runner.temp }}/app-image.tar
         key: app-image-${{ hashFiles('src/**', 'overlay/**', 'Dockerfile', '.dockerignore', '.editorconfig', 'Directory.Packages.props', 'Version') }}
     -
       name: Build the images, run both ends of the tunnel and test them
+      if: steps.earlier.outputs.passed != 'true'
       run: pwsh scripts/deploy-check.ps1 -AppArchive "${{ runner.temp }}/app-image.tar"
+    -
+      name: Record that these files passed
+      if: github.event_name == 'pull_request'
+      uses: actions/upload-artifact@v7
+      with:
+        name: deploy-check-passed-${{ steps.earlier.outputs.tree }} # a merge looks for the name
+        path: Version # only because an artifact can't be empty
+        overwrite: true # when the run is run again
