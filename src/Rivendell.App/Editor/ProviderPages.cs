@@ -209,7 +209,7 @@ public static class ProviderPages
 			]);
 
 		FormField Field(string key, string label, FieldKind kind, string hint) =>
-			new(key, label, kind, values[key]) { Hint = hint };
+			new(key, label, kind, values[key]) { Hint = hint, Width = kind == FieldKind.Lines ? 6 : 12 };
 	}
 
 	private static FormValues Values(Provider provider)

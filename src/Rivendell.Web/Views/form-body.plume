@@ -6,6 +6,7 @@
     {~@ each problem in form.Problems ~}
     <div class="alert alert-danger text-break" role="alert" style="white-space: pre-line">{~ problem ~}</div>
     {~@ /each ~}
+    <div class="row">
     {~@ each field in form.Fields ~}
     {~@ if field.Kind == FieldKind.Hidden ~}
     <input type="hidden" name="{~ field.Key ~}" value="{~ field.Value ~}">
@@ -13,6 +14,7 @@
     {~ Field(field) ~}
     {~@ /if ~}
     {~@ /each ~}
+    </div>
     <button class="btn btn-primary" type="submit">{~ form.Submit ~}</button>
     {~@ if form.Place is Some place ~}
     {~# It shares a queue with the fields that load the form again (field.plume), or their reply could undo it ~}

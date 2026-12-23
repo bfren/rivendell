@@ -24,6 +24,7 @@ namespace Rivendell.App;
 /// <param name="Publish">Makes a change, as <see cref="Publisher.PublishAsync"/> does.</param>
 /// <param name="Seen">Returns what the last status check found about a zone, given its ID.</param>
 /// <param name="Transfers">Reads what BIND's log says about the providers, oldest first.</param>
+/// <param name="HomeAddress">Returns the last home address that was seen, if there is one.</param>
 /// <param name="MakeSecret">Makes the secret of a new key.</param>
 /// <param name="PrimaryAddress">The remote's public IPv4 address, if it has been set.</param>
 public sealed record EditorDeps(
@@ -38,5 +39,6 @@ public sealed record EditorDeps(
 	Func<PublishRequest, Task<Result<Published>>> Publish,
 	Func<long, Maybe<Observation>> Seen,
 	Func<CancellationToken, Task<Result<ImmutableArray<TransferEntry>>>> Transfers,
+	Func<CancellationToken, Task<Result<Maybe<IPAddress>>>> HomeAddress,
 	Func<string> MakeSecret,
 	Maybe<IPAddress> PrimaryAddress);

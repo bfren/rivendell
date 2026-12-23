@@ -4,6 +4,14 @@ All notable changes to Rivendell are listed here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+### Changed
+
+- A TTL is shown in seconds as well, such as "1 hour (3600)" ([#100](https://github.com/bfren/rivendell/issues/100)).
+- On a wide screen, the fields of a form are side by side. A record's TTL is now beside its name ([#101](https://github.com/bfren/rivendell/issues/101)).
+- Ticking DDNS on a record fills in home's current address, and unticking it puts back the address and TTL that were there ([#102](https://github.com/bfren/rivendell/issues/102)).
+- On a zone's **History** page, "Current" is beside the serial ([#103](https://github.com/bfren/rivendell/issues/103)).
+- **View zone file** is now called **AXFR**.
+
 ## [0.3.0] - 2026-12-23
 
 ### Added

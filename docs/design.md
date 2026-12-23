@@ -533,7 +533,7 @@ An **ntfy** alert fires if any provider is stale for more than an hour, a reload
 
 - **Zones:** name, serial, status pills, DNSSEC badge; add zone; import. With no zones, it shows what to do next instead of an empty table: add a provider if there are none, because every zone needs one, or else import or add a zone ([#56](https://github.com/bfren/rivendell/issues/56)). The providers page does the same.
 - **Zone:** modelled on the FreeDNS page:
-  - Options bar: *View zone file*, *Check* (named-checkzone output), *History* (snapshot list → view, diff, restore), *Settings* (below), *DNSSEC*.
+  - Options bar: *AXFR* (the zone file), *Check* (named-checkzone output), *History* (snapshot list → view, diff, restore), *Settings* (below), *DNSSEC*.
   - New record form with fields that change by type (MX/SRV priority; SRV weight, port and target; CAA flags, tag and value; and so on).
   - Records grouped by type with inline edit/delete via htmx, and a DDNS toggle on A.
   - Status card: what the last check found about home, each provider address and the registrar (§4.8). It closes to its header, with a tick, when every row is green ([#73](https://github.com/bfren/rivendell/issues/73)). The NS rows have no marks of their own, because a provider's names and addresses are separate lists.
@@ -602,6 +602,7 @@ The app started on ASP.NET Core minimal APIs and RazorSlices, and moved to [Merl
 - **Restoring an earlier version** (§4.9) also brings back the home address of that time. So each check must compare every DDNS record with the home IP, and not only act when the IP changes.
 - **TTL:** 300 s is suggested for DDNS records (§4.6). End-to-end, a change usually reaches the providers within two minutes, and resolvers within TTL + 1 minute.
 - **Editing a record** keeps the address it has in the database, unless another was typed, because home's address may have changed since the form was opened. One typed into a DDNS record is published, until the next check that finds home's address.
+- **Ticking DDNS** on a record fills in the last home address seen, so that it is right as soon as it is saved. Unticking it before saving puts back the address and TTL that were there. A record that already used DDNS keeps home's address, because the one before it isn't saved. The address may have been seen only once, unlike one that a check publishes: it is shown before saving, and the next checks put it right if it was wrong ([#102](https://github.com/bfren/rivendell/issues/102)).
 - AAAA records marked as DDNS are left alone. They are not deleted, and the editor no longer offers DDNS for them.
 - A home IP change doesn't affect publishing at all. The tunnel re-establishes from home (keepalive), and the providers only ever see the remote's address.
 

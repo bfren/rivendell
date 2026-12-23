@@ -119,6 +119,12 @@ public sealed record FormField(string Key, string Label, FieldKind Kind, string 
 		string.Empty;
 
 	/// <summary>
+	/// Gets how many twelfths of a line it takes on a wide screen. On a narrow one, every field has a line of its own.
+	/// </summary>
+	public int Width { get; init; } =
+		12;
+
+	/// <summary>
 	/// Gets where to load the form from again when the field changes, because the other fields depend on it.
 	/// </summary>
 	public Maybe<string> ReloadUrl { get; init; }
@@ -358,13 +364,16 @@ internal static class Form
 	/// Return a TTL for people to read.
 	/// </summary>
 	/// <param name="seconds">The TTL, in seconds.</param>
-	/// <returns>The time in its largest whole unit, such as <c>3 hours</c>.</returns>
+	/// <returns>
+	/// The time in its largest whole unit, then in seconds as zone files have it, such as <c>3 hours (10800)</c>. The
+	/// seconds are left out if that is the unit.
+	/// </returns>
 	internal static string Duration(uint seconds) =>
 		seconds switch
 		{
-			_ when seconds % 86400 == 0 => Count(seconds / 86400, "day"),
-			_ when seconds % 3600 == 0 => Count(seconds / 3600, "hour"),
-			_ when seconds % 60 == 0 => Count(seconds / 60, "minute"),
+			_ when seconds % 86400 == 0 => $"{Count(seconds / 86400, "day")} ({Text(seconds)})",
+			_ when seconds % 3600 == 0 => $"{Count(seconds / 3600, "hour")} ({Text(seconds)})",
+			_ when seconds % 60 == 0 => $"{Count(seconds / 60, "minute")} ({Text(seconds)})",
 			_ => Count(seconds, "second"),
 		};
 
