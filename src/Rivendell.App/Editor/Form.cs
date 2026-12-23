@@ -380,6 +380,12 @@ internal static class Form
 			_ => Count(seconds, "second"),
 		};
 
-	private static string Count(uint number, string unit) =>
+	/// <summary>
+	/// Return a number of something for people to read.
+	/// </summary>
+	/// <param name="number">The number.</param>
+	/// <param name="unit">What there is, in the singular.</param>
+	/// <returns>Such as <c>1 hour</c> or <c>3 hours</c>.</returns>
+	internal static string Count(uint number, string unit) =>
 		string.Create(F.DisplayCulture, $"{number} {unit}{(number == 1 ? "" : "s")}");
 }

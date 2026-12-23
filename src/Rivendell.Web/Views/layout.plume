@@ -36,7 +36,7 @@
                 </div>
             </div>
             <footer class="footer footer-transparent d-print-none py-3">
-                <div class="container-xl text-center small">copyright &copy; 2026 bfren<br>Rivendell {~ Version ~}</div>
+                <div class="container-xl text-center small">copyright &copy; 2026 bfren<br>Rivendell {~ AppVersion.Current ~}</div>
             </footer>
         </div>
     </div>

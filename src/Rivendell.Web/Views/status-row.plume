@@ -1,0 +1,5 @@
+<tr>
+    <td>{~ row.Name ~}</td>
+    <td>{~ Pill(row.Pill) ~}</td>
+    <td class="text-break">{~@ each line in row.Details ~}<div>{~ line ~}</div>{~@ /each ~}</td>
+</tr>

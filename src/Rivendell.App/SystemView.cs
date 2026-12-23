@@ -1,0 +1,209 @@
+// Rivendell: DNS Zone Manager for BIND
+// Copyright (c) bfren - licensed under https://mit.bfren.dev/2026
+
+using System.Collections.Immutable;
+using Rivendell.Data;
+using Rivendell.Domain;
+using Wrap;
+using Wrap.Extensions;
+
+namespace Rivendell.App;
+
+/// <summary>
+/// Turns what is known about each part of the system into a row of the status page.
+/// </summary>
+internal static class SystemView
+{
+	/// <summary>
+	/// How old home's address can be before its row says so. It is asked for every minute, so this lets a few go
+	/// unanswered.
+	/// </summary>
+	internal static readonly TimeSpan HomeIsStale =
+		TimeSpan.FromMinutes(5);
+
+	/// <summary>
+	/// Return whether the remote answers through the tunnel.
+	/// </summary>
+	/// <param name="found">What was last found.</param>
+	/// <param name="home">
+	/// The last home address that was seen, whose time says when the remote last answered before the app started.
+	/// </param>
+	/// <returns>The row.</returns>
+	internal static StatusRow Tunnel(SystemFound found, Result<Maybe<HomeSeen>> home) =>
+		found.Relay is Some<RelayAnswer>(var last)
+			? last.Endpoints.Match(
+				fOk: _ => Row("Tunnel", Mark.Same, $"The remote answered at {Time(last.At)}."),
+				fFail: f => SystemChecker.HasAnswered(f)
+					? Row("Tunnel", Mark.Different, $"The remote answered at {Time(last.At)}, but with an error.", f.ToString())
+					: Row(
+						"Tunnel",
+						Mark.NotServed,
+						[$"The remote did not answer at {Time(last.At)}.", .. LastAnswered(found, home), f.ToString()]))
+			: Row("Tunnel", Mark.Unknown, ["Not checked yet.", .. LastAnswered(found, home)]);
+
+	/// <summary>
+	/// Return home's address, and whether it is recent.
+	/// </summary>
+	/// <param name="found">What was last found, which may say why there is no address.</param>
+	/// <param name="home">The last address that was seen.</param>
+	/// <param name="now">The time.</param>
+	/// <returns>The row.</returns>
+	internal static StatusRow HomeAddress(SystemFound found, Result<Maybe<HomeSeen>> home, DateTimeOffset now)
+	{
+		const string name = "Home's address";
+
+		// the tunnel's row says why there was no answer, so this says only what was wrong with an answer
+		var problem = found.Relay
+			.Bind(x => x.Endpoints is Ok<string>(var endpoints) && HomeIp.Read(endpoints) is Failure f
+				? M.Wrap(f.ToString())
+				: M.None);
+		ImmutableArray<string> why = problem is Some<string>(var text) ? [text] : [];
+
+		return home switch
+		{
+			Ok<Maybe<HomeSeen>>(Some<HomeSeen>(var seen)) => Row(
+				name,
+				why.IsEmpty && now - seen.At < HomeIsStale ? Mark.Same : Mark.Different,
+				[seen.Address.ToString(), $"Last seen at {Time(seen.At)}.", .. why]),
+			Ok<Maybe<HomeSeen>>(None) =>
+				Row(name, why.IsEmpty ? Mark.Unknown : Mark.Different, ["Not seen yet.", .. why]),
+			Failure f => Row(name, Mark.Unknown, f.ToString()),
+		};
+	}
+
+	/// <summary>
+	/// Return the remote's version, and whether it is the same as this one.
+	/// </summary>
+	/// <param name="found">What was last found.</param>
+	/// <param name="version">The version of this app.</param>
+	/// <returns>The row, which is never red: a different version is normal partway through an upgrade.</returns>
+	internal static StatusRow Remote(SystemFound found, string version)
+	{
+		const string name = "Remote's version";
+		return found.RemoteVersion.Match(
+			fNone: () => Row(name, Mark.Unknown, "Not checked yet."),
+			fSome: x => x switch
+			{
+				Ok<Maybe<string>>(Some<string>(var theirs)) => theirs == version
+					? Row(name, Mark.Same, theirs)
+					: Row(name, Mark.Different, theirs, $"Home has {version}. This is normal partway through an upgrade."),
+				Ok<Maybe<string>>(None) =>
+					Row(name, Mark.Different, $"Too old to say which it is. Home has {version}."),
+				Failure f => Row(name, Mark.Unknown, f.ToString()),
+			});
+	}
+
+	/// <summary>
+	/// Return whether BIND is running.
+	/// </summary>
+	/// <param name="found">What was last found.</param>
+	/// <returns>The row.</returns>
+	internal static StatusRow Bind(SystemFound found) =>
+		found.Bind.Match(
+			fNone: () => Row("BIND", Mark.Unknown, "Not checked yet."),
+			fSome: x => x.Match(
+				fOk: bind => Row("BIND", Mark.Same, $"Running version {bind.Version}.", $"Started at {Time(bind.Started)}."),
+				fFail: f => Row(
+					"BIND",
+					f.Kind == FailureKind.Unavailable ? Mark.NotServed : Mark.Unknown,
+					f.ToString())));
+
+	/// <summary>
+	/// Return how many zones are up to date at home and at their providers. The registrar isn't counted, because it
+	/// differs for as long as a migration takes.
+	/// </summary>
+	/// <param name="zones">Every zone.</param>
+	/// <param name="pending">The zones that BIND has not been told about, some of which may have been removed.</param>
+	/// <param name="seen">Returns what the last status check found about a zone, given its ID.</param>
+	/// <returns>The row, with the worst mark of any zone.</returns>
+	internal static StatusRow Zones(
+		Result<ImmutableArray<Zone>> zones,
+		Result<ImmutableArray<DomainName>> pending,
+		Func<long, Maybe<Observation>> seen)
+	{
+		var marks = zones.Map(all => all
+			.Select(x => (x.Name, Mark: StatusView.Servers(x, seen(x.Id))))
+			.ToImmutableArray());
+		ImmutableArray<Mark> each =
+		[
+			.. marks.Match(fOk: all => all.Select(x => x.Mark), fFail: _ => [Mark.Unknown]),
+			.. pending.Match(
+				fOk: names => names.IsEmpty ? Enumerable.Empty<Mark>() : [Mark.Different],
+				fFail: _ => [Mark.Unknown]),
+		];
+		return new(
+			"Zones",
+			StatusView.Pill("", ZoneStatus.All(each)),
+			[
+				.. marks.Match(fOk: Counts, fFail: f => [f.ToString()]),
+				.. pending.Match(
+					fOk: names => names.IsEmpty ? [] : ["BIND has not been told yet: " + Names(names)],
+					fFail: f => ImmutableArray.Create(f.ToString())),
+			]);
+	}
+
+	/// <summary>
+	/// Return this app's version, and how long it has been running.
+	/// </summary>
+	/// <param name="version">The version.</param>
+	/// <param name="started">When it started.</param>
+	/// <param name="now">The time.</param>
+	/// <returns>The row.</returns>
+	internal static StatusRow Rivendell(string version, DateTimeOffset started, DateTimeOffset now) =>
+		Row("Rivendell", Mark.Same, $"Running version {version}.", $"Started at {Time(started)}, {Ago(now - started)}.");
+
+	// those that need looking at are named
+	private static ImmutableArray<string> Counts(ImmutableArray<(DomainName Name, Mark Mark)> zones)
+	{
+		return zones.IsEmpty
+			? ["There are no zones yet."]
+			: [.. Count(Mark.Same), .. Count(Mark.Different), .. Count(Mark.NotServed), .. Count(Mark.Unknown)];
+
+		ImmutableArray<string> Count(Mark mark)
+		{
+			ImmutableArray<DomainName> names = [.. zones.Where(x => x.Mark == mark).Select(x => x.Name)];
+			var count = $"{Form.Text(names.Length)} {StatusView.Pill("", mark).Meaning}";
+			return names.IsEmpty ? [] : [mark == Mark.Same ? count : $"{count}: {Names(names)}"];
+		}
+	}
+
+	private static string Names(ImmutableArray<DomainName> names) =>
+		string.Join(", ", names.Select(ZonePages.Display));
+
+	private static ImmutableArray<string> LastAnswered(SystemFound found, Result<Maybe<HomeSeen>> home)
+	{
+		Maybe<HomeSeen> saved = home is Ok<Maybe<HomeSeen>>(var x) ? x : M.None;
+		return found.LastAnswered.Match(fNone: () => saved.Map(y => y.At), fSome: y => M.Wrap(y))
+			is Some<DateTimeOffset>(var at)
+				? [$"It last answered at {Time(at)}."]
+				: [];
+	}
+
+	private static string Time(DateTimeOffset at) =>
+		at.ToString("u", F.DisplayCulture);
+
+	private static string Ago(TimeSpan time) =>
+		time switch
+		{
+			{ TotalDays: >= 1 } => Form.Count((uint)time.TotalDays, "day") + " ago",
+			{ TotalHours: >= 1 } => Form.Count((uint)time.TotalHours, "hour") + " ago",
+			{ TotalMinutes: >= 1 } => Form.Count((uint)time.TotalMinutes, "minute") + " ago",
+			_ => "less than a minute ago",
+		};
+
+	private static StatusRow Row(string name, Mark mark, params ImmutableArray<string> details) =>
+		new(name, Pill(mark), details);
+
+	// the same marks as a zone's, but these parts have no serial to be out of date
+	private static StatusPill Pill(Mark mark) =>
+		StatusView.Pill("", mark) with
+		{
+			Meaning = mark switch
+			{
+				Mark.Same => "working",
+				Mark.Different => "needs attention",
+				Mark.NotServed => "not working",
+				_ => "not known",
+			},
+		};
+}

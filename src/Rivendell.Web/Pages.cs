@@ -24,11 +24,11 @@ internal static class Pages
 	/// <summary>
 	/// Plain-text summary for the scripted AOT check.
 	/// </summary>
-	public static HandlerAsync AotText(StatusDeps deps) => req =>
-		from m in GetStatus.HandleAsync(deps, req.Cancellation)
-		from reply in Reply.Text(
-			$"aot={(m.IsAot ? "yes" : "no")}\nsqlite={m.Sqlite}\ndig={m.Dig}\nruntime={m.Runtime}\n")
-		select reply;
+	public static HandlerAsync AotText(StatusDeps deps) => async req =>
+	{
+		var m = await GetStatus.TechnicalAsync(deps, req.Cancellation);
+		return Reply.Text($"aot={(m.IsAot ? "yes" : "no")}\nsqlite={m.Sqlite}\ndig={m.Dig}\nruntime={m.Runtime}\n");
+	};
 
 	/// <summary>
 	/// <c>/serial/next?current=2026121901</c> — shows explicit, typed request parsing.

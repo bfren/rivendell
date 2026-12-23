@@ -14,10 +14,11 @@ public sealed class Composition
 	/// <param name="settings">App settings.</param>
 	public Composition(Settings settings)
 	{
-		StatusDeps = Deps.ForStatus(settings);
 		Checker = new(Deps.ForCheck(settings));
+		SystemChecker = new(Deps.ForSystemCheck(settings));
+		StatusDeps = Deps.ForStatus(settings, SystemChecker, Checker);
 		Publisher = new(Deps.ForPublish(settings, Checker));
-		DdnsDeps = Deps.ForDdns(settings, Publisher);
+		DdnsDeps = Deps.ForDdns(settings, Publisher, SystemChecker);
 		EditorDeps = Deps.ForEditor(settings, Publisher, Checker);
 	}
 
@@ -30,6 +31,11 @@ public sealed class Composition
 	/// Gets the one checker, which holds what it last found about each zone.
 	/// </summary>
 	public Checker Checker { get; }
+
+	/// <summary>
+	/// Gets the one system checker, which holds what was last found about the tunnel, the remote and BIND.
+	/// </summary>
+	public SystemChecker SystemChecker { get; }
 
 	/// <summary>
 	/// Gets the one publisher. Every change has to go through the same one, because it makes them in turn.
