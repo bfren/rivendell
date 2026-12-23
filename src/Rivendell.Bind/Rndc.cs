@@ -79,6 +79,35 @@ public static class Rndc
 				.MapFailure(f => f.WithKind(DidNotAnswer(output) ? FailureKind.Unavailable : FailureKind.Unexpected))
 				.Bind(_ => ReadStatus(output.StdOut)));
 
+	/// <summary>
+	/// Ask BIND for the serial of the file it has loaded for a zone. It is the one in the file, even if BIND signs the
+	/// zone and serves a higher one, so it shows that BIND refused a later file when the served serial can't.
+	/// </summary>
+	/// <param name="run">Runs the tool.</param>
+	/// <param name="zone">The zone name.</param>
+	/// <param name="ct">Cancellation token.</param>
+	/// <returns>
+	/// The serial, or <c>None</c> if BIND doesn't have the zone or couldn't load it, or a failure if BIND can't be asked
+	/// or its answer can't be read.
+	/// </returns>
+	public static Task<Result<Maybe<uint>>> LoadedSerialAsync(RunTool run, DomainName zone, CancellationToken ct) =>
+		run("rndc", ["-t", "5", "zonestatus", zone.Value.TrimEnd('.')], ct)
+			.BindAsync(output => IsNotLoaded(output)
+				? R.Wrap<Maybe<uint>>(M.None)
+				: output.MustSucceed("rndc").Bind(_ => ReadSerial(output.StdOut)));
+
+	private static bool IsNotLoaded(ProcessOutput output) =>
+		output.StdErr.Contains("'zonestatus' failed: zone not loaded", StringComparison.Ordinal)
+		|| output.StdErr.Contains("'zonestatus' failed: not found", StringComparison.Ordinal);
+
+	private static Result<Maybe<uint>> ReadSerial(string output) =>
+		Field(output, "serial: ")
+			.Bind(x => M.Parse<uint>(x, CultureInfo.InvariantCulture))
+			.ToResult(() => R
+				.Fail("BIND answered, but the zone's serial could not be read")
+				.WithKind(FailureKind.Unexpected))
+			.Map(x => M.Wrap(x));
+
 	// the exit code is the same for a missing or wrong key, when BIND may well be running
 	private static bool DidNotAnswer(ProcessOutput output) =>
 		output.StdErr.Contains("connect failed", StringComparison.Ordinal)
@@ -86,21 +115,20 @@ public static class Rndc
 
 	private static Result<BindStatus> ReadStatus(string output)
 	{
-		var lines = output.Split('\n', StringSplitOptions.TrimEntries);
 		var status =
-			from version in Field("version: BIND ")
-			from boot in Field("boot time: ")
+			from version in Field(output, "version: BIND ")
+			from boot in Field(output, "boot time: ")
 			from started in M.Parse<DateTimeOffset>(boot, CultureInfo.InvariantCulture)
 			select new BindStatus(version.Split(' ')[0], started);
 		return status.ToResult(() => R
 			.Fail("BIND is running, but what it says about itself could not be read")
 			.WithKind(FailureKind.Unexpected));
-
-		Maybe<string> Field(string label) =>
-			lines
-				.FirstOrNone(x => x.StartsWith(label, StringComparison.Ordinal))
-				.Map(x => x[label.Length..]);
 	}
+
+	private static Maybe<string> Field(string output, string label) =>
+		output.Split('\n', StringSplitOptions.TrimEntries)
+			.FirstOrNone(x => x.StartsWith(label, StringComparison.Ordinal))
+			.Map(x => x[label.Length..]);
 
 	private static Task<Result<bool>> RunAsync(RunTool run, IReadOnlyList<string> args, CancellationToken ct) =>
 		run("rndc", args, ct)

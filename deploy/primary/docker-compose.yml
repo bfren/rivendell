@@ -35,6 +35,8 @@ services:
         restart: true # its network is new each time, and the others would be left in the old one
     environment:
       - Rivendell__PrimaryAddress=${REMOTE_IP:?set it in .env}
+      - Rivendell__NtfyUrl=${NTFY_URL:-} # without these, it sends no alerts
+      - Rivendell__NtfyToken=${NTFY_TOKEN:-}
     volumes:
       - ./v/data:/data
       - ./v/bind:/var/lib/rivendell/bind

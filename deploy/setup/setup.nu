@@ -27,6 +27,7 @@ def main [] {
     print "  remote                      make the files on the remote machine"
     print "  provider hurricane          on the remote: let Hurricane Electric in"
     print "  provider ADDRESS,ADDRESS    on the remote: let any other provider in. Hetzner is let in already"
+    print "  alerts                      change where alerts are sent"
     print "  check                       look for anything that is wrong, and say what to do about it"
     print "  check DOMAIN                on the remote: the same, and whether home answers for that domain"
     print "  upgrade VERSION             back up, change to that version, start it and check it"
@@ -46,12 +47,14 @@ const providers = {
 def "main home" [
     --remote-key: string    # The remote's public key
     --remote-ip: string     # The remote's public IPv4 address
+    --ntfy-url: string      # The ntfy topic for alerts
+    --ntfy-token: string    # The token for that topic
 ] {
     need_root
     if (find_role) == "remote" { stop "This folder has the remote's files in it. Run 'remote' here, not 'home'." }
 
     for file in $files.home.names { add_file $"primary/($file)" $file "644" }
-    add_settings home "644"
+    add_settings home
     add_file rv rv "755"
     folders [v v/keys v/named] "0:0" "755"
     folders [v/data v/bind] "1000:1000" "755"
@@ -65,6 +68,7 @@ def "main home" [
     # Rivendell needs it too: the names of keys for Hetzner have it in them. The remote may have moved since last time
     let address = remote_address
     write_env REMOTE_IP $address
+    set_ntfy $ntfy_url $ntfy_token --optional
     print "\nHome's files are ready."
 }
 
@@ -79,7 +83,7 @@ def "main remote" [
     if (find_role) == "home" { stop "This folder has home's files in it. Run 'home' here, not 'remote'." }
 
     add_file "relay/docker-compose.yml" "docker-compose.yml" "644"
-    add_settings remote "600"
+    add_settings remote
     add_file rv rv "755"
     folders [v] "0:0" "755"
     let public = tunnel_key "relay.conf.example" "<remote-private>"
@@ -88,10 +92,7 @@ def "main remote" [
     fill "<home-public>" $home_key "Home's public key, which 'home' prints" $wg_key --not $public
     let own = if $own_ip != null { $own_ip } else { own_address }
     set_env RELAY_IP $own "This machine's own IPv4 address, as 'ip addr' shows it" (ip_pattern)
-    # compose would read $ and quotes as its own
-    let topic = "The ntfy topic for alerts, e.g. https://ntfy.sh/my-topic"
-    set_env NTFY_URL $ntfy_url $topic `^https?://[^\s"'$#\\]+$`
-    set_env NTFY_TOKEN $ntfy_token "The token for that topic" '^[A-Za-z0-9_.~+/=-]+$'
+    set_ntfy $ntfy_url $ntfy_token
 
     print "\nThe remote's files are ready. These must reach this machine from the internet:"
     print "  UDP 51820, and TCP and UDP 53"
@@ -113,6 +114,15 @@ then say what to do. This command is only for the remote."
     let ips = if $provider in $providers { $providers | get $provider } else { $provider | split row "," | str trim }
     write_env SECONDARIES (secondaries | append $ips | uniq | str join ",")
     print $"The relay lets these in: (secondaries | str join ', ')"
+}
+
+# Change where this machine sends alerts
+def "main alerts" [
+    --ntfy-url: string      # The ntfy topic for alerts
+    --ntfy-token: string    # The token for that topic
+] {
+    need_root
+    set_ntfy $ntfy_url $ntfy_token --optional=((role) == "home") --replace
 }
 
 # The remote's public address, from the tunnel's settings, or asked for if they have a name instead
@@ -153,7 +163,7 @@ def "main check" [] {
     let problems = if $role == "home" { check_home } else { check_remote }
     for problem in $problems { print $"PROBLEM: ($problem)" }
     if ($problems | is-empty) { print "ok:      the files are right" }
-    for warning in ((check_strays) ++ (check_versions $role)) { print $"warning: ($warning)" }
+    for warning in ((check_strays) ++ (check_versions $role) ++ (check_alerts $role)) { print $"warning: ($warning)" }
 }
 
 # List the images that a machine needs for this version, one on each line, for rv to get before it upgrades
@@ -188,7 +198,7 @@ def "main upgrade" [
     let role = role
     # .env first, because the address may be only in the old docker-compose.yml
     let address = if $role == "home" { remote_address } else { "" }
-    add_settings $role (if $role == "home" { "644" } else { "600" })
+    add_settings $role
     let example = open --raw $"/setup/($files | get $role | get from)/.env.example"
     for key in [RIVENDELL_ROLE RIVENDELL_VERSION BF_BIND_VERSION] {
         if $key in (env_keys $example) { write_env $key (read_env $example $key) }
@@ -285,6 +295,12 @@ def check_home []: nothing -> list<string> {
         }
     }
 
+    let empty = [NTFY_URL NTFY_TOKEN] | where {|x| (read_env (settings) $x) == "" }
+    if ($empty | length) == 1 {
+        $found ++= [$"($empty.0) in .env is empty, and Rivendell doesn't start with only one of NTFY_URL and NTFY_TOKEN.
+         Run: ./rv alerts"]
+    }
+
     # before the app first starts there are no zones to include
     let conf = open --raw $named
     let test = mktemp --tmpdir
@@ -332,6 +348,13 @@ def check_strays []: nothing -> list<string> {
     | lines
     | each {|x| $"($x | path relative-to $root) is a key outside v/keys, which Rivendell doesn't use.
          If it is a copy, keep it somewhere private." }
+}
+
+# An upgrade adds these to .env, but can't fill them in. On the remote, one that is empty is a problem and not a warning
+def check_alerts [role: string]: nothing -> list<string> {
+    let set = [NTFY_URL NTFY_TOKEN] | where {|x| (read_env (settings) $x) != "" }
+    if $role != "home" or ($set | is-not-empty) { return [] }
+    ["NTFY_URL in .env is empty, so Rivendell sends no alerts. To fill it in: ./rv alerts"]
 }
 
 # A version that was changed by hand has the wrong files, and one that was upgraded has the right ones
@@ -492,9 +515,12 @@ def settings []: nothing -> string {
 }
 
 # Make .env, or add what isn't in it yet, each with the lines that say what it is. What is there stays as it is
-def add_settings [role: string, mode: string] {
+# Only the folder's owner can read it, because it has the ntfy token in it. Until 0.5.0 anyone could at home (#123)
+def add_settings [role: string] {
     let from = $"($files | get $role | get from)/.env.example"
-    if not ($env_file | path exists) { add_file $from ".env" $mode; return }
+    if not ($env_file | path exists) { add_file $from ".env" "600"; return }
+    ^chown (^stat -c "%u:%g" $root | str trim) $env_file
+    ^chmod 600 $env_file
     let text = settings
     let mine = env_keys $text
     let new = open --raw $"/setup/($from)"
@@ -537,6 +563,40 @@ def write_env [key: string, value: string] {
 def set_env [key: string, given: any, question: string, pattern: string] {
     if (read_env (settings) $key) != "" { return }
     write_env $key (value $given $question $pattern)
+}
+
+# Fill in where alerts go. Both are asked for before either is written: with only one, the app at home doesn't start
+# What is there already is kept, unless it is to be replaced
+def set_ntfy [url: any, token: any, --optional, --replace] {
+    let old = if $replace {
+        {url: "", token: ""}
+    } else {
+        {url: (read_env (settings) NTFY_URL), token: (read_env (settings) NTFY_TOKEN)}
+    }
+    # compose would read $ and quotes as its own
+    let address = r#'https?://[^\s"'$#\\]+'#
+    let topic = "The ntfy topic for alerts, e.g. https://ntfy.sh/my-topic"
+    # a token with no topic is a mistake, and not a choice to send none
+    let optional = $optional and $token == null and $old.token == ""
+    let new_url = if $old.url != "" {
+        $old.url
+    } else if not $optional {
+        value $url $topic $"^($address)$"
+    } else if $url == null and not $replace and not (is-terminal --stdin) {
+        ""
+    } else {
+        value $url $"($topic), or nothing to send none" $"^\(($address)\)?$"
+    }
+    let new_token = if $new_url == "" {
+        print "Home will send no alerts."
+        ""
+    } else if $old.token != "" {
+        $old.token
+    } else {
+        value $token "The token for that topic" '^[A-Za-z0-9_.~+/=-]+$'
+    }
+    write_env NTFY_URL $new_url
+    write_env NTFY_TOKEN $new_token
 }
 
 

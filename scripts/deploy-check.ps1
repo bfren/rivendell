@@ -20,7 +20,8 @@
       - the tunnel reaches nothing at home but BIND;
       - home is told its own address, which the app asks for, and nobody else can;
       - everything works again after WireGuard's container restarts, and after home does;
-      - ntfy is told when home stops answering and when it answers again.
+      - ntfy is told when home stops answering and when it answers again;
+      - the app tells ntfy when BIND hasn't been told about a change, with the token that './rv alerts' has just set.
 
     Docker must be able to run privileged containers.
 
@@ -190,7 +191,8 @@ try {
     $homeKey = & $key 'home' 'home'
     $relayKey = & $key 'remote' 'remote'
     Invoke-In 'check-home' @"
-$setup home --remote-key $relayKey --remote-ip $remote
+$setup home --remote-key $relayKey --remote-ip $remote \
+    --ntfy-url http://$provider/cgi-bin/ntfy --ntfy-token check-token
 cd /data/rivendell
 docker compose up -d --no-build --wait
 
@@ -364,14 +366,21 @@ cd /data/named && docker compose config --quiet && echo 'settings are complete'
 sed -i 's/^\( *Endpoint *= *\).*:/\1198.51.100.99:/' /data/named/v/wg/wg-rivendell.conf
 echo '// lost.example has no secret for its key lost-key' >> /data/named/v/bind/zones.conf
 docker run --rm -v /data/named:/rivendell $setupImage check 2>&1 || true
-docker run --rm -v /data/named:/rivendell $setupImage home > /dev/null 2>&1
+docker run --rm -v /data/named:/rivendell $setupImage home 2>&1
+stat -c 'mode %a' /data/named/.env
 grep REMOTE_IP= /data/named/.env
 sed -i '/^ *Endpoint/d' /data/named/v/wg/wg-rivendell.conf
+sed -i 's|^NTFY_URL=.*|NTFY_URL=http://ntfy.invalid/x|' /data/named/.env
 docker run --rm -v /data/named:/rivendell $setupImage check 2>&1 || true
 "@
+    Assert-That 'home can be set up with nowhere to send alerts' ($found -match 'Home will send no alerts') $found
+    Assert-That 'but not with a topic and no token' ($found -match 'PROBLEM: NTFY_TOKEN in .env is empty') $found
     Assert-That 'check finds that the remote has a new address' ($found -match 'but the tunnel goes to 198.51.100.99') $found
     Assert-That 'and a zone that has lost its key' ($found -match 'lost.example has lost the secret of its key lost-key') $found
     Assert-That 'and settings with no address for the remote' ($found -match 'wg-rivendell.conf has no Endpoint') $found
+    Assert-That 'and that there is nowhere to send alerts' ($found -match 'warning: NTFY_URL in .env is empty') $found
+    # 0.2.0's could be read by anyone, and now it has a token in it (#123)
+    Assert-That 'and nobody else can read the settings' ($found -match 'mode 600') $found
     Assert-That 'home takes the new address' ($found -match 'REMOTE_IP=198.51.100.99') $found
     $axfr = "dig +tries=1 +time=3 @$remote AXFR example.com -y hmac-sha256"
     # the key of another zone
@@ -551,6 +560,26 @@ nohup ./rv check > /tmp/waited 2>&1 < /dev/null &
     Wait-For 'ntfy is told that home answers again' 'check-provider' 'cat /tmp/ntfy' 'Bearer check-token Home is answering'
     $sent = @((Invoke-In 'check-provider' 'cat /tmp/ntfy') -split "`n")
     Assert-That 'ntfy is told each thing once' (@($sent | Group-Object | Where-Object Count -gt 1).Count -eq 0) ($sent -join "`n")
+
+    Write-Host '== Alerts from the app' -ForegroundColor Cyan
+    # at once, and not after ten minutes. The relay sends alerts too, because BIND has stopped
+    Invoke-In 'check-home' @'
+cd /data/rivendell
+cat > docker-compose.override.yml <<'END'
+services:
+  app:
+    environment:
+      - Rivendell__BindAlertAfter=00:00:00
+END
+./rv alerts --ntfy-url http://PROVIDER/cgi-bin/ntfy --ntfy-token new-token 2>&1
+docker compose stop bind
+'@.Replace('PROVIDER', $provider) | Out-Null
+    Wait-For 'the app answers with the new setting' 'check-home' 'wget -S -qO- http://127.0.0.1/ 2>&1' '401'
+    # Docker gives Caddy's port another number each time home starts
+    $base = 'http://' + (docker port check-home 80/tcp | Select-Object -First 1)
+    Send-Form '/zones/1/records/new' @{ type = 'A'; name = 'untold'; data = '192.0.2.1'; ttl = '300' } | Out-Null
+    Wait-For 'ntfy is told that BIND has not been told about a change' 'check-provider' 'cat /tmp/ntfy' `
+        "Bearer new-token example.com: BIND still hasn't been told about a change"
 
     Write-Host 'Deploy check passed.' -ForegroundColor Green
 }

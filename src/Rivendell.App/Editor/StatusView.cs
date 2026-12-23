@@ -94,6 +94,16 @@ public static class StatusView
 		ZoneStatus.All(Marks(provider, Serials(zone, seen))) == Mark.Same;
 
 	/// <summary>
+	/// Return the mark of one nameserver.
+	/// </summary>
+	/// <param name="zone">The zone as it is now.</param>
+	/// <param name="address">The nameserver's address.</param>
+	/// <param name="seen">What the last check found.</param>
+	/// <returns>The mark, which is unknown if it didn't answer or the zone has changed since the check.</returns>
+	internal static Mark Nameserver(Zone zone, IPAddress address, Maybe<Observation> seen) =>
+		Nameserver(address, Serials(zone, seen)).Mark;
+
+	/// <summary>
 	/// Return the worst mark of home BIND and every provider, without the registrar.
 	/// </summary>
 	/// <param name="zone">The zone as it is now.</param>

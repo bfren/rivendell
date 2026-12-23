@@ -74,6 +74,23 @@ public static class Deps
 			Now: () => DateTimeOffset.UtcNow);
 
 	/// <summary>
+	/// Return the dependencies of <see cref="Alerter"/>: the real database, BIND, ntfy, and what the checker last found.
+	/// </summary>
+	/// <param name="settings">App settings.</param>
+	/// <param name="topic">Where to send alerts.</param>
+	/// <param name="checker">Holds what the last status check found about each zone.</param>
+	/// <returns>Functions that run each effect when called.</returns>
+	public static AlertDeps ForAlerts(Settings settings, NtfyTopic topic, Checker checker) =>
+		new(
+			Zones: ct => Db.ReadAsync(settings.ConnectionString, tx => ZoneStore.AllAsync(tx, ct), ct),
+			Pending: ct => Db.ReadAsync(settings.ConnectionString, tx => PendingStore.AllAsync(tx, ct), ct),
+			Loaded: (zone, ct) => Rndc.LoadedSerialAsync(Proc.RunAsync, zone, ct),
+			Seen: checker.Find,
+			Send: (text, ct) => Ntfy.SendAsync(topic, text, ct),
+			Now: () => DateTimeOffset.UtcNow,
+			BindLimit: settings.BindAlertAfter);
+
+	/// <summary>
 	/// Return the dependencies of <see cref="Ddns"/>: the relay, the real database and the publisher.
 	/// </summary>
 	/// <param name="settings">App settings.</param>

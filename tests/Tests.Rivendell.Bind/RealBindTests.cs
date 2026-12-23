@@ -3,6 +3,7 @@
 
 using System.Net;
 using Rivendell.Domain;
+using Wrap.Extensions;
 using static Rivendell.Domain.Tests.Zones;
 
 namespace Rivendell.Bind.Tests;
@@ -223,6 +224,53 @@ public class RealBindTests(BindContainer bind) : IClassFixture<BindContainer>
 		(await ZoneFiles.PutConfAsync(bind.Paths, bind.RunAsync, [], Ct)).AssertOk();
 		(await Rndc.ReconfigAsync(bind.RunAsync, Ct)).AssertOk();
 		await AssertServesAsync("");
+	}
+
+	// signing raises the serial that BIND serves, so only the file's own shows that BIND refused a later one
+	[Fact]
+	public async Task The_Loaded_Serial_Stays_The_Same_When_Bind_Refuses_A_File_Even_If_It_Signs_The_Zone()
+	{
+		// Arrange
+		var plain = With() with { Name = Name("plain.example") };
+		var signed = With() with { Name = Name("signed.example"), Dnssec = DnssecState.Signing };
+		(await PutZoneAsync(plain)).AssertOk();
+		(await PutZoneAsync(signed)).AssertOk();
+		(await LoadedAsync(plain)).AssertOk().AssertNone();
+		(await ZoneFiles.PutConfAsync(bind.Paths, bind.RunAsync, [plain, signed], Ct)).AssertOk();
+		(await Rndc.ReconfigAsync(bind.RunAsync, Ct)).AssertOk();
+		await WaitForSerialAsync(plain);
+		await WaitForSerialAsync(signed);
+
+		// Act: past the check that would refuse them, as BIND could be stricter than it
+		var good = signed with { Serial = signed.Serial + 1 };
+		(await PutZoneAsync(good)).AssertOk();
+		(await Rndc.ReloadAsync(bind.RunAsync, good.Name, Ct)).AssertOk();
+		await WaitForSerialAsync(good);
+		foreach (var zone in new[] { plain, good })
+		{
+			var bad = ZoneFile.Render(zone with { Serial = zone.Serial + 1 }) + "a_b 3600 IN A 192.0.2.1\n";
+			await File.WriteAllTextAsync(bind.Paths.ZonePath(zone.Name), bad, Ct);
+			(await Rndc.ReloadAsync(bind.RunAsync, zone.Name, Ct)).AssertOk();
+		}
+
+		await Task.Delay(500, Ct); // long enough for BIND to have read them
+
+		// Assert
+		Assert.Equal(plain.Serial, (await LoadedAsync(plain)).AssertOk().AssertSome());
+		Assert.Equal(good.Serial, (await LoadedAsync(good)).AssertOk().AssertSome());
+
+		Task<Result<Maybe<uint>>> LoadedAsync(Zone zone) =>
+			Rndc.LoadedSerialAsync(bind.RunAsync, zone.Name, Ct);
+
+		async Task WaitForSerialAsync(Zone zone)
+		{
+			for (var i = 0; i < 20 && !(await LoadedAsync(zone)).AssertOk().IsSomeAnd(x => x == zone.Serial); i++)
+			{
+				await Task.Delay(100, Ct);
+			}
+
+			Assert.Equal(zone.Serial, (await LoadedAsync(zone)).AssertOk().AssertSome());
+		}
 	}
 
 	[Fact]

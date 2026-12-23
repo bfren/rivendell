@@ -8,6 +8,7 @@
       - all tests pass;
       - the AOT publish produces no warnings (any warning fails the build);
       - the running app reports Native AOT, loads the SQLite native library, and can run dig;
+      - the image has the certificates that sending an alert needs;
       - the app runs as www, which can open the folder that rndc's key is mounted in, and the health check passes;
       - the status page (a Merlin template in its layout) and typed query parsing respond;
       - a request without the proxy's header is refused, and so is a form sent by another site, but not by our own page;
@@ -67,6 +68,10 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "www can't open /etc/bind, so rndc can't read its key." }
     docker exec $name bf-healthcheck
     if ($LASTEXITCODE -ne 0) { throw 'The health check failed.' }
+
+    # nothing else in the image needs them, so only alerts would fail (#123)
+    docker exec $name test -s /etc/ssl/certs/ca-certificates.crt
+    if ($LASTEXITCODE -ne 0) { throw 'There are no CA certificates, so alerts could not be sent over HTTPS.' }
 
     docker exec $name named-checkzone -v
     if ($LASTEXITCODE -ne 0) { throw 'named-checkzone could not be run.' }

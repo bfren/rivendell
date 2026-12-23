@@ -1,10 +1,12 @@
 // Rivendell: Unit Tests
 // Copyright (c) bfren - licensed under https://mit.bfren.dev/2026
 
+using Rivendell.Domain;
+
 namespace Rivendell.Bind.Tests;
 
 /// <summary>
-/// Reading what <c>rndc status</c> prints. <see cref="RealBindTests"/> has the real one.
+/// Reading what <c>rndc status</c> and <c>rndc zonestatus</c> print. <see cref="RealBindTests"/> has the real one.
 /// </summary>
 public class RndcTests
 {
@@ -59,6 +61,35 @@ public class RndcTests
 		Assert.NotEqual(FailureKind.Unavailable, unreadable.AssertFailure().Kind);
 		Assert.NotEqual(FailureKind.Unavailable, notRun.AssertFailure().Kind);
 	}
+
+	[Theory]
+	[InlineData("serial: 2026122301\nnodes: 1")]
+	[InlineData("serial: 2026122301\nsigned serial: 2026122303\nnodes: 1")]
+	public async Task The_Serial_Of_The_File_Is_Read_And_Not_The_Signed_One(string output) =>
+		Assert.Equal(
+			2026122301u, (await SerialAsync(new ProcessOutput(0, "name: example.com\n" + output, ""))).AssertOk().AssertSome());
+
+	[Theory]
+	[InlineData("rndc: 'zonestatus' failed: zone not loaded")]
+	[InlineData("rndc: 'zonestatus' failed: not found\nno matching zone 'example.com' in any view")]
+	public async Task A_Zone_That_Bind_Does_Not_Have_Has_No_Serial(string error) =>
+		(await SerialAsync(new ProcessOutput(1, "", error))).AssertOk().AssertNone();
+
+	// these say nothing about the zone, so they must not look as if BIND doesn't have it
+	[Fact]
+	public async Task Not_Being_Able_To_Ask_For_The_Serial_Is_A_Failure()
+	{
+		// Act
+		var down = await SerialAsync(new ProcessOutput(1, "", "rndc: connect failed: 127.0.0.1#953: connection refused"));
+		var unreadable = await SerialAsync(new ProcessOutput(0, "something else", ""));
+
+		// Assert
+		down.AssertFailure();
+		unreadable.AssertFailure();
+	}
+
+	private static Task<Result<Maybe<uint>>> SerialAsync(ProcessOutput output) =>
+		Rndc.LoadedSerialAsync((_, _, _) => R.Wrap(output).AsTask(), DomainName.Parse("example.com").AssertOk(), Ct);
 
 	private static Task<Result<BindStatus>> StatusAsync(Result<ProcessOutput> output) =>
 		Rndc.StatusAsync((_, _, _) => output.AsTask(), Ct);

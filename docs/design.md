@@ -79,8 +79,8 @@ The providers believe that their primary is the remote. Every packet they send t
 | The remote is down | As for home being down | It holds no state, so set it up again |
 | The remote is taken over | Updates can be stopped, and the address of DDNS records chosen. Nothing else (see above). | Set it up again with new WireGuard keys, and check the DDNS records |
 | Bad data is published | BIND's checker stops mistakes in syntax, but not in meaning | Restore an earlier version from History |
-| A provider is out of date or down | The others answer | If it lasts, remove its nameservers at the registrar |
-| A provider changes the addresses it transfers from | The remote drops its transfers, and the status shows it out of date | Change the provider in Rivendell, and `SECONDARIES` on the remote |
+| A provider is out of date or down | The others answer. Rivendell sends an alert if one is out of date for 4 hours | If it lasts, remove its nameservers at the registrar |
+| A provider changes the addresses it transfers from | The remote drops its transfers, and Rivendell sends an alert that it is out of date | Change the provider in Rivendell, and `SECONDARIES` on the remote |
 
 ## What was left out
 
