@@ -148,13 +148,7 @@ public sealed class SiteTests : IAsyncLifetime
 	{
 		// Arrange
 		using var client = await StartAsync();
-		var root = new DirectoryInfo(AppContext.BaseDirectory);
-		while (!File.Exists(Path.Combine(root.FullName, "Rivendell.slnx")))
-		{
-			root = root.Parent ?? throw new InvalidOperationException("The tests are not in the repository.");
-		}
-
-		var version = (await File.ReadAllTextAsync(Path.Combine(root.FullName, "Version"), Ct)).Trim();
+		var version = (await File.ReadAllTextAsync(Path.Combine(AppContext.BaseDirectory, "Version"), Ct)).Trim();
 
 		// Act
 		var page = await client.GetStringAsync("/", Ct);
