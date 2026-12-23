@@ -31,18 +31,31 @@ public class RndcTests
 		Assert.Equal(new("9.20.30", new(2026, 12, 23, 19, 22, 28, TimeSpan.Zero)), status.AssertOk());
 	}
 
-	// the status page shows BIND as not working only if it can't be reached
-	[Fact]
-	public async Task Only_A_Refusal_Means_That_Bind_Is_Not_Running()
+	[Theory]
+	[InlineData("rndc: connect failed: 127.0.0.1#953: connection refused")]
+	[InlineData("rndc: recv failed: timed out")] // it has hung
+	public async Task Bind_Is_Unavailable_If_It_Does_Not_Answer(string error)
 	{
 		// Act
-		var refused = await StatusAsync(new ProcessOutput(1, "", "rndc: connect failed: connection refused"));
+		var failure = (await StatusAsync(new ProcessOutput(1, "", error))).AssertFailure();
+
+		// Assert
+		failure.AssertKind(FailureKind.Unavailable);
+		Assert.Contains(error, failure.ToString());
+	}
+
+	// BIND may be running, so the status page must not say that it isn't
+	[Fact]
+	public async Task Anything_Else_Does_Not_Mean_That_Bind_Is_Down()
+	{
+		// Act
+		var noKey = await StatusAsync(new ProcessOutput(
+			1, "", "rndc: neither /etc/bind/rndc.conf nor /etc/bind/rndc.key was found"));
 		var unreadable = await StatusAsync(new ProcessOutput(0, "something else", ""));
 		var notRun = await StatusAsync(R.Fail("Could not run rndc"));
 
 		// Assert
-		refused.AssertFailure().AssertKind(FailureKind.Unavailable);
-		Assert.Contains("connection refused", refused.AssertFailure().ToString());
+		Assert.NotEqual(FailureKind.Unavailable, noKey.AssertFailure().Kind);
 		Assert.NotEqual(FailureKind.Unavailable, unreadable.AssertFailure().Kind);
 		Assert.NotEqual(FailureKind.Unavailable, notRun.AssertFailure().Kind);
 	}

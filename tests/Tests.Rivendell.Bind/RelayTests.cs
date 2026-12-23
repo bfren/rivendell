@@ -38,7 +38,23 @@ public class RelayTests
 
 	[Fact]
 	public async Task An_Answer_That_Is_Too_Long_Is_A_Failure() =>
-		(await AskAsync("200 OK", new string('x', 5000))).AssertFailure();
+		(await AskAsync("200 OK", new string('x', 5000))).AssertFailure().AssertKind(FailureKind.Unexpected);
+
+	// the exception for one that isn't HTTP repeats what was sent
+	[Theory]
+	[InlineData("visit example.net")]
+	[InlineData("200 OK\r\nvisit example.net")]
+	[InlineData("200 OK\r\nContent-Type: text/plain; charset=example.net")]
+	public async Task What_The_Relay_Sends_Is_Never_In_The_Reason_For_A_Failure(string status)
+	{
+		// Act
+		var result = await AskVersionAsync(status, "visit example.net");
+
+		// Assert
+		var failure = result.AssertFailure();
+		failure.AssertKind(FailureKind.Unexpected);
+		Assert.DoesNotContain("example.net", failure.ToString());
+	}
 
 	[Fact]
 	public async Task No_Answer_Is_A_Failure()
