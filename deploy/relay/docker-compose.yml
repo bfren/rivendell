@@ -1,10 +1,12 @@
 # The relay, on the remote machine (design §3.3). It needs .env (see .env.example) and v/wg/wg-rivendell.conf.
+#
+# './rv upgrade' replaces this file, so make changes of your own in docker-compose.override.yml, which Docker reads too.
 
 name: rivendell-relay
 
 services:
   relay:
-    image: quay.io/bfren/rivendell-relay:0.2.0 # the same as Version, which DeployTests checks (#61)
+    image: quay.io/bfren/rivendell-relay:${RIVENDELL_VERSION:?set it in .env}
     cap_drop:
       - ALL
     cap_add:

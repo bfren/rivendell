@@ -1,11 +1,14 @@
 # WireGuard, BIND and the app, at home (design §3.2). They share wg's network, where rivendell.nft decides what can be
 # reached. Nothing is published on the host.
+#
+# './rv upgrade' replaces this file, so make changes of your own in docker-compose.override.yml, which Docker reads too.
+# The versions and the remote's address are in .env (see .env.example).
 
 name: rivendell
 
 services:
   wg:
-    image: quay.io/bfren/rivendell-tunnel:0.2.0 # the same as Version, which DeployTests checks (#61)
+    image: quay.io/bfren/rivendell-tunnel:${RIVENDELL_VERSION:?set it in .env}
     cap_drop:
       - ALL
     cap_add:
@@ -24,14 +27,14 @@ services:
     restart: unless-stopped
 
   app:
-    image: quay.io/bfren/rivendell:0.2.0 # the same as Version, which DeployTests checks (#61)
+    image: quay.io/bfren/rivendell:${RIVENDELL_VERSION:?set it in .env}
     network_mode: service:wg
     depends_on:
       wg:
         condition: service_healthy
         restart: true # its network is new each time, and the others would be left in the old one
     environment:
-      - Rivendell__PrimaryAddress=<remote-ipv4> # the remote's public one, which 'home' and 'upgrade' fill in
+      - Rivendell__PrimaryAddress=${REMOTE_IP:?set it in .env}
     volumes:
       - ./v/data:/data
       - ./v/bind:/var/lib/rivendell/bind
@@ -40,7 +43,7 @@ services:
     restart: unless-stopped
 
   bind:
-    image: quay.io/bfren/bind:1.1
+    image: quay.io/bfren/bind:${BF_BIND_VERSION:?set it in .env}
     network_mode: service:wg
     depends_on:
       wg:

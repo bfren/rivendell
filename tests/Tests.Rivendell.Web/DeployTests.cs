@@ -10,21 +10,54 @@ public class DeployTests
 {
 	// Otherwise a release that changed only Version would tell people to run the last one's images (#61).
 	[Theory]
-	[InlineData("primary/docker-compose.yml")]
-	[InlineData("relay/docker-compose.yml")]
-	[InlineData("setup/rv")]
-	[InlineData("README.md")]
-	public void The_Deploy_Files_Use_The_Images_Of_This_Version(string file)
+	[InlineData("primary")]
+	[InlineData("relay")]
+	public void The_Settings_Have_This_Version(string machine)
 	{
 		// Arrange
 		var version = Read("Version").Trim();
 
 		// Act
-		var images = Regex.Matches(Read($"deploy/{file}"), @"quay\.io/bfren/rivendell\S*").Select(x => x.Value);
+		var settings = Read($"deploy/{machine}/.env.example").ReplaceLineEndings("\n").Split('\n');
+
+		// Assert
+		Assert.Contains($"RIVENDELL_VERSION={version}", settings);
+	}
+
+	[Fact]
+	public void The_Steps_Use_This_Version()
+	{
+		// Arrange
+		var version = Read("Version").Trim();
+
+		// Act
+		var versions = Regex.Matches(Read("deploy/README.md"), @"(quay\.io/bfren/rivendell[a-z-]*:|\./rv upgrade )(\d\S*)")
+			.Select(x => x.Groups[2].Value);
+
+		// Assert
+		Assert.NotEmpty(versions);
+		Assert.All(versions, x => Assert.Equal(version, x));
+	}
+
+	// An upgrade changes the versions only in .env, and Docker stops if a setting isn't there (#88).
+	[Theory]
+	[InlineData("primary")]
+	[InlineData("relay")]
+	public void The_Compose_Files_Take_Their_Versions_From_The_Settings(string machine)
+	{
+		// Arrange
+		var compose = Read($"deploy/{machine}/docker-compose.yml");
+		var settings = Regex.Matches(Read($"deploy/{machine}/.env.example"), "^([A-Z_]+)=", RegexOptions.Multiline)
+			.Select(x => x.Groups[1].Value);
+
+		// Act
+		var images = Regex.Matches(compose, @"^\s*image: (.+)$", RegexOptions.Multiline).Select(x => x.Groups[1].Value);
+		var used = Regex.Matches(compose, @"\$\{([A-Z_]+)").Select(x => x.Groups[1].Value);
 
 		// Assert
 		Assert.NotEmpty(images);
-		Assert.All(images, x => Assert.EndsWith($":{version}", x, StringComparison.Ordinal));
+		Assert.All(images, x => Assert.Matches(@":\$\{[A-Z_]+_VERSION:\?", x));
+		Assert.All(used, x => Assert.Contains(x, settings));
 	}
 
 	// The relay would drop what a provider sends from an address that isn't let in (#69).
