@@ -4,6 +4,8 @@ All notable changes to Rivendell are listed here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-23
+
 ### Added
 
 - `./rv upgrade VERSION` upgrades a machine with one command: it gets the images, backs up, replaces the files, starts the new version and checks it. From 0.2.0, see [Upgrading](deploy/README.md#upgrading) ([#88](https://github.com/bfren/rivendell/issues/88)).
@@ -13,7 +15,7 @@ All notable changes to Rivendell are listed here. The format follows [Keep a Cha
 - The versions and the remote's address are in `.env` on each machine, which an upgrade keeps. Changes of your own to `docker-compose.yml` go in `docker-compose.override.yml`, which it never touches ([#88](https://github.com/bfren/rivendell/issues/88)).
 - `./rv check` ends by saying whether everything works, and tells warnings and what it couldn't check from real problems ([#88](https://github.com/bfren/rivendell/issues/88)).
 - The helper works in any folder, and in one without Rivendell's files it says how to find the right one ([#88](https://github.com/bfren/rivendell/issues/88)).
-- How to set a zone up at each provider is now on its **Settings** page, under the settings, with a green tick once the provider is up to date. The zone's page says when a provider needs setting up ([#94](https://github.com/bfren/rivendell/issues/94)).
+- How to set a zone up at each provider is now on its **Settings** page, under the settings, with a green tick once the provider is up to date. The zone's page says when a provider needs setting up or was refused ([#94](https://github.com/bfren/rivendell/issues/94)).
 - Every copy icon is faint until it is pointed at, also in the steps for a provider, and has no background ([#89](https://github.com/bfren/rivendell/issues/89)).
 - A record's full name is copied without its final dot ([#89](https://github.com/bfren/rivendell/issues/89)).
 
@@ -73,6 +75,7 @@ The first release. Versions before 1.0 may change without notice. It runs on Mer
 - `deploy/` has the files to run the relay on galadriel, and WireGuard, BIND (`quay.io/bfren/bind:1.0`) and the app at home (#34, #36, #45). See [deploy/README.md](deploy/README.md).
 - Publishing a release builds the `rivendell`, `rivendell-relay` and `rivendell-tunnel` images for amd64 and arm64, and pushes them to Quay.io and Docker Hub. The compose files in `deploy/` use them, pinned to the version (#61).
 
-[Unreleased]: https://github.com/bfren/rivendell/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/bfren/rivendell/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/bfren/rivendell/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/bfren/rivendell/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/bfren/rivendell/releases/tag/v0.1.0
