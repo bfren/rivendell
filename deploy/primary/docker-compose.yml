@@ -40,7 +40,7 @@ services:
     restart: unless-stopped
 
   bind:
-    image: quay.io/bfren/bind:1.0
+    image: quay.io/bfren/bind:1.1
     network_mode: service:wg
     depends_on:
       wg:

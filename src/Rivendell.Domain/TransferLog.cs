@@ -1,0 +1,152 @@
+// Rivendell: DNS Zone Manager for BIND
+// Copyright (c) bfren - licensed under https://mit.bfren.dev/2026
+
+using System.Collections.Immutable;
+using System.Globalization;
+using System.Net;
+using System.Text.RegularExpressions;
+using Wrap;
+using Wrap.Extensions;
+
+namespace Rivendell.Domain;
+
+/// <summary>
+/// What BIND did when a provider asked it for something.
+/// </summary>
+public enum TransferOutcome
+{
+	/// <summary>The provider copied the whole zone.</summary>
+	Copied,
+
+	/// <summary>The provider asked for a zone without a key, or with a key that isn't for that zone.</summary>
+	Denied,
+
+	/// <summary>The provider used the name of a key that BIND doesn't have.</summary>
+	UnknownKey,
+
+	/// <summary>The provider used the wrong secret.</summary>
+	WrongSecret,
+
+	/// <summary>The provider's clock and home's are too far apart for a signature to be valid.</summary>
+	WrongClock,
+}
+
+/// <summary>
+/// One line of BIND's log about a provider.
+/// </summary>
+/// <param name="At">When it was written.</param>
+/// <param name="From">The address that asked.</param>
+/// <param name="Key">The name of the key it used, or an empty string if it used none.</param>
+/// <param name="Zone">
+/// The zone it asked for, or <c>None</c> if the key was the problem, because BIND doesn't say then.
+/// </param>
+/// <param name="Outcome">What BIND did.</param>
+public sealed record TransferEntry(
+	DateTimeOffset At,
+	IPAddress From,
+	string Key,
+	Maybe<DomainName> Zone,
+	TransferOutcome Outcome);
+
+/// <summary>
+/// Reads what BIND's log says about providers that copied a zone or were refused (#76). <c>./rv check</c> tells the same
+/// cases apart, but reads the container's log.
+/// </summary>
+public static partial class TransferLog
+{
+	/// <summary>
+	/// Parse the log that <c>named.conf</c> sends the <c>security</c> and <c>xfer-out</c> categories to.
+	/// </summary>
+	/// <param name="text">The log.</param>
+	/// <returns>The lines that say that a zone was copied or a provider refused, in the same order.</returns>
+	public static ImmutableArray<TransferEntry> Parse(string text) =>
+		[.. text.Split('\n').FilterMap(ParseLine)];
+
+	/// <summary>
+	/// Find why a provider was last refused a zone.
+	/// </summary>
+	/// <remarks>
+	/// BIND names the zone only when it refuses a good key or none. A wrong secret still belongs to one zone, because
+	/// zones never share a key, but an unknown key could be for any zone at that provider. So that one is left out if
+	/// the provider serves this zone.
+	/// </remarks>
+	/// <param name="entries">The log, oldest first.</param>
+	/// <param name="zone">The zone.</param>
+	/// <param name="chosen">The provider, and the key that it should use for the zone.</param>
+	/// <param name="serves">Whether the provider is known to serve the zone.</param>
+	/// <returns>The refusal, or <c>None</c> if there was none, or the provider has copied the zone since.</returns>
+	public static Maybe<TransferEntry> LastRefusal(
+		ImmutableArray<TransferEntry> entries,
+		DomainName zone,
+		ZoneProvider chosen,
+		bool serves)
+	{
+		var (provider, key) = chosen;
+		return entries
+			.LastOrNone(IsAboutThis)
+			.Filter(x => x.Outcome != TransferOutcome.Copied);
+
+		bool IsAboutThis(TransferEntry entry)
+		{
+			var ours = entry.Key.Equals(key.Name, StringComparison.OrdinalIgnoreCase); // as BIND compares them
+			var theirs = provider.TransfersFrom.Contains(entry.From) || provider.Notifies.Contains(entry.From);
+			var named = entry.Zone.IsSomeAnd(x => x == zone);
+			return entry.Outcome switch
+			{
+				TransferOutcome.Copied => named && (ours || theirs),
+				// if it is the right key, BIND had not been told about it yet
+				TransferOutcome.Denied => named && theirs && !ours,
+				TransferOutcome.UnknownKey => theirs && !ours && !serves,
+				TransferOutcome.WrongSecret or TransferOutcome.WrongClock => ours,
+				_ => throw new InvalidOperationException($"{entry.Outcome} is not an outcome."), // an enum is open
+			};
+		}
+	}
+
+	private static Maybe<TransferEntry> ParseLine(string line)
+	{
+		var match = Line().Match(line);
+		if (!match.Success
+			|| !DateTimeOffset.TryParse(
+				match.Groups["at"].ValueSpan, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var at)
+			|| !IPAddress.TryParse(match.Groups["from"].ValueSpan, out var from))
+		{
+			return M.None;
+		}
+
+		var zone = match.Groups["zone"];
+		if (zone.Success)
+		{
+			return DomainName.Parse(zone.Value).ToMaybe().Map(name => new TransferEntry(
+				at,
+				from,
+				match.Groups["key"].Value,
+				name,
+				match.Groups["ended"].Success ? TransferOutcome.Copied : TransferOutcome.Denied));
+		}
+
+		return Refused(match.Groups["why"].Value)
+			.Map(why => new TransferEntry(at, from, match.Groups["bad"].Value, M.None, why));
+	}
+
+	private static Maybe<TransferOutcome> Refused(string code) =>
+		code switch
+		{
+			"BADKEY" => TransferOutcome.UnknownKey,
+			"BADSIG" => TransferOutcome.WrongSecret,
+			"BADTIME" => TransferOutcome.WrongClock,
+			_ => M.None,
+		};
+
+	// names in the log have no spaces, because BIND escapes them
+	[GeneratedRegex(
+		"""
+		^(?<at>\S+)\ \S+\ client\ (@\S+\ )?(?<from>[^\s#]+)\#\d+(/key\ (?<key>\S+))?(\ \(\S*\))?:\ (
+			request\ has\ invalid\ signature:\ TSIG\ (?<bad>\S+):\ tsig\ verify\ failure\ \((?<why>\w+)\)
+			| zone\ transfer\ '(?<zone>\S+)/[AI]XFR/IN'\ denied
+			| transfer\ of\ '(?<zone>\S+)/IN':\ (AXFR-style\ )?[AI]XFR\ (?<ended>ended):
+		)
+		""",
+		RegexOptions.IgnorePatternWhitespace | RegexOptions.ExplicitCapture)]
+	private static partial Regex Line();
+}

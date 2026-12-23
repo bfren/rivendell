@@ -286,13 +286,13 @@ public static class ZoneFiles
 	}
 
 	private static Task<Result<string>> WriteZoneAsync(string path, string text, CancellationToken ct) =>
-		R.Try(() => CreateZonesFolder(Path.GetDirectoryName(path) ?? "."))
+		R.Try(() => CreateSharedFolder(Path.GetDirectoryName(path) ?? "."))
 			.BindAsync(_ => WriteAsync(path, text, ct));
 
-	// BIND runs as another user in the app's group, and writes its signed copies and journals here (#28). The shared
-	// folder above is left alone, so BIND can't replace zones.conf. A folder that is already there keeps its mode,
-	// because its owner may not be the app
-	private static bool CreateZonesFolder(string folder)
+	// BIND runs as another user in the app's group, and writes its signed copies, journals (#28) and log (#76) in folders
+	// made here. The shared folder above them is left alone, so BIND can't replace zones.conf. A folder that is already
+	// there keeps its mode, because its owner may not be the app
+	internal static bool CreateSharedFolder(string folder)
 	{
 		if (Directory.Exists(folder))
 		{

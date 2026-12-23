@@ -107,6 +107,7 @@ public static class Deps
 			Compile: (zone, text, ct) => ZoneFiles.CompileZoneAsync(paths, run, zone, text, ct),
 			Publish: publish,
 			Seen: seen,
+			Transfers: ct => TransferLogFile.ReadAsync(paths, ct),
 			MakeSecret: MakeSecret,
 			PrimaryAddress: settings.PrimaryAddress);
 	}

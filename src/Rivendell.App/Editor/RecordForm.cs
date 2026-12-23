@@ -162,11 +162,13 @@ public static class RecordForm
 		from pending in deps.Pending(ct)
 		let own = refused.Where(x => x.RecordId.Match(fNone: () => true, fSome: id => id == recordId))
 		let form = Build(zone, recordId, type, values).With(own)
+		let seen = deps.Seen(zone.Id)
+		from setups in ProviderSetups.AllAsync(zone, seen, deps, ct)
 		select ZonePages.Page(
 			zone,
 			pending.Contains(zone.Name),
-			deps.Seen(zone.Id),
-			deps.PrimaryAddress,
+			seen,
+			setups,
 			focus ? form.WithFocus() : form,
 			recordId,
 			refused);
