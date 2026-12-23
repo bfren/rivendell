@@ -16,6 +16,8 @@ All notable changes to Rivendell are listed here. The format follows [Keep a Cha
 
 - A popup says when a change is being saved, when it is saved, or why it wasn't. The page can't be changed while it is being saved ([#81](https://github.com/bfren/rivendell/issues/81)).
 
+- A zone's page says why home BIND last refused a provider, such as for a wrong key name or secret, and what to do about it. This needs the `bfren/bind` 1.1 image and the new `named.conf`, which `upgrade` puts in place ([#76](https://github.com/bfren/rivendell/issues/76)).
+
 ### Changed
 
 - Choices such as the TTL are styled lists ([#82](https://github.com/bfren/rivendell/issues/82)).

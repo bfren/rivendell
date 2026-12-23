@@ -22,6 +22,12 @@ public sealed record BindPaths(string Directory)
 		Directory + "/zones.conf";
 
 	/// <summary>
+	/// Gets the path of the log that <c>named.conf</c> tells BIND to write about transfers (#76).
+	/// </summary>
+	public string LogPath =>
+		Directory + "/log/transfers.log";
+
+	/// <summary>
 	/// Return the path of a zone's file.
 	/// </summary>
 	/// <param name="name">The zone name.</param>

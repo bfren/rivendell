@@ -1,6 +1,9 @@
 <details class="card mb-3"{~ H.Attr("open", setup.Open) ~}>
     <summary class="card-header"><h2 class="card-title">Set up at {~ setup.Provider ~}</h2></summary>
     <div class="card-body">
+        {~@ if setup.Refusal is Some refusal ~}
+        <div class="alert alert-warning text-break" role="alert">{~ refusal ~}</div>
+        {~@ /if ~}
         <ol class="mb-0">
             {~@ each step in setup.Steps ~}
             <li class="mb-2">

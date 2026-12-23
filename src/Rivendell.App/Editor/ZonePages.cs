@@ -2,7 +2,6 @@
 // Copyright (c) bfren - licensed under https://mit.bfren.dev/2026
 
 using System.Collections.Immutable;
-using System.Net;
 using Rivendell.Domain;
 using Wrap;
 using Wrap.Linq;
@@ -126,8 +125,9 @@ public static class ZonePages
 	public static Task<Result<ZonePage>> ViewAsync(long zoneId, EditorDeps deps, CancellationToken ct) =>
 		from zone in deps.Zone(zoneId, ct)
 		from pending in deps.Pending(ct)
-		select Page(
-			zone, pending.Contains(zone.Name), deps.Seen(zoneId), deps.PrimaryAddress, M.None, RecordForm.NewId, []);
+		let seen = deps.Seen(zoneId)
+		from setups in ProviderSetups.AllAsync(zone, seen, deps, ct)
+		select Page(zone, pending.Contains(zone.Name), seen, setups, M.None, RecordForm.NewId, []);
 
 	/// <summary>
 	/// Return a zone's file.
@@ -171,7 +171,7 @@ public static class ZonePages
 	/// <param name="zone">The zone.</param>
 	/// <param name="pending">Whether BIND has yet to be told about a change.</param>
 	/// <param name="seen">What the last status check found.</param>
-	/// <param name="primary">The remote's public IPv4 address, if it has been set.</param>
+	/// <param name="setups">How to set the zone up at each provider.</param>
 	/// <param name="form">The form that is open.</param>
 	/// <param name="recordId">The record it edits, or <see cref="RecordForm.NewId"/>.</param>
 	/// <param name="refused">What stopped a change from being saved.</param>
@@ -180,7 +180,7 @@ public static class ZonePages
 		Zone zone,
 		bool pending,
 		Maybe<Observation> seen,
-		Maybe<IPAddress> primary,
+		ImmutableArray<ProviderSetup> setups,
 		Maybe<FormModel> form,
 		long recordId,
 		ImmutableArray<Problem> refused)
@@ -193,7 +193,7 @@ public static class ZonePages
 			string.Join(", ", zone.Providers.Select(x => x.Provider.Name)),
 			pending,
 			StatusView.Card(zone, seen),
-			[.. zone.Providers.Select(x => ProviderSetups.For(zone, x, primary, seen))],
+			setups,
 			Problems: [.. found.Errors.Where(x => x.RecordId is None).Select(x => x.Message)],
 			Links:
 			[

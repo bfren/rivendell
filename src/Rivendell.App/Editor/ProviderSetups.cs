@@ -15,12 +15,16 @@ namespace Rivendell.App;
 /// How to set a zone up at one of its providers.
 /// </summary>
 /// <param name="Provider">The provider's name.</param>
-/// <param name="Open">Whether to show the steps at once, because the provider doesn't serve the zone yet.</param>
+/// <param name="Open">
+/// Whether to show the steps at once, because the provider doesn't serve the zone yet or was refused.
+/// </param>
+/// <param name="Refusal">Why home BIND last refused the provider, and what to do about it.</param>
 /// <param name="Steps">What to do, in the order that works.</param>
 /// <param name="KeyUrl">The form that makes a new key.</param>
 public sealed record ProviderSetup(
 	string Provider,
 	bool Open,
+	Maybe<string> Refusal,
 	ImmutableArray<SetupStep> Steps,
 	PageLink KeyUrl);
 
@@ -90,29 +94,93 @@ public static class ProviderSetups
 		select submitted;
 
 	/// <summary>
-	/// Return how to set a zone up at one of its providers.
+	/// Return how to set a zone up at each of its providers.
 	/// </summary>
 	/// <param name="zone">The zone.</param>
-	/// <param name="chosen">The provider and the key.</param>
-	/// <param name="primary">The remote's public IPv4 address, if it has been set.</param>
 	/// <param name="seen">What the last status check found.</param>
-	/// <returns>The view model.</returns>
-	internal static ProviderSetup For(
+	/// <param name="deps">Effects to call.</param>
+	/// <param name="ct">Cancellation token.</param>
+	/// <returns>
+	/// The view models, or a failure if the other zones can't be loaded. If BIND's log can't be read, they say so.
+	/// </returns>
+	internal static async Task<Result<ImmutableArray<ProviderSetup>>> AllAsync(
+		Zone zone,
+		Maybe<Observation> seen,
+		EditorDeps deps,
+		CancellationToken ct)
+	{
+		var log = await deps.Transfers(ct);
+		return await deps.Zones(ct).MapAsync(zones => zone.Providers
+			.Select(x => For(zone, x, IsShared(zones, zone, x.Key), deps.PrimaryAddress, seen, log))
+			.ToImmutableArray());
+	}
+
+	// only keys from before #69, which each provider used for all its zones
+	private static bool IsShared(ImmutableArray<Zone> zones, Zone zone, TsigKey key) =>
+		zones
+			.Where(x => x.Id != zone.Id)
+			.SelectMany(x => x.Providers)
+			.Any(x => x.Key.Name.Equals(key.Name, StringComparison.OrdinalIgnoreCase));
+
+	private static ProviderSetup For(
 		Zone zone,
 		ZoneProvider chosen,
+		bool shared,
 		Maybe<IPAddress> primary,
-		Maybe<Observation> seen)
+		Maybe<Observation> seen,
+		Result<ImmutableArray<TransferEntry>> log)
 	{
 		var (provider, key) = chosen;
 		var problem = KeyProblem(zone, chosen, primary);
+		var serves = Serves(provider, seen);
+		var refused = log.Match(
+			fFail: _ => M.None,
+			fOk: entries => TransferLog.LastRefusal(
+				entries, zone.Name, chosen, shared, IsCurrent(zone, provider, seen)));
 		return new(
 			provider.Name,
 			// a provider that can't use its key still serves the zone until it next changes, so that says nothing
-			Open: problem is Some<string> || !Serves(provider, seen),
+			Open: problem is Some<string> || refused is Some<TransferEntry> || !serves,
+			// a problem with the key here is why it was refused, and says what to do
+			Refusal: problem is Some<string>
+				? M.None
+				: log.Match(
+					fFail: f => M.Wrap($"BIND's log can't be read, so a refusal would not be shown here. {f}"),
+					fOk: _ => refused.Map(x => Explain(x, provider, shared))),
 			problem.Match(
 				fNone: () => Steps(zone, provider, key.Name, key.Secret.UnwrapOr(""), primary),
 				fSome: text => [new(text, [])]),
 			new PageLink("Make a new key", Links.ZoneKey(zone.Id, provider.Id)));
+	}
+
+	private static string Explain(TransferEntry refused, Provider provider, bool shared)
+	{
+		var why = refused.Outcome switch
+		{
+			TransferOutcome.Denied when refused.Key.Length == 0 =>
+				"it asked for this zone without a key. Enter the TSIG key's name, algorithm and secret there, as below.",
+			TransferOutcome.Denied =>
+				$"it asked for this zone with the key {refused.Key}, which is not this zone's. Use the key below there.",
+			TransferOutcome.UnknownKey =>
+				$"it used the key name {refused.Key}, which home doesn't have. BIND doesn't say which zone that was " +
+				"for, so it may be another one there. " + provider.Kind switch
+				{
+					ProviderKind.Hetzner =>
+						"Hetzner makes the name from the zone and the primary (master), so check both there.",
+					ProviderKind.HurricaneElectric => "Use the name below there.",
+					ProviderKind.Other =>
+						"Use the name below there. If the provider chose the name itself, make a new key with that name.",
+					_ => throw new InvalidOperationException($"{provider.Kind} is not a kind of provider."), // open
+				},
+			TransferOutcome.WrongSecret =>
+				$"it used the wrong secret for the key {refused.Key}. Enter the secret below there." +
+				(shared ? " Other zones use that key too, so the mistake may be in one of them." : ""),
+			TransferOutcome.WrongClock =>
+				"its clock and home's are too far apart. Check that the clock at home is right.",
+			_ => throw new InvalidOperationException($"{refused.Outcome} is not a refusal."), // an enum is open
+		};
+		return $"Home refused {provider.Name} at {refused.At.ToString("u", F.DisplayCulture)}, because {why} " +
+			"If you have put this right since then, ignore it: it goes once the provider is up to date.";
 	}
 
 	private static Maybe<string> KeyProblem(Zone zone, ZoneProvider chosen, Maybe<IPAddress> primary)
@@ -166,7 +234,8 @@ public static class ProviderSetups
 			new(
 				"Wait for the provider's nameservers to turn green under Status." +
 				(provider.Kind == ProviderKind.HurricaneElectric ? " This can take up to an hour." : "") +
-				" If they don't, run this at home, in /data/rivendell. It says why the provider was refused.",
+				" If they don't, load this page again. If home refused the provider, the reason is above these steps. " +
+				"If it isn't there, run this at home, in /data/rivendell. It says what else may be wrong.",
 				[new("Command", "./rv check")]),
 		];
 	}
@@ -202,6 +271,13 @@ public static class ProviderSetups
 		seen.IsSomeAnd(x => provider.NsAddresses.Any(address => x.Nameservers
 			.GetValueOrNone(address)
 			.IsSomeAnd(found => found.IsOkAnd(serial => serial is Some<uint>))));
+
+	// one address is enough, because the provider copies the zone once and then shares it out. What was seen before the
+	// last change says nothing about it
+	private static bool IsCurrent(Zone zone, Provider provider, Maybe<Observation> seen) =>
+		seen.IsSomeAnd(x => x.Serial == zone.Serial && provider.NsAddresses.Any(address => x.Nameservers
+			.GetValueOrNone(address)
+			.IsSomeAnd(found => ZoneStatus.Nameserver(found, x.Home) == Mark.Same)));
 
 	private static Result<ZoneProvider> Find(Zone zone, long providerId) =>
 		zone.Providers.FirstOrNone(x => x.Provider.Id == providerId)

@@ -115,6 +115,120 @@ public class ProviderSetupTests
 		Assert.Equal(open, page.Setups[0].Open);
 	}
 
+	// the likeliest mistakes when setting a provider up, which only BIND's log explains (#76)
+	[Theory]
+	[InlineData("Hetzner", TransferOutcome.Denied, "", "without a key")]
+	[InlineData("Hetzner", TransferOutcome.Denied, "other-key", "with the key other-key")]
+	[InlineData("Hetzner", TransferOutcome.UnknownKey, "other-key", "Hetzner makes the name from")]
+	[InlineData("HurricaneElectric", TransferOutcome.UnknownKey, "other-key", "Use the name below there. If you")]
+	[InlineData("Other", TransferOutcome.UnknownKey, "other-key", "make a new key with that name")]
+	[InlineData("Other", TransferOutcome.WrongSecret, "", "the wrong secret for the key")]
+	[InlineData("Other", TransferOutcome.WrongClock, "", "too far apart")]
+	public async Task The_Page_Says_Why_The_Provider_Was_Refused(
+		string kind,
+		TransferOutcome outcome,
+		string key,
+		string expected)
+	{
+		// Arrange
+		using var fixture = await PublishFixture.CreateAsync();
+		var (zone, chosen) = await AddWithAsync(fixture, kind);
+		var ours = outcome is TransferOutcome.WrongSecret or TransferOutcome.WrongClock;
+		var editor = WithLog(
+			fixture,
+			new TransferEntry(
+				Now,
+				chosen.Provider.TransfersFrom.FirstOrDefault(IPAddress.Loopback),
+				ours ? chosen.Key.Name : key,
+				outcome == TransferOutcome.Denied ? zone.Name : M.None,
+				outcome));
+
+		// Act
+		var page = (await ZonePages.ViewAsync(zone.Id, editor, Ct)).AssertOk();
+		var editing = (await RecordForm.ViewAsync(zone.Id, RecordForm.NewId, Values(), editor, Ct)).AssertOk();
+
+		// Assert
+		var refusal = page.Setups[0].Refusal.AssertSome();
+		Assert.Contains(expected, refusal);
+		Assert.Contains("2026-12-19 12:00:00Z", refusal);
+		Assert.Equal(refusal, editing.Setups[0].Refusal.AssertSome());
+	}
+
+	// after a new key is made, the provider goes on serving its old copy until that expires, but can't get a new one
+	[Theory]
+	[InlineData(TransferOutcome.UnknownKey, 0, 0, false)]
+	[InlineData(TransferOutcome.UnknownKey, 1, 0, true)] // it has an old copy
+	[InlineData(TransferOutcome.UnknownKey, 0, 1, true)] // the last check was before the last change
+	[InlineData(TransferOutcome.WrongSecret, 0, 0, false)]
+	[InlineData(TransferOutcome.WrongSecret, 1, 0, true)]
+	public async Task A_Refusal_Is_Shown_Unless_The_Provider_Is_Up_To_Date(
+		TransferOutcome outcome,
+		uint providerBehind,
+		uint checkBehind,
+		bool shown)
+	{
+		// Arrange
+		using var fixture = await PublishFixture.CreateAsync();
+		var (zone, chosen) = await AddWithAsync(fixture, "Hetzner");
+		var home = zone.Serial - checkBehind;
+		fixture.Seen = new Observation(
+			home, M.Wrap(home), ImmutableDictionary<IPAddress, Result<Maybe<uint>>>.Empty
+				.Add(chosen.Provider.NsAddresses[0], M.Wrap(home - providerBehind)), ImmutableArray<DomainName>.Empty, Now);
+		var refused = new TransferEntry(
+			Now,
+			chosen.Provider.TransfersFrom[0],
+			outcome == TransferOutcome.UnknownKey ? "old-key" : chosen.Key.Name,
+			M.None,
+			outcome);
+
+		// Act
+		var setup = (await ZonePages.ViewAsync(zone.Id, WithLog(fixture, refused), Ct)).AssertOk().Setups[0];
+
+		// Assert
+		Assert.Equal((shown, shown), (setup.Refusal is Some<string>, setup.Open));
+	}
+
+	// both zones have the key that the provider had before #69
+	[Fact]
+	public async Task A_Wrong_Secret_For_A_Shared_Key_May_Be_About_Another_Zone()
+	{
+		// Arrange
+		using var fixture = await PublishFixture.CreateAsync();
+		var (zone, chosen) = await AddWithAsync(fixture, "Other");
+		var refused = new TransferEntry(
+			Now, IPAddress.Loopback, chosen.Key.Name, M.None, TransferOutcome.WrongSecret);
+		var alone = WithLog(fixture, refused);
+		var other = zone with { Id = zone.Id + 1 };
+		var sharing = alone with { Zones = _ => R.Wrap<ImmutableArray<Zone>>([zone, other]).AsTask() };
+
+		// Act
+		var own = (await ZonePages.ViewAsync(zone.Id, alone, Ct)).AssertOk().Setups[0].Refusal.AssertSome();
+		var either = (await ZonePages.ViewAsync(zone.Id, sharing, Ct)).AssertOk().Setups[0].Refusal.AssertSome();
+
+		// Assert
+		Assert.DoesNotContain("Other zones use that key", own);
+		Assert.Contains("Other zones use that key", either);
+	}
+
+	// the rest of the page works without it
+	[Fact]
+	public async Task A_Log_That_Cannot_Be_Read_Is_Not_A_Failure()
+	{
+		// Arrange
+		using var fixture = await PublishFixture.CreateAsync();
+		var (zone, _) = await AddWithAsync(fixture, "Hetzner");
+		var editor = fixture.Editor with
+		{
+			Transfers = _ => R.Fail<ImmutableArray<TransferEntry>>("It is locked").AsTask(),
+		};
+
+		// Act
+		var page = (await ZonePages.ViewAsync(zone.Id, editor, Ct)).AssertOk();
+
+		// Assert
+		Assert.Contains("It is locked", page.Setups[0].Refusal.AssertSome());
+	}
+
 	// a zone with one provider can't untick it, so this is the only way to replace a key that leaked
 	[Theory]
 	[InlineData("Hetzner", 0)]
@@ -249,10 +363,14 @@ public class ProviderSetupTests
 		Assert.Contains("key \"old-key\" { algorithm hmac-sha256; secret \"b2xk+/==\"; };", fixture.ConfText());
 	}
 
+	private static EditorDeps WithLog(PublishFixture fixture, TransferEntry entry) =>
+		fixture.Editor with { Transfers = _ => R.Wrap<ImmutableArray<TransferEntry>>([entry]).AsTask() };
+
 	private static async Task<(Zone Zone, ZoneProvider Chosen)> AddWithAsync(PublishFixture fixture, string kind)
 	{
 		await ProviderPages.AddAsync(
-			Values(("kind", kind), ("name", "Mine"), ("nameservers", "ns.example.net")), fixture.Editor);
+			Values(("kind", kind), ("name", "Mine"), ("nameservers", "ns.example.net"), ("transfer-ips", "192.0.2.53")),
+			fixture.Editor);
 		await AddZoneAsync(fixture);
 		var zone = Assert.Single((await fixture.Editor.Zones(Ct)).AssertOk());
 		return (zone, zone.Providers[0]);
