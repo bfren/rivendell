@@ -2,6 +2,7 @@
 // Copyright (c) bfren - licensed under https://mit.bfren.dev/2026
 
 using System.Net;
+using Rivendell.Bind;
 using Wrap;
 
 namespace Rivendell.App;
@@ -19,10 +20,14 @@ namespace Rivendell.App;
 /// The remote's public IPv4 address, which the providers copy zones from, or <c>None</c> if it has not been set.
 /// </param>
 /// <param name="KeysDirectory">Where the keys are that were made before Rivendell made them itself (#69).</param>
+/// <param name="Ntfy">Where to send alerts, or <c>None</c> to send none.</param>
+/// <param name="BindAlertAfter">How long BIND can be behind before an alert is sent.</param>
 public sealed record Settings(
 	string ConnectionString,
 	string BindDirectory,
 	IPEndPoint HomeServer,
 	Uri Relay,
 	Maybe<IPAddress> PrimaryAddress,
-	string KeysDirectory);
+	string KeysDirectory,
+	Maybe<NtfyTopic> Ntfy,
+	TimeSpan BindAlertAfter);

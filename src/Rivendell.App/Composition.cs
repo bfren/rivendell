@@ -1,6 +1,9 @@
 // Rivendell: DNS Zone Manager for BIND
 // Copyright (c) bfren - licensed under https://mit.bfren.dev/2026
 
+using Wrap;
+using Wrap.Extensions;
+
 namespace Rivendell.App;
 
 /// <summary>
@@ -20,6 +23,7 @@ public sealed class Composition
 		Publisher = new(Deps.ForPublish(settings, Checker));
 		DdnsDeps = Deps.ForDdns(settings, Publisher, SystemChecker);
 		EditorDeps = Deps.ForEditor(settings, Publisher, Checker);
+		Alerter = settings.Ntfy.Map(x => new Alerter(Deps.ForAlerts(settings, x, Checker)));
 	}
 
 	/// <summary>
@@ -51,4 +55,9 @@ public sealed class Composition
 	/// Gets the dependencies of the zone, record and provider pages.
 	/// </summary>
 	public EditorDeps EditorDeps { get; }
+
+	/// <summary>
+	/// Gets the one alerter, which holds what it has sent, or <c>None</c> if there is nowhere to send alerts.
+	/// </summary>
+	public Maybe<Alerter> Alerter { get; }
 }

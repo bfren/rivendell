@@ -28,6 +28,9 @@ internal static class Site
 		services.AddHostedService(x => new DdnsService(
 			composition.DdnsDeps,
 			x.GetRequiredService<ILogger<DdnsService>>()));
+		services.AddHostedService(x => new AlerterService(
+			composition.Alerter,
+			x.GetRequiredService<ILogger<AlerterService>>()));
 
 		var access = Config.ReadAccess(app.Builder.Configuration, app.Builder.Environment);
 		app.Use(b => b.Use(next => ctx => Guard.RunAsync(ctx, next, access)));
