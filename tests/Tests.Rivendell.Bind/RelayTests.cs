@@ -41,21 +41,83 @@ public class RelayTests
 		(await AskAsync("200 OK", new string('x', 5000))).AssertFailure();
 
 	[Fact]
-	public async Task No_Answer_Is_A_Failure() =>
-		Assert.Equal(
-			FailureKind.Unavailable,
-			(await Relay.EndpointsAsync(new("http://127.0.0.1:1"), Ct)).AssertFailure().Kind);
+	public async Task No_Answer_Is_A_Failure()
+	{
+		// Arrange
+		var nowhere = new Uri("http://127.0.0.1:1");
 
-	private static async Task<Result<string>> AskAsync(string status, string body)
+		// Act
+		var endpoints = await Relay.EndpointsAsync(nowhere, Ct);
+		var version = await Relay.VersionAsync(nowhere, Ct);
+
+		// Assert
+		endpoints.AssertFailure().AssertKind(FailureKind.Unavailable);
+		version.AssertFailure().AssertKind(FailureKind.Unavailable);
+	}
+
+	// it shows that the tunnel is up, so it must not look like no answer. The relay chooses the words, so they are left out
+	[Fact]
+	public async Task An_Error_Is_Not_The_Same_As_No_Answer()
+	{
+		// Act
+		var failure = (await AskAsync("500 Visit example.net", "")).AssertFailure();
+
+		// Assert
+		failure.AssertKind(FailureKind.Unexpected);
+		Assert.Contains("500", failure.ToString());
+		Assert.DoesNotContain("example.net", failure.ToString());
+	}
+
+	[Theory]
+	[InlineData("0.5.0\n", "0.5.0")]
+	[InlineData("1.0.0-rc.5", "1.0.0-rc.5")]
+	public async Task The_Version_Is_Returned(string body, string expected) =>
+		Assert.Equal(expected, (await AskVersionAsync("200 OK", body)).AssertOk().AssertSome());
+
+	[Fact]
+	public async Task A_Remote_That_Is_Too_Old_Has_No_Version() =>
+		(await AskVersionAsync("404 Not Found", "0.1.0")).AssertOk().AssertNone();
+
+	// the remote isn't trusted, and this is shown on a page
+	[Theory]
+	[InlineData("200 OK", "")]
+	[InlineData("200 OK", "<b>0.5.0</b>")]
+	[InlineData("200 OK", "0.5.0 visit example.net")]
+	[InlineData("200 OK", "0.5.0\nexample.net")]
+	[InlineData("302 Found\r\nLocation: http://127.0.0.1:1/", "0.5.0")]
+	public async Task Anything_Else_Is_Refused_And_Not_Repeated(string status, string body)
+	{
+		// Act
+		var failure = (await AskVersionAsync(status, body)).AssertFailure();
+
+		// Assert
+		failure.AssertKind(FailureKind.Unexpected);
+		Assert.DoesNotContain("example.net", failure.ToString());
+		Assert.DoesNotContain("<b>", failure.ToString());
+	}
+
+	private static Task<Result<string>> AskAsync(string status, string body) =>
+		AskAsync(status, body, "GET / ", Relay.EndpointsAsync);
+
+	private static Task<Result<Maybe<string>>> AskVersionAsync(string status, string body) =>
+		AskAsync(status, body, "GET /version ", Relay.VersionAsync);
+
+	private static async Task<Result<T>> AskAsync<T>(
+		string status,
+		string body,
+		string request,
+		Func<Uri, CancellationToken, Task<Result<T>>> ask)
 	{
 		using var relay = new TcpListener(IPAddress.Loopback, 0);
 		relay.Start();
-		var asked = Relay.EndpointsAsync(new($"http://{relay.LocalEndpoint}"), Ct);
+		var asked = ask(new($"http://{relay.LocalEndpoint}"), Ct);
 
 		using (var client = await relay.AcceptTcpClientAsync(Ct))
 		{
 			var stream = client.GetStream();
-			await stream.ReadAtLeastAsync(new byte[1024], 1, cancellationToken: Ct);
+			var sent = new byte[1024];
+			var length = await stream.ReadAtLeastAsync(sent, 1, cancellationToken: Ct);
+			Assert.StartsWith(request, Encoding.ASCII.GetString(sent, 0, length));
 			await stream.WriteAsync(
 				Encoding.ASCII.GetBytes($"HTTP/1.1 {status}\r\nConnection: close\r\n\r\n{body}"), Ct);
 		}

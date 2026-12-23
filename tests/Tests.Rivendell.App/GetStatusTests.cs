@@ -1,37 +1,63 @@
 // Rivendell: Unit Tests
 // Copyright (c) bfren - licensed under https://mit.bfren.dev/2026
 
+using System.Collections.Immutable;
+using Rivendell.Data;
+using Rivendell.Domain;
+using static Rivendell.App.Tests.PublishFixture;
 
 namespace Rivendell.App.Tests;
 
 public class GetStatusTests
 {
-	private static readonly DateTimeOffset Now = new(2026, 12, 19, 12, 0, 0, TimeSpan.Zero);
-
-	private static StatusDeps FakeDeps(Result<string> sqlite, Result<string> dig) =>
-		new(_ => sqlite.AsTask(), _ => dig.AsTask(), () => Now);
-
 	[Fact]
-	public async Task HandleAsync_Reports_Dependency_Values()
+	public async Task HandleAsync_Has_A_Row_For_Each_Part_And_The_Technical_Details()
 	{
+		// Arrange
 		var deps = FakeDeps("3.50.4", "DiG 9.20.31");
 
-		var result = await GetStatus.HandleAsync(deps, TestContext.Current.CancellationToken);
+		// Act
+		var model = (await GetStatus.HandleAsync(deps, Ct)).AssertOk();
 
-		var model = result.AssertOk();
-		Assert.Equal("3.50.4", model.Sqlite);
-		Assert.Equal("DiG 9.20.31", model.Dig);
-		Assert.Equal(2026121902u, model.ExampleNextSerial);
-		Assert.Equal(Now, model.RenderedAt);
+		// Assert
+		Assert.Equal(
+			["Tunnel", "Home's address", "Remote's version", "BIND", "Zones", "Rivendell"],
+			model.Rows.Select(x => x.Name));
+		Assert.Equal("Checked 2026-12-19 12:00:00Z", model.Checked);
+		Assert.Equal(("3.50.4", "DiG 9.20.31"), (model.Technical.Sqlite, model.Technical.Dig));
 	}
 
+	// the page is needed most when something is broken
 	[Fact]
-	public async Task HandleAsync_Describes_A_Failed_Dependency()
+	public async Task HandleAsync_Describes_Everything_That_Failed()
 	{
-		var deps = FakeDeps(R.Fail("no {File}", "e_sqlite3"), "DiG 9.20.31");
+		// Arrange
+		var broken = R.Fail("no {File}", "e_sqlite3");
+		var deps = FakeDeps(broken, broken) with
+		{
+			Home = _ => broken.AsTask<Maybe<HomeSeen>>(),
+			Zones = _ => broken.AsTask<ImmutableArray<Zone>>(),
+			Pending = _ => broken.AsTask<ImmutableArray<DomainName>>(),
+		};
 
-		var result = await GetStatus.HandleAsync(deps, TestContext.Current.CancellationToken);
+		// Act
+		var model = (await GetStatus.HandleAsync(deps, Ct)).AssertOk();
 
-		Assert.Equal("unavailable: no e_sqlite3", result.AssertOk().Sqlite);
+		// Assert
+		Assert.Equal("unavailable: no e_sqlite3", model.Technical.Sqlite);
+		Assert.Contains("no e_sqlite3", model.Rows[1].Details);
+		Assert.Contains("no e_sqlite3", model.Rows[4].Details);
 	}
+
+	private static StatusDeps FakeDeps(Result<string> sqlite, Result<string> dig) =>
+		new(
+			SqliteVersion: _ => sqlite.AsTask(),
+			DigVersion: _ => dig.AsTask(),
+			Found: () => SystemFound.Nothing with { At = Now },
+			Home: _ => R.Wrap<Maybe<HomeSeen>>(M.None).AsTask(),
+			Zones: _ => R.Wrap(ImmutableArray<Zone>.Empty).AsTask(),
+			Pending: _ => R.Wrap(ImmutableArray<DomainName>.Empty).AsTask(),
+			Seen: _ => M.None,
+			Started: Now,
+			Now: () => Now);
 }

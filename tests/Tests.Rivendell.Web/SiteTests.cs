@@ -309,6 +309,38 @@ public sealed class SiteTests : IAsyncLifetime
 		Assert.Contains("Not checked yet", shown[$"/zones/{zone.Id}"]);
 	}
 
+	// nothing answers here: there is no relay and no BIND, which is when the page is needed
+	[Fact]
+	public async Task The_Status_Page_Shows_Every_Part_When_Nothing_Answers()
+	{
+		// Arrange
+		using var client = await StartAsync();
+		await SaveZoneAsync();
+
+		// Act
+		var page = await client.GetStringAsync("/status", Ct);
+
+		// Assert
+		string[] parts = ["Tunnel", "Home&#x27;s address", "Remote&#x27;s version", "BIND", "Zones", "Rivendell"];
+		Assert.Equal(parts, Regex.Matches(page, "<tr>\\s*<td>([^<]+)</td>\\s*<td><span class=\"badge").Select(x => x.Groups[1].Value));
+		Assert.Contains("BIND has not been told yet: example.com", page);
+		Assert.Matches("<details class=\"card\">\\s*<summary[^>]*>\\s*<h2[^>]*>Technical details", page); // closed
+	}
+
+	// scripts/aot-check.ps1 reads this
+	[Fact]
+	public async Task The_Aot_Check_Has_A_Line_For_Each_Detail()
+	{
+		// Arrange
+		using var client = await StartAsync();
+
+		// Act
+		var text = await client.GetStringAsync("/aot", Ct);
+
+		// Assert
+		Assert.Matches("^aot=(yes|no)\nsqlite=[0-9.]+\ndig=[^\n]+\nruntime=\\.NET [^\n]+\n$", text);
+	}
+
 	// The browser shows its own progress for a page that it loads itself. Only htmx asks before deleting, so without it
 	// the form would delete at once (#68).
 	[Fact]

@@ -16,6 +16,17 @@ public class RealBindTests(BindContainer bind) : IClassFixture<BindContainer>
 		TestContext.Current.CancellationToken;
 
 	[Fact]
+	public async Task Bind_Says_Which_Version_It_Is_And_When_It_Started()
+	{
+		// Act
+		var status = (await Rndc.StatusAsync(bind.RunAsync, Ct)).AssertOk();
+
+		// Assert
+		Assert.StartsWith("9.", status.Version);
+		Assert.InRange(status.Started, DateTimeOffset.UtcNow.AddHours(-1), DateTimeOffset.UtcNow.AddHours(1));
+	}
+
+	[Fact]
 	public async Task A_Zone_With_Every_Record_Type_Passes()
 	{
 		// Arrange
