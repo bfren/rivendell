@@ -6,6 +6,7 @@ All notable changes to Rivendell are listed here. The format follows [Keep a Cha
 
 ### Changed
 
+- The status page shows whether everything between home and the providers is working: the tunnel, home's address, the remote's version, BIND and the zones. It loads quickly even when they are down ([#138](https://github.com/bfren/rivendell/issues/138)).
 - On a zone's page, the records have a heading with **Add a record** beside it, and **Delete** and **Remove** are normal buttons with red text ([#137](https://github.com/bfren/rivendell/issues/137)).
 
 ### Fixed

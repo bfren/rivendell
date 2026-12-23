@@ -63,7 +63,8 @@ and after a change run the script again in another terminal: it publishes the ap
 The data is kept between runs, in the Docker volumes `rivendell-dev-data` and `rivendell-dev-bind`.
 
 No BIND server runs beside the app, so every change stays "BIND has not been told yet" and the status of Home is "?".
-There is no relay either, so DDNS records aren't updated, and the log says so every minute.
+There is no relay either, so DDNS records aren't updated, and the log says so every minute. The status page shows both
+as not working.
 It is a normal build, not Native AOT, so run the [AOT check](#aot-check) before merging.
 
 `dotnet run` is enough to look at the pages, but saving or importing a zone needs BIND's tools, which Windows doesn't
