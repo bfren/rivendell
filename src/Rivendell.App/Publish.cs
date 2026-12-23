@@ -25,7 +25,8 @@ public closed record PublishRequest;
 public sealed record AddZone(Zone Zone, string Reason) : PublishRequest;
 
 /// <summary>
-/// Change a zone: its records, SOA, DNSSEC state or which providers serve it.
+/// Change a zone: its records, SOA, DNSSEC state or which providers serve it. It is published only if its zone file
+/// changes or it has a new key.
 /// </summary>
 /// <param name="ZoneId">The zone's ID.</param>
 /// <param name="Apply">
@@ -48,7 +49,8 @@ public sealed record RemoveZone(long ZoneId) : PublishRequest;
 public sealed record AddProvider(Provider Provider) : PublishRequest;
 
 /// <summary>
-/// Change a provider, and publish every zone that uses it. If one of them can't be published, nothing changes.
+/// Change a provider, and publish every zone whose file that changes. If one of them can't be published, nothing
+/// changes.
 /// </summary>
 /// <param name="ProviderId">The provider's ID.</param>
 /// <param name="Apply">
@@ -109,8 +111,8 @@ public sealed record Problems(ImmutableArray<Problem> Items)
 /// A change that has been saved.
 /// </summary>
 /// <param name="Zones">
-/// The zones as saved, or the one removed, as it was before. There is one for each change to a zone, and any number,
-/// including none, for a change to a provider.
+/// The zones as saved, whether or not they had to be published, or the one removed, as it was before. There is one for
+/// each change to a zone, and any number, including none, for a change to a provider.
 /// </param>
 /// <param name="Warnings">Problems with them that don't block publishing.</param>
 /// <param name="NotReloaded">
@@ -129,11 +131,18 @@ public sealed record Published(
 /// <param name="Warnings">Problems with them that don't block publishing.</param>
 /// <param name="Removed">Whether it was a removal.</param>
 /// <param name="NewConf">Whether <c>zones.conf</c> changed too.</param>
+/// <param name="ToFinish">The zones to reload, or whose files to delete.</param>
+/// <param name="ToReconfigure">
+/// The zones that are pending only until BIND has read <c>zones.conf</c> and notified their providers, because their
+/// files are the same.
+/// </param>
 public sealed record Saved(
 	ImmutableArray<Zone> Zones,
 	ImmutableArray<Problem> Warnings,
 	bool Removed,
-	bool NewConf);
+	bool NewConf,
+	ImmutableArray<DomainName> ToFinish,
+	ImmutableArray<DomainName> ToReconfigure);
 
 /// <summary>
 /// Effects that <see cref="Publish"/> and <see cref="Sync"/> need.
@@ -152,6 +161,7 @@ public sealed record Saved(
 /// <param name="RemoveFiles">Deletes the files of a removed zone.</param>
 /// <param name="Reconfig">Makes BIND read <c>zones.conf</c>.</param>
 /// <param name="Reload">Makes BIND read a zone's file.</param>
+/// <param name="Notify">Makes BIND tell a zone's providers its serial.</param>
 /// <param name="MakeKey">Makes the key for a provider to copy a zone with.</param>
 /// <param name="RequestCheck">Asks for a status check, without waiting for it.</param>
 /// <param name="Now">The time.</param>
@@ -170,6 +180,7 @@ public sealed record PublishDeps(
 	Func<DomainName, Result<bool>> RemoveFiles,
 	Func<CancellationToken, Task<Result<bool>>> Reconfig,
 	Func<DomainName, CancellationToken, Task<Result<bool>>> Reload,
+	Func<DomainName, CancellationToken, Task<Result<bool>>> Notify,
 	Func<ProviderKind, DomainName, Result<TsigKey>> MakeKey,
 	Action RequestCheck,
 	Func<DateTimeOffset> Now);
@@ -249,10 +260,17 @@ public static class Publish
 
 		// one zone that can't be reloaded must not hold up the others
 		Maybe<Failure> first = M.None;
-		foreach (var zone in saved.Zones)
+		foreach (var zone in saved.ToFinish)
 		{
-			var finished = await FinishAsync(zone.Name, saved.Removed, deps, ct);
+			var finished = await FinishAsync(zone, saved.Removed, deps, ct);
 			first = first.OrElse(() => finished.FailureOrNone());
+		}
+
+		// reconfig alone notifies nobody, so a provider whose address was wrong would stay out of date (#136)
+		foreach (var zone in saved.ToReconfigure)
+		{
+			var notified = await deps.Notify(zone, ct).BindAsync(_ => deps.ClearPending(zone, ct));
+			first = first.OrElse(() => notified.FailureOrNone());
 		}
 
 		return first;
@@ -284,29 +302,29 @@ public static class Publish
 		{
 			AddZone add =>
 				from zone in WithStoredProvidersAsync(tx, add.Zone with { Id = 0 }, deps, ct)
-				from saved in PutAsync(tx, [zone], add.Reason, deps, swaps, ct)
+				from saved in PutAsync(tx, [(M.None, zone)], add.Reason, deps, swaps, ct)
 				select saved,
 			EditZone edit =>
 				from old in ZoneStore.LoadAsync(tx, edit.ZoneId, ct)
 				from edited in Edit(old, edit).AsTask()
 				from zone in WithStoredProvidersAsync(tx, edited, deps, ct)
-				from saved in PutAsync(tx, [zone], edit.Reason, deps, swaps, ct)
+				from saved in PutAsync(tx, [(old, zone)], edit.Reason, deps, swaps, ct)
 				select saved,
 			RemoveZone remove =>
 				from zone in ZoneStore.LoadAsync(tx, remove.ZoneId, ct)
 				from deleted in ZoneStore.DeleteAsync(tx, zone.Id, ct)
 				from marked in PendingStore.MarkAsync(tx, zone.Name, ct)
 				from newConf in PutConfAsync(tx, deps, swaps, ct)
-				select new Saved([zone], [], Removed: true, newConf),
+				select new Saved([zone], [], Removed: true, newConf, ToFinish: [zone.Name], ToReconfigure: []),
 			AddProvider add =>
 				from stored in ProviderStore.SaveAsync(tx, add.Provider with { Id = 0 }, ct)
-				select new Saved([], [], Removed: false, NewConf: false),
+				select new Saved([], [], Removed: false, NewConf: false, ToFinish: [], ToReconfigure: []),
 			EditProvider edit =>
 				from old in ProviderStore.LoadAsync(tx, edit.ProviderId, ct)
 				from provider in edit.Apply(old).AsTask()
+				from all in ZoneStore.AllAsync(tx, ct) // loaded before the save, so they have the old details
 				from stored in ProviderStore.SaveAsync(tx, provider with { Id = old.Id }, ct)
-				from all in ZoneStore.AllAsync(tx, ct) // loaded after the save, so they have the new details
-				from saved in PutAsync(tx, Using(all, old.Id), PublishReason.Provider, deps, swaps, ct)
+				from saved in PutAsync(tx, Using(all, stored), PublishReason.Provider, deps, swaps, ct)
 				select saved,
 		};
 
@@ -336,30 +354,60 @@ public static class Publish
 			select new ZoneProvider(provider, key);
 	}
 
-	private static ImmutableArray<Zone> Using(ImmutableArray<Zone> zones, long providerId) =>
-		[.. zones.Where(zone => zone.Providers.Any(x => x.Provider.Id == providerId))];
+	// each zone that uses the provider, as it was and with the provider's new details
+	private static ImmutableArray<(Maybe<Zone> Old, Zone New)> Using(ImmutableArray<Zone> zones, Provider provider) =>
+		[
+			.. zones
+				.Where(zone => zone.Providers.Any(x => x.Provider.Id == provider.Id))
+				.Select(zone => (M.Wrap(zone), zone with
+				{
+					Providers =
+					[
+						.. zone.Providers.Select(x => x.Provider.Id == provider.Id ? x with { Provider = provider } : x),
+					],
+				})),
+		];
 
 	// every zone is saved before any file is touched, so only the commit can fail once the files are in place
 	private static Task<Result<Saved>> PutAsync(
 		SqliteTransaction tx,
-		ImmutableArray<Zone> zones,
+		ImmutableArray<(Maybe<Zone> Old, Zone New)> zones,
 		string reason,
 		PublishDeps deps,
 		Stack<Swap> swaps,
 		CancellationToken ct) =>
-		from saved in zones.Select(x => SaveZoneAsync(tx, x, reason, deps, ct)).CollectAsync()
-		from put in saved.Select(x => deps.PutZone(x.Zone.Name, x.Text, ct).InspectAsync(swaps.Push)).CollectAsync()
+		from saved in zones.Select(x => SaveZoneAsync(tx, x.Old, x.New, reason, deps, ct)).CollectAsync()
+		let files = saved.FilterMap(x => x.Text.Map(text => (x.Zone.Name, Text: text))).ToImmutableArray()
+		from put in files.Select(x => deps.PutZone(x.Name, x.Text, ct).InspectAsync(swaps.Push)).CollectAsync()
 		from newConf in zones.IsEmpty // a provider that no zone uses is not in zones.conf
 			? R.False.AsTask()
 			: PutConfAsync(tx, deps, swaps, ct)
+		from toReconfigure in newConf
+			? MarkNewAsync(tx, zones.Select(x => x.New.Name), ct)
+			: R.Wrap(ImmutableArray<DomainName>.Empty).AsTask()
 		select new Saved(
 			[.. saved.Select(x => x.Zone)],
 			[.. saved.SelectMany(x => x.Warnings)],
 			Removed: false,
-			newConf);
+			newConf,
+			ToFinish: [.. files.Select(x => x.Name)],
+			toReconfigure);
 
-	private static Task<Result<(Zone Zone, string Text, ImmutableArray<Problem> Warnings)>> SaveZoneAsync(
+	// if BIND can't read zones.conf now, the pending list is all that makes the next sync try again. Those that are on it
+	// already have a file for BIND to read, so they must stay there after that
+	private static Task<Result<ImmutableArray<DomainName>>> MarkNewAsync(
 		SqliteTransaction tx,
+		IEnumerable<DomainName> zones,
+		CancellationToken ct) =>
+		from pending in PendingStore.AllAsync(tx, ct)
+		let added = zones.Except(pending).ToImmutableArray()
+		from marked in added.Select(x => PendingStore.MarkAsync(tx, x, ct)).CollectAsync()
+		select added;
+
+	// the text is that of the new zone file, or None if the zone doesn't have to be published
+	private static Task<Result<(Zone Zone, Maybe<string> Text, ImmutableArray<Problem> Warnings)>> SaveZoneAsync(
+		SqliteTransaction tx,
+		Maybe<Zone> old,
 		Zone zone,
 		string reason,
 		PublishDeps deps,
@@ -368,10 +416,20 @@ public static class Publish
 		var validation = ZoneRules.Validate(zone);
 		if (!validation.Errors.IsEmpty)
 		{
-			return Invalid(zone, validation.Errors).AsTask<(Zone, string, ImmutableArray<Problem>)>();
+			return Invalid(zone, validation.Errors).AsTask<(Zone, Maybe<string>, ImmutableArray<Problem>)>();
 		}
 
 		var now = deps.Now();
+		if (old.IsSomeAnd(x => !MustPublish(x, zone)))
+		{
+			return
+				from saved in ZoneStore.SaveAsync(tx, zone, now, ct)
+				from kept in reason == PublishReason.Restore // or the comments that it replaces would be lost (#136)
+					? SnapshotStore.AddAsync(tx, saved, ZoneFile.Render(saved), reason, now, ct).MapAsync(_ => true)
+					: SnapshotStore.SetLatestRecordsAsync(tx, saved, ct)
+				select (saved, (Maybe<string>)M.None, validation.Warnings);
+		}
+
 		var next = zone with { Serial = Serial.Next(zone.Serial, DateOnly.FromDateTime(now.UtcDateTime)) };
 		var text = ZoneFile.Render(next);
 
@@ -379,8 +437,14 @@ public static class Publish
 			from saved in ZoneStore.SaveAsync(tx, next, now, ct)
 			from snapshot in SnapshotStore.AddAsync(tx, saved, text, reason, now, ct)
 			from marked in PendingStore.MarkAsync(tx, saved.Name, ct)
-			select (saved, text, validation.Warnings);
+			select (saved, M.Wrap(text), validation.Warnings);
 	}
+
+	// a needless serial makes every provider copy the zone again (#136). A new key is only in zones.conf, but without a
+	// new serial, a provider that still has the old one would look up to date until the next change failed to reach it
+	private static bool MustPublish(Zone old, Zone zone) =>
+		ZoneFile.Render(old) != ZoneFile.Render(zone)
+		|| zone.Providers.Select(x => x.Key).Except(old.Providers.Select(x => x.Key)).Any();
 
 	private static Task<Result<bool>> PutConfAsync(
 		SqliteTransaction tx,

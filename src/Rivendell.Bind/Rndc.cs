@@ -45,6 +45,16 @@ public static class Rndc
 	public static Task<Result<bool>> ReloadAsync(RunTool run, DomainName zone, CancellationToken ct) =>
 		RunAsync(run, ["reload", zone.Value.TrimEnd('.')], ct);
 
+	/// <summary>
+	/// Make BIND tell a zone's providers its serial, so that one that has missed a change copies the zone.
+	/// </summary>
+	/// <param name="run">Runs the tool.</param>
+	/// <param name="zone">The zone name.</param>
+	/// <param name="ct">Cancellation token.</param>
+	/// <returns>True, or a failure if BIND can't be reached or doesn't know the zone.</returns>
+	public static Task<Result<bool>> NotifyAsync(RunTool run, DomainName zone, CancellationToken ct) =>
+		RunAsync(run, ["notify", zone.Value.TrimEnd('.')], ct);
+
 	private static Task<Result<bool>> RunAsync(RunTool run, IReadOnlyList<string> args, CancellationToken ct) =>
 		run("rndc", args, ct)
 			.BindAsync(output => output.MustSucceed("rndc"))

@@ -387,6 +387,52 @@ public sealed class SiteTests : IAsyncLifetime
 	}
 
 	[Fact]
+	public async Task Records_Have_A_Header_With_A_Body_Only_While_The_Form_Is_Open()
+	{
+		// Arrange
+		using var client = await StartAsync();
+		var zone = await SaveZoneAsync();
+
+		// Act
+		var closed = Card(await client.GetStringAsync($"/zones/{zone.Id}", Ct));
+		var open = Card(await client.GetStringAsync($"/zones/{zone.Id}/records/new", Ct));
+
+		// Assert
+		Assert.Contains("<h2 class=\"card-title\">Records</h2>", closed);
+		Assert.Matches("<a class=\"btn btn-primary\"[^>]*>Add a record</a>", closed);
+		Assert.DoesNotContain("card-body", closed);
+		Assert.Contains("<h2 class=\"card-title\">Records</h2>", open);
+		Assert.DoesNotContain("data-open", open);
+		Assert.Matches("class=\"card-body\">\\s*<form", open);
+
+		static string Card(string page) =>
+			Assert.Single(Regex.Matches(page, "<div[^>]* id=\"record-new\".*?(?=<div class=\"card mb-3\">)", RegexOptions.Singleline))
+				.Value;
+	}
+
+	// site.js loads every record again if one has an error, which it finds by a red div, so the button must not be one
+	[Fact]
+	public async Task Only_Delete_And_Remove_Are_Red_When_Nothing_Is_Wrong()
+	{
+		// Arrange
+		using var client = await StartAsync();
+		var zone = await SaveZoneAsync();
+
+		// Act
+		var page = await client.GetStringAsync($"/zones/{zone.Id}", Ct);
+		var script = await client.GetStringAsync("/site.js", Ct);
+
+		// Assert
+		var red = Regex.Matches(page, "<(a|button|div) class=\"([^\"]*text-danger)\"[^>]*>([^<]*)<")
+			.Select(x => (x.Groups[1].Value, x.Groups[2].Value, x.Groups[3].Value))
+			.Distinct();
+		Assert.Equal(
+			[("a", "btn text-danger", "Remove"), ("button", "btn btn-sm text-danger", "Delete")],
+			red);
+		Assert.Contains("querySelector(\"td div.text-danger\")", script);
+	}
+
+	[Fact]
 	public async Task Each_Record_And_Zone_File_Can_Be_Copied()
 	{
 		// Arrange
@@ -668,6 +714,7 @@ public sealed class SiteTests : IAsyncLifetime
 					"edit",
 					DateTimeOffset.UnixEpoch,
 					Ct)).AssertOk();
+				(await SnapshotStore.AddAsync(tx, zone, "the new file", "edit", DateTimeOffset.UnixEpoch, Ct)).AssertOk();
 				return R.Wrap(zone);
 			},
 			Ct)).AssertOk();

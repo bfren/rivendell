@@ -142,6 +142,7 @@ public static class Deps
 			RemoveFiles: zone => ZoneFiles.RemoveZone(paths, zone),
 			Reconfig: ct => Rndc.ReconfigAsync(run, ct),
 			Reload: (zone, ct) => Rndc.ReloadAsync(run, zone, ct),
+			Notify: (zone, ct) => Rndc.NotifyAsync(run, zone, ct),
 			MakeKey: (kind, zone) => TsigKey.NameFor(kind, zone, settings.PrimaryAddress, Guid.NewGuid())
 				.Map(name => new TsigKey(name, MakeSecret())),
 			RequestCheck: requestCheck,

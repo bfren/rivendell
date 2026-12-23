@@ -63,9 +63,22 @@ public static class Sync
 		foreach (var name in pending)
 		{
 			var removed = !zones.Any(x => x.Name == name);
-			(await Publish.FinishAsync(name, removed, deps, ct)).InspectFailure(log);
+			(await FinishAsync(name, removed, deps, ct)).InspectFailure(log);
 		}
 	}
+
+	// a zone may be pending only because of zones.conf, and reloading a file that is the same notifies nobody (#136)
+	private static Task<Result<bool>> FinishAsync(
+		DomainName zone,
+		bool removed,
+		PublishDeps deps,
+		CancellationToken ct) =>
+		removed
+			? Publish.FinishAsync(zone, removed, deps, ct)
+			: from reloaded in deps.Reload(zone, ct)
+			  from notified in deps.Notify(zone, ct)
+			  from cleared in deps.ClearPending(zone, ct)
+			  select cleared;
 
 	// marked as pending first, so that a crash after the file is in place can't lose the reload
 	private static Task<Result<bool>> PutZoneAsync(Zone zone, PublishDeps deps, CancellationToken ct) =>

@@ -4,6 +4,14 @@ All notable changes to Rivendell are listed here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+### Changed
+
+- On a zone's page, the records have a heading with **Add a record** beside it, and **Delete** and **Remove** are normal buttons with red text ([#137](https://github.com/bfren/rivendell/issues/137)).
+
+### Fixed
+
+- A zone gets a new serial, and is published again, only when its zone file changes or it has a new key. Saving a comment or renaming a provider no longer makes every provider copy the zone again. Restoring a version that changes only comments can be undone from the history ([#136](https://github.com/bfren/rivendell/issues/136)).
+
 ## [0.5.0] - 2026-12-23
 
 ### Added

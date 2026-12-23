@@ -68,8 +68,9 @@ window.addEventListener("pageshow", unblock);
 document.addEventListener("htmx:before:request", (e) => {
   const { ctx } = e.detail;
   if (!ctx.sourceElement.matches("[data-open], [data-close]")) return;
-  // a refused save shows errors on other records too, which must go with its form, so load every record again
-  if (document.querySelector("td .text-danger")) {
+  // a refused save shows errors on other records too, which must go with its form, so load every record again. They are
+  // in a div, but the Delete buttons are red as well (#137)
+  if (document.querySelector("td div.text-danger")) {
     ctx.target = document.getElementById("main");
     ctx.select = "#main";
     return;

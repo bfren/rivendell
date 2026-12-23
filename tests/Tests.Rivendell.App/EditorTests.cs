@@ -790,6 +790,38 @@ public class EditorTests
 			Assert.Equal($"/zones/{zone.Id}/history", file.BackUrl);
 		}
 
+		// the zone file is the same, so nothing is published, but the comments written since would be lost (#136)
+		[Fact]
+		public async Task Restoring_Only_Comments_Adds_A_Version_So_That_It_Can_Be_Undone()
+		{
+			// Arrange
+			using var fixture = await PublishFixture.CreateAsync();
+			var zone = await fixture.AddAsync();
+			(await fixture.PublishAsync(SetAddress(zone, "192.0.2.2"))).AssertOk();
+			(await fixture.PublishAsync(SetAddress(zone, "192.0.2.1"))).AssertOk();
+			(await fixture.PublishAsync(new EditZone(
+				zone.Id, x => x with { Records = [x.Records[0] with { Comment = "precious" }] }, PublishReason.Edit)))
+				.AssertOk();
+			var before = await fixture.LoadAsync(zone.Id);
+			var commented = (await fixture.HistoryAsync(zone.Id)).First();
+			fixture.Calls.Clear();
+
+			// Act
+			Url(await HistoryPages.RestoreAsync(zone.Id, await FirstAsync(fixture, zone), fixture.Editor, Ct));
+			var restored = await fixture.LoadAsync(zone.Id);
+			var page = (await HistoryPages.ViewAsync(zone.Id, fixture.Editor, Ct)).AssertOk();
+			Url(await HistoryPages.RestoreAsync(zone.Id, commented.Id, fixture.Editor, Ct));
+			var undone = await fixture.LoadAsync(zone.Id);
+
+			// Assert
+			restored.Records[0].Comment.AssertNone();
+			Assert.Equal((before.Serial, "restore"), (restored.Serial, page.Versions[0].Reason));
+			page.Versions[0].RestoreUrl.AssertNone();
+			Assert.Equal($"/zones/{zone.Id}/history/{commented.Id}/restore", page.Versions[1].RestoreUrl.AssertSome());
+			Assert.Equal((before.Serial, "precious"), (undone.Serial, undone.Records[0].Comment.AssertSome()));
+			Assert.Empty(fixture.Calls);
+		}
+
 		[Fact]
 		public async Task Restoring_Brings_Back_Only_The_Records_With_A_Higher_Serial()
 		{
@@ -968,7 +1000,7 @@ public class EditorTests
 			Assert.All(["transfer-ips", "notify-ips"], x => Assert.Equal("", again.Fields.Single(f => f.Key == x).Value));
 			Url(changed);
 			Assert.Contains("also-notify { 192.0.2.2 key \"hetzner-xfr\"; };", fixture.ConfText());
-			Assert.True((await fixture.LoadAsync(zone.Id)).Serial > zone.Serial + 1);
+			Assert.Equal(zone.Serial, (await fixture.LoadAsync(zone.Id)).Serial); // only zones.conf changed (#136)
 		}
 
 		[Fact]
