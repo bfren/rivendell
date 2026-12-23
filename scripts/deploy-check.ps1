@@ -27,8 +27,12 @@
 .EXAMPLE
     ./scripts/deploy-check.ps1
     ./scripts/deploy-check.ps1 -NoBuild -Keep   # use the images that are there, and leave the containers running
+
+.PARAMETER AppArchive
+    A file to load the app's image from, or to save it in if it isn't there. GitHub keeps it between runs, because building
+    the app takes the longest. Whoever gives it must make sure that nothing in the image has changed.
 #>
-param([switch] $Keep, [switch] $NoBuild)
+param([switch] $Keep, [switch] $NoBuild, [string] $AppArchive)
 
 $ErrorActionPreference = 'Stop'
 Set-Location (Join-Path $PSScriptRoot '..')
@@ -36,7 +40,9 @@ Set-Location (Join-Path $PSScriptRoot '..')
 # On Windows without Docker Desktop, use the Docker engine in the default WSL distribution.
 if (-not (Get-Command docker -ErrorAction SilentlyContinue) -and (Get-Command wsl -ErrorAction SilentlyContinue)) {
     function docker { $input | wsl --exec docker @args } # --exec, so that no shell reads the arguments
+    $dockerCommand = 'wsl', '--exec', 'docker'
 }
+else { $dockerCommand = , 'docker' }
 
 $registry = 'quay.io/bfren'
 $version = (Get-Content Version -Raw).Trim()
@@ -55,6 +61,18 @@ $containers = 'check-remote', 'check-home', 'check-provider', 'check-stranger'
 
 # On Windows, PowerShell ends what it pipes with CRLF, so the script ends with a comment for the CR to be part of.
 function Format-Script([string] $Script) { $Script.ReplaceLineEndings("`n") + "`n#" }
+
+# Run Docker commands at the same time, each under a name, and return what each wrote and whether it worked. They mostly
+# wait, so this takes about as long as the slowest (#92).
+function Invoke-Docker([Collections.Specialized.OrderedDictionary] $Commands) {
+    $results = @{}
+    $Commands.GetEnumerator() | ForEach-Object -ThrottleLimit 12 -Parallel {
+        $program, $arguments = @($using:dockerCommand) + $_.Value
+        $output = (& $program @arguments 2>&1) -join "`n"
+        @{ Name = $_.Key; Output = $output; Ok = $LASTEXITCODE -eq 0 }
+    } | ForEach-Object { $results[$_.Name] = $_ }
+    $results
+}
 
 # Run a script in a container, and return what it writes. Fails if the script does.
 # The shell reads the script from its input, so a command that reads its own needs < /dev/null, or it takes the rest.
@@ -89,19 +107,21 @@ function Remove-All {
 
 if (-not $NoBuild) {
     Write-Host '== Images' -ForegroundColor Cyan
-    docker build -t $relayImage --target relay -f deploy/relay/Dockerfile .
-    if ($LASTEXITCODE -ne 0) { throw 'The relay image could not be built.' }
-    docker build -t $tunnelImage --target tunnel -f deploy/relay/Dockerfile .
-    if ($LASTEXITCODE -ne 0) { throw 'The tunnel image could not be built.' }
-    docker build -t $setupImage -f deploy/setup/Dockerfile .
-    if ($LASTEXITCODE -ne 0) { throw 'The setup image could not be built.' }
-    docker build -t $appImage .
-    if ($LASTEXITCODE -ne 0) { throw 'The app image could not be built.' }
-    docker pull --quiet $bind
-    if ($LASTEXITCODE -ne 0) { throw 'The BIND image could not be pulled.' }
-    docker pull --quiet caddy:2
-    docker pull --quiet $proxy
-    if ($LASTEXITCODE -ne 0) { throw 'The proxy images could not be pulled.' }
+    $cached = $AppArchive -and (Test-Path $AppArchive)
+    $commands = [ordered]@{
+        'the relay image is built' = 'build', '-t', $relayImage, '--target', 'relay', '-f', 'deploy/relay/Dockerfile', '.'
+        'the tunnel image is built' = 'build', '-t', $tunnelImage, '--target', 'tunnel', '-f', 'deploy/relay/Dockerfile', '.'
+        'the setup image is built' = 'build', '-t', $setupImage, '-f', 'deploy/setup/Dockerfile', '.'
+    }
+    if ($cached) { $commands['the app image is loaded, as nothing in it has changed'] = 'load', '-i', $AppArchive }
+    else { $commands['the app image is built'] = 'build', '-t', $appImage, '.' }
+    foreach ($image in $bind, $proxy, $dind, 'caddy:2') { $commands["$image is pulled"] = 'pull', '--quiet', $image }
+    $results = Invoke-Docker $commands
+    foreach ($what in $commands.Keys) { Assert-That $what $results[$what].Ok $results[$what].Output }
+    if ($AppArchive -and -not $cached) {
+        docker save -o $AppArchive $appImage
+        if ($LASTEXITCODE -ne 0) { throw 'The app image could not be saved.' }
+    }
 }
 
 Write-Host '== Settings that the relay must refuse' -ForegroundColor Cyan
@@ -115,19 +135,26 @@ $bad = @(
     @{ HOME_PORT = '0' }, @{ HOME_PORT = '65536' }, @{ HOME_PORT = 'domain' },
     @{ NTFY_URL = '' }, @{ NTFY_TOKEN = '' }
 )
+$commands = [ordered]@{}
 foreach ($change in $bad) {
     $settings = $good.Clone()
     foreach ($key in $change.Keys) { $settings[$key] = $change[$key] }
     $run = $settings.GetEnumerator() | ForEach-Object { '-e', "$($_.Key)=$($_.Value)" }
-    # it has no tunnel configuration, so it stops in any case: what matters is that it got no further than this
-    $log = (docker run --rm --cap-drop ALL --cap-add NET_ADMIN @run $relayImage 2>&1) -join "`n"
     $key = @($change.Keys)[0]
-    Assert-That "refuses $key '$($change[$key])'" `
-        ($log -match 'Terminating container' -and $log -notmatch 'Loading the firewall') $log
+    $commands["refuses $key '$($change[$key])'"] = @('run', '--rm', '--cap-drop', 'ALL', '--cap-add', 'NET_ADMIN') + $run + $relayImage
 }
+$refusals = @($commands.Keys)
+$noFirewall = 'stops before the tunnel if the firewall is not loaded'
 $run = $good.GetEnumerator() | ForEach-Object { '-e', "$($_.Key)=$($_.Value)" }
-$log = (docker run --rm --cap-drop ALL @run $relayImage 2>&1) -join "`n"
-Assert-That 'stops before the tunnel if the firewall is not loaded' `
+$commands[$noFirewall] = @('run', '--rm', '--cap-drop', 'ALL') + $run + $relayImage
+$results = Invoke-Docker $commands
+foreach ($what in $refusals) {
+    # it has no tunnel configuration, so it stops in any case: what matters is that it got no further than this
+    $log = $results[$what].Output
+    Assert-That $what ($log -match 'Terminating container' -and $log -notmatch 'Loading the firewall') $log
+}
+$log = $results[$noFirewall].Output
+Assert-That $noFirewall `
     ($log -match 'Loading the firewall' -and $log -match 'Terminating container' -and $log -notmatch 'Starting the tunnel') $log
 
 Write-Host '== Start' -ForegroundColor Cyan
@@ -148,11 +175,13 @@ try {
     }
     $images = @{ remote = "$relayImage $setupImage"
         home = "$tunnelImage $appImage $setupImage $bind caddy:2 $proxy" }
+    $commands = [ordered]@{}
     foreach ($name in $images.Keys) {
-        docker run --rm -v /var/run/docker.sock:/var/run/docker.sock --entrypoint sh $dind `
-            -c "docker save $($images[$name]) | docker exec -i check-$name docker load"
-        if ($LASTEXITCODE -ne 0) { throw "The images could not be copied to $name." }
+        $commands["$name has the images"] = 'run', '--rm', '-v', '/var/run/docker.sock:/var/run/docker.sock', '--entrypoint', 'sh', $dind,
+            '-c', "docker save $($images[$name]) | docker exec -i check-$name docker load"
     }
+    $results = Invoke-Docker $commands
+    foreach ($what in $commands.Keys) { Assert-That $what $results[$what].Ok $results[$what].Output }
 
     # the steps in deploy/README.md, with the pretend provider in place of Hetzner
     $setup = "docker run --rm --network host -v /data/rivendell:/rivendell $setupImage"
@@ -460,7 +489,8 @@ httpd -p 80 -h /www
     }
     Wait-For 'the provider gets answers after the upgrade' 'check-provider' "dig +short +tries=1 +time=2 @$remote SOA example.com" 'ns1.example.net'
     # upgrading home stops it for long enough here to send alerts, which aren't those that the restarts must send
-    Start-Sleep -Seconds 10 # a check that began before home answered can still send one
+    Wait-For 'the relay sees that home answers' 'check-remote' `
+        '[ "$(docker logs rivendell-relay-relay-1 2>&1 | grep -o "Home answers\|Home did not answer" | tail -n 1)" != "Home did not answer" ] && echo settled' 'settled'
     Wait-For 'ntfy knows that home answers after the upgrade' 'check-provider' `
         'touch /tmp/ntfy; [ $(grep -c "has stopped" /tmp/ntfy) = $(grep -c "is answering" /tmp/ntfy) ] && echo settled' 'settled'
     Invoke-In 'check-provider' ': > /tmp/ntfy; chmod 666 /tmp/ntfy' | Out-Null

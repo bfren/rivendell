@@ -287,7 +287,7 @@ Shared files (EditorConfig, build settings, workspace, GitHub workflows) follow 
 
 On each machine, `.env` says which of the two it is, and which versions it runs. Both halves of the helper read it there: when each guessed from the files, they could disagree, and `./rv check` reported faults that weren't there. An upgrade changes the versions in `.env` and replaces `docker-compose.yml`, so nobody's own changes go in that file ([#88](https://github.com/bfren/rivendell/issues/88)).
 
-GitHub runs `scripts/deploy-check.ps1` on a pull request that changes the deploy files, and on `main` when `src/` changes too, so that most pull requests don't wait for it ([#74](https://github.com/bfren/rivendell/issues/74)).
+GitHub runs `scripts/deploy-check.ps1` on a pull request that changes the deploy files, and on `main` when `src/` changes too, so that most pull requests don't wait for it ([#74](https://github.com/bfren/rivendell/issues/74)). It keeps the app's image between runs, and builds it only if something that goes into it has changed ([#92](https://github.com/bfren/rivendell/issues/92)).
 
 ### 4.3 Data model (SQLite)
 
