@@ -13,8 +13,9 @@ namespace Rivendell.App;
 /// View model for a zone's settings.
 /// </summary>
 /// <param name="Form">The form that changes them.</param>
+/// <param name="Pending">Whether BIND has yet to be told about a change, such as a new key.</param>
 /// <param name="Setups">How to set the zone up at each provider that is saved for it.</param>
-public sealed record SettingsPage(FormModel Form, ImmutableArray<ProviderSetup> Setups);
+public sealed record SettingsPage(FormModel Form, bool Pending, ImmutableArray<ProviderSetup> Setups);
 
 /// <summary>
 /// The forms that add a zone, change its settings and remove it.
@@ -69,8 +70,9 @@ public static class ZoneForms
 	public static Task<Result<SettingsPage>> SettingsAsync(long zoneId, EditorDeps deps, CancellationToken ct) =>
 		from zone in deps.Zone(zoneId, ct)
 		from providers in deps.Providers(ct)
+		from pending in deps.Pending(ct)
 		from setups in ProviderSetups.AllAsync(zone, deps.Seen(zoneId), deps, ct)
-		select new SettingsPage(SettingsForm(zone, providers, Settings(zone)), setups);
+		select new SettingsPage(SettingsForm(zone, providers, Settings(zone)), pending.Contains(zone.Name), setups);
 
 	/// <summary>
 	/// Change a zone's SOA, default TTL and providers.
@@ -90,12 +92,13 @@ public static class ZoneForms
 		CancellationToken ct) =>
 		from zone in deps.Zone(zoneId, ct)
 		from providers in deps.Providers(ct)
+		from pending in deps.Pending(ct)
 		from setups in ProviderSetups.AllAsync(zone, deps.Seen(zoneId), deps, ct)
 		from submitted in SubmitAsync(
 			deps.Publish(new EditZone(zoneId, x => ReadSettings(x, providers, values), PublishReason.Edit))
 				.MapAsync(_ => Links.Settings(zoneId)),
 			SettingsForm(zone, providers, values),
-			form => new SettingsPage(form, setups))
+			form => new SettingsPage(form, pending.Contains(zone.Name), setups))
 		select submitted;
 
 	/// <summary>

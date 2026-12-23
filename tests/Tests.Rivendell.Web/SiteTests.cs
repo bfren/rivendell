@@ -290,6 +290,7 @@ public sealed class SiteTests : IAsyncLifetime
 		Assert.Contains("the old file", shown[$"/zones/{zone.Id}/history/1"]);
 		Assert.Contains("BIND not told yet", shown["/"]);
 		Assert.Contains("BIND has not been told yet", shown[$"/zones/{zone.Id}"]);
+		Assert.Contains("BIND has not been told yet", shown[$"/zones/{zone.Id}/settings"]); // saving goes there (#94)
 		Assert.Contains("Hetzner ?", shown["/"]);
 		Assert.Contains("Not checked yet", shown[$"/zones/{zone.Id}"]);
 	}
@@ -496,7 +497,7 @@ public sealed class SiteTests : IAsyncLifetime
 	{
 		// Arrange
 		var setup = new ProviderSetup("Hetzner", Open: !upToDate, upToDate, M.None, [], new("Make a new key", "/key"));
-		var page = new SettingsPage(new("Settings", "/settings", "Save", "/", []), [setup]);
+		var page = new SettingsPage(new("Settings", "/settings", "Save", "/", []), Pending: false, [setup]);
 
 		// Act
 		var html = Assert.IsType<HtmlReply>(Reply.Html(Views.Settings(page, "ben")).AssertOk()).Content!;

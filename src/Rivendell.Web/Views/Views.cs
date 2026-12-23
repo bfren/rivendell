@@ -92,6 +92,9 @@ internal static partial class Views
 	[Template("no-user")]
 	public static partial Html NoUser();
 
+	[Template("not-told")]
+	private static partial Html NotTold();
+
 	[Template("open-link")]
 	private static partial Html OpenLink(string css, string url, string label, string place);
 

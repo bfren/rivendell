@@ -1,0 +1,3 @@
+<div class="alert alert-warning" role="alert">
+    The latest change is saved, but BIND has not been told yet. Rivendell tries again every minute, and its log says why.
+</div>
