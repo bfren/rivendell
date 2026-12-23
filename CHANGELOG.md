@@ -4,13 +4,21 @@ All notable changes to Rivendell are listed here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-23
+
 ### Added
 
 - `./rv upgrade` at home stops before changing anything if the remote needs upgrading first. This works for upgrades from this version on ([#116](https://github.com/bfren/rivendell/issues/116)).
+- [deploy/README.md](deploy/README.md) has the order for [moving a domain that is in use](deploy/README.md#moving-a-domain-that-is-in-use), and the CAA record that protects [certificates for DDNS names](deploy/README.md#certificates-for-ddns-names) ([#118](https://github.com/bfren/rivendell/issues/118)).
 
 ### Changed
 
 - The steps to [upgrade](README.md#upgrade) say to upgrade the remote first and then home, which leaves nothing to wait for ([#116](https://github.com/bfren/rivendell/issues/116)).
+- Rivendell runs on [Merlin 1.0.0-rc.5](https://github.com/bfren/merlin/releases/tag/v1.0.0-rc.5) and [Wrap 3.0.0-rc.5](https://github.com/bfren/wrap/releases/tag/v3.0.0-rc.5) ([#119](https://github.com/bfren/rivendell/issues/119)).
+
+### Removed
+
+- The steps to upgrade from 0.2.0 or earlier are no longer in `deploy/README.md`. They are still in [the one for 0.4.1](https://github.com/bfren/rivendell/blob/v0.4.1/deploy/README.md#upgrading) ([#118](https://github.com/bfren/rivendell/issues/118)).
 
 ### Fixed
 
@@ -45,7 +53,7 @@ All notable changes to Rivendell are listed here. The format follows [Keep a Cha
 
 ### Added
 
-- `./rv upgrade VERSION` upgrades a machine with one command: it gets the images, backs up, replaces the files, starts the new version and checks it. From 0.2.0, see [Upgrading](deploy/README.md#upgrading) ([#88](https://github.com/bfren/rivendell/issues/88)).
+- `./rv upgrade VERSION` upgrades a machine with one command: it gets the images, backs up, replaces the files, starts the new version and checks it. From 0.2.0, see [Upgrading](https://github.com/bfren/rivendell/blob/v0.4.1/deploy/README.md#upgrading) ([#88](https://github.com/bfren/rivendell/issues/88)).
 
 ### Changed
 
@@ -112,7 +120,8 @@ The first release. Versions before 1.0 may change without notice. It runs on Mer
 - `deploy/` has the files to run the relay on galadriel, and WireGuard, BIND (`quay.io/bfren/bind:1.0`) and the app at home (#34, #36, #45). See [deploy/README.md](deploy/README.md).
 - Publishing a release builds the `rivendell`, `rivendell-relay` and `rivendell-tunnel` images for amd64 and arm64, and pushes them to Quay.io and Docker Hub. The compose files in `deploy/` use them, pinned to the version (#61).
 
-[Unreleased]: https://github.com/bfren/rivendell/compare/v0.4.1...HEAD
+[Unreleased]: https://github.com/bfren/rivendell/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/bfren/rivendell/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/bfren/rivendell/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/bfren/rivendell/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/bfren/rivendell/compare/v0.2.0...v0.3.0
