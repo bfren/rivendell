@@ -1,40 +1,110 @@
 #!/bin/sh
 # Rivendell's helper, for home and the remote. Run it without a command to see what it does.
 #
-# The files are made by the image below, as root, so that they get the right owners.
+# The files are made by the setup image, as root, so that they get the right owners.
 
-image=quay.io/bfren/rivendell-setup:0.2.0 # the same as Version, which DeployTests checks
 cd "$(dirname "$0")" || exit 1
 
+# A setting in .env. Docker Compose takes the last one, if it is there twice
+get() { sed -n "s/^$1=//p" .env 2> /dev/null | tail -n 1 | tr -d '[:space:]'; }
+
+stop() { echo "$*" >&2; exit 1; }
+
+version=$(get RIVENDELL_VERSION)
+image=quay.io/bfren/rivendell-setup:$version
+role=$(get RIVENDELL_ROLE)
+
 setup() {
-    tty=
-    [ -t 0 ] && tty=-it
     # the host's network, so that it can see the machine's own address
     docker run --rm $tty --network host -v "$PWD:/rivendell" "$image" "$@"
 }
 
+# So that it can ask questions. What 'check' writes is read here, so that never has a terminal
+tty=
+use_terminal() { [ -t 0 ] && [ -t 1 ] && tty=-it; }
+
 good() { echo "ok:      $*"; }
-bad() { echo "PROBLEM: $*"; failed=1; }
+warn() { echo "warning: $*"; warnings=$((warnings + 1)); }
+bad() { echo "PROBLEM: $*"; problems=$((problems + 1)); }
+# for anything that this couldn't look at, which says nothing about whether it works (#88)
+unsure() { echo "unknown: $*"; unknown=$((unknown + 1)); }
+
+things() { if [ "$1" = 1 ]; then echo "1 $2"; else echo "$1 $2s"; fi; }
 
 # Look at what is running, and not only at the files. The remote also asks home for a zone, if there is one
 check() {
-    failed=0
-    setup check || failed=1
-    if [ -f .env ]; then end=relay; else end=wg; fi
+    problems=0
+    warnings=0
+    unknown=0
+    check_files
+    if check_running; then
+        check_tunnel
+        if [ "$role" = remote ]; then check_remote "$1"; else check_home; fi
+    fi
 
-    states=$(docker compose ps --all --format '{{.Service}} {{.State}} {{.Health}}')
+    echo
+    if [ $problems -gt 0 ]; then
+        echo "Something is wrong: $(things $problems problem). Put the first one right, then run this again."
+    elif [ $unknown -gt 0 ]; then
+        echo "Nothing wrong was found, but $(things $unknown thing) couldn't be checked."
+    elif [ $warnings -gt 0 ]; then
+        echo "Everything here works, with $(things $warnings warning)."
+    else
+        echo "Everything here works."
+    fi
+    [ $((problems + unknown)) = 0 ]
+}
+
+check_files() {
+    # it fails only if it couldn't look
+    if files=$(setup check); then
+        echo "$files"
+        problems=$((problems + $(echo "$files" | grep -c '^PROBLEM:')))
+        warnings=$((warnings + $(echo "$files" | grep -c '^warning:')))
+    else
+        [ -z "$files" ] || echo "$files"
+        unsure "The files couldn't be checked. The reason is above."
+    fi
+}
+
+# Fails if the rest can't be checked, because the container that it needs isn't running
+check_running() {
+    if [ "$role" = remote ]; then end=relay; else end=wg; fi
+    if ! states=$(docker compose ps --all --format '{{.Service}} {{.State}} {{.Health}}'); then
+        unsure "Docker couldn't say what is running. The reason is above."
+        return 1
+    fi
     [ -n "$states" ] || { bad "Nothing is running. Run: docker compose up -d --wait"; return 1; }
-    while read -r service state health; do
-        case "$state $health" in
-            "running healthy" | "running ") good "$service is running" ;;
-            "running starting") failed=1; echo "wait:    $service is still starting. Run this again in a minute" ;;
-            *) bad "$service is $state $health. To see why: docker compose logs --tail 30 $service" ;;
-        esac
-    done <<END
-$states
-END
 
-    last=$(docker compose exec -T $end wg show wg-rivendell latest-handshakes 2>/dev/null < /dev/null | awk '{ print $2; exit }')
+    if [ "$role" = remote ]; then services=relay; else services="wg app bind"; fi
+    for service in $services; do
+        state=$(echo "$states" | sed -n "s/^$service //p")
+        case "$state" in
+            "running healthy" | "running " | running) good "$service is running" ;;
+            "running starting") unsure "$service is still starting. Run this again in a minute." ;;
+            "") bad "$service isn't there. Run: docker compose up -d --wait" ;;
+            *) bad "$service is $state. To see why: docker compose logs --tail 30 $service" ;;
+        esac
+    done
+    echo "$states" | grep -q "^$end running" && return 0
+    echo "note:    the tunnel can't be checked until $end is running"
+    return 1
+}
+
+check_tunnel() {
+    tries=0
+    while :; do
+        if ! shaken=$(docker compose exec -T $end wg show wg-rivendell latest-handshakes < /dev/null); then
+            unsure "The tunnel couldn't be checked. The reason is above."
+            return
+        fi
+        last=$(echo "$shaken" | awk '{ print $2; exit }')
+        # home calls the remote when it starts, which can take a few seconds
+        [ "${last:-0}" = 0 ] && [ $tries -lt 10 ] || break
+        tries=$((tries + 1))
+        sleep 1
+    done
+
     if [ "${last:-0}" -gt 0 ] && [ $(($(date +%s) - last)) -lt 200 ]; then
         good "the tunnel is up"
     elif [ $end = wg ]; then
@@ -48,36 +118,46 @@ END
            ufw makes no difference, because Docker opens its ports ahead of it;
          - ./rv check at home shows the same two public keys as here."
     fi
-
-    if [ $end = relay ]; then check_remote "$1"; else check_home; fi
-    [ $failed = 0 ] && echo && echo "Everything here works."
-    return $failed
 }
 
 check_remote() {
     # BIND answers this about itself, whatever zones it has
-    if [ -n "$(ask_home CH TXT version.bind)" ]; then
+    ask_home CH TXT version.bind || return
+    if [ -n "$answer" ]; then
         good "home answers"
     else
         bad "Home doesn't answer. Run ./rv check there."
         return
     fi
-    [ -n "$1" ] || return 0
-    case "$(ask_home SOA "$1")" in
+    [ -n "$1" ] || return
+    ask_home SOA "$1" || return
+    case "$answer" in
         *" "*" "[0-9]*) good "home answers for $1" ;;
         *) bad "Home doesn't answer for $1. Add it to Rivendell, wait a minute and run this again." ;;
     esac
 }
 
-# dig writes its errors where the answer goes, and they start with ;
+# Puts what home says in $answer. dig ends with 9 if nobody answers, which is a result. It writes its errors where the
+# answer goes, and they start with ;
 ask_home() {
-    docker compose exec -T relay dig +short +time=3 +tries=2 @10.18.7.2 -p 5353 "$@" 2>/dev/null < /dev/null | grep -v '^;'
+    answer=$(docker compose exec -T relay dig +short +time=3 +tries=2 @10.18.7.2 -p 5353 "$@" < /dev/null)
+    code=$?
+    if [ $code != 0 ] && [ $code != 9 ]; then
+        unsure "Home couldn't be asked. The reason is above."
+        return 1
+    fi
+    answer=$(echo "$answer" | grep -v '^;')
+    return 0
 }
 
 # BIND writes down why it turns a provider away. A refusal names the zone, so it is forgotten once the same provider
 # copies that zone. A wrong name or secret doesn't, and could be for any zone, so it is shown with its time (#65).
 check_home() {
-    found=$(docker compose logs --no-log-prefix --since 30m bind 2>/dev/null | awk '
+    if ! log=$(docker compose logs --no-log-prefix --since 30m bind); then
+        unsure "BIND's log couldn't be read. The reason is above."
+        return
+    fi
+    found=$(echo "$log" | awk '
         # who asked, and for which zone: a provider asks for every zone from the same address
         function asked(line) { sub(/#.*/, "", line); sub(/.* /, "", line); return line " " zone($0) }
         function zone(line) { sub(/^[^\047]*\047/, "", line); sub(/\/.*/, "", line); return line }
@@ -120,11 +200,51 @@ $found
 END
 }
 
-case "${1:-help}" in
-    home | remote) setup "$@" ;;
-    provider)
-        setup "$@" || exit
-        docker compose up -d --wait ;;
-    check) check "$2" ;;
-    *) setup ;;
-esac
+# Get the images before anything is changed or stopped, so that a wrong version or a broken download does no harm. A
+# newer version than this one runs these, so its image must go on having 'images', 'backup' and 'upgrade'.
+upgrade() {
+    [ -n "$1" ] || stop "Say which version, such as: ./rv upgrade 0.3.0
+They are listed here: https://github.com/bfren/rivendell/releases"
+    image=quay.io/bfren/rivendell-setup:${1#v}
+    fetch "$image" || stop "There is no version ${1#v}, or it couldn't be downloaded. Nothing has been changed."
+    images=$(docker run --rm "$image" images "$role") ||
+        stop "Version ${1#v} is too old for this command. Nothing has been changed."
+    for each in $images; do
+        fetch "$each" || stop "$each couldn't be downloaded. Nothing has been changed."
+    done
+
+    # the database must not change while it is copied. The providers answer for home while it is stopped
+    docker compose stop || stop "Rivendell couldn't be stopped. No files have been changed."
+    if ! setup backup; then
+        docker compose up -d --wait
+        stop "The backup failed, so nothing has been changed."
+    fi
+    back="To go back to the old version: https://github.com/bfren/rivendell/blob/main/deploy/README.md#going-back"
+    setup upgrade --from-rv || stop "The files couldn't be replaced, and Rivendell is stopped.
+$back"
+    docker compose up -d --wait || stop "The new version didn't start. To see why: docker compose logs --tail 30
+$back"
+    echo
+    exec ./rv check # the new one
+}
+
+fetch() { docker image inspect "$1" > /dev/null 2>&1 || docker pull "$1"; }
+
+main() {
+    if [ -z "$version" ] || { [ "$role" != home ] && [ "$role" != remote ]; }; then
+        stop "RIVENDELL_VERSION or RIVENDELL_ROLE is missing from .env in $PWD, or this user can't read it.
+If .env has gone, copy it back from the newest folder in 'backups'."
+    fi
+    case "${1:-help}" in
+        home | remote) use_terminal; setup "$@" ;;
+        provider)
+            use_terminal
+            setup "$@" && docker compose up -d --wait ;;
+        check) check "$2" ;;
+        upgrade) upgrade "$2" ;;
+        *) setup ;;
+    esac
+}
+
+# on one line, because upgrading replaces this file while the shell is still reading it
+main "$@"; exit $?
