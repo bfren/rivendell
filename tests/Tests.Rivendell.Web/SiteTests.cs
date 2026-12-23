@@ -370,9 +370,9 @@ public sealed class SiteTests : IAsyncLifetime
 			.Select(x => (x.Groups[2].Value, WebUtility.HtmlDecode(x.Groups[1].Value)));
 		Assert.Equal(
 			[
-				("short name", "@"), ("full name", "example.com."), ("data", "ns1.first-ns.de."),
-				("short name", "@"), ("full name", "example.com."), ("data", "192.0.2.1"),
-				("short name", "@"), ("full name", "example.com."), ("data", "say \"<b>\" & go"),
+				("short name", "@"), ("full name", "example.com"), ("data", "ns1.first-ns.de."),
+				("short name", "@"), ("full name", "example.com"), ("data", "192.0.2.1"),
+				("short name", "@"), ("full name", "example.com"), ("data", "say \"<b>\" & go"),
 			],
 			copied);
 		Assert.Contains("data-copy-from=\"zone-text\"", file);

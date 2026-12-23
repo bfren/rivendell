@@ -4,6 +4,11 @@ All notable changes to Rivendell are listed here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+### Changed
+
+- A copy icon is dark only while it is pointed at, not its whole row, and has no background ([#89](https://github.com/bfren/rivendell/issues/89)).
+- A record's full name is copied without its final dot ([#89](https://github.com/bfren/rivendell/issues/89)).
+
 ## [0.2.0] - 2026-12-23
 
 ### Added
