@@ -915,6 +915,7 @@ public class EditorTests
 			// Assert
 			Assert.Equal(["/providers/new"], none.Empty.AssertSome().Actions.Select(x => x.Url));
 			one.Empty.AssertNone();
+			Assert.Equal(0, Assert.Single(one.Providers).Zones);
 		}
 
 		[Fact]
@@ -943,7 +944,7 @@ public class EditorTests
 			Assert.Contains("IN NS ns9.example.net.\n", fixture.ZoneText());
 			Assert.Contains("also-notify { 192.0.2.1 key \"hetzner-xfr\"; 2001:db8::1 key \"hetzner-xfr\"; };", fixture.ConfText());
 			var row = Assert.Single((await ProviderPages.ViewAsync(fixture.Editor, Ct)).AssertOk().Providers);
-			Assert.Equal(("Hetzner", "ns9.example.net", "example.com"),
+			Assert.Equal(("Hetzner", "ns9.example.net", 1),
 				(row.Name, row.Nameservers, row.Zones));
 		}
 
