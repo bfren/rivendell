@@ -101,11 +101,17 @@ h1.card-title {
   gap: 0.5rem;
 }
 
-/* In a table, they are faint until the row is pointed at or has the focus (#70) */
+/* In a table, they are faint until they are pointed at or have the focus (#70, #89) */
 @media (hover: hover) {
-  tr:not(:hover, :focus-within) .copy {
+  tr .copy:not(:hover, :focus-visible) {
     opacity: 0.25;
   }
+}
+
+/* Tabler gives a button a background when it is pointed at, and a colour that shows up on it (#89) */
+.copy-icon:hover {
+  color: var(--tblr-btn-color);
+  background-color: transparent;
 }
 
 /* They grow to fit what is in them (#83), but a zone file can be longer than the screen */
