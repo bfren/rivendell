@@ -846,6 +846,48 @@ public class AlerterTests
 		Assert.Equal([$"{OtherSilent}\n{OutOfDate}"], messages);
 	}
 
+	// the containers have no IPv6, so such an address never answers home, however well the nameserver works
+	[Fact]
+	public async Task An_IPv6_Address_That_Does_Not_Answer_Is_Not_Sent()
+	{
+		// Arrange
+		var six = IPAddress.Parse("2001:db8::53");
+		zones = R.Wrap<ImmutableArray<Zone>>(
+			[Example with { Providers = [Use(Hetzner with { NsAddresses = [Address, six] })] }]);
+		var all = Seen(Serial(Example.Serial), Serial(Example.Serial));
+		seen = _ => all with { Nameservers = all.Nameservers.Add(six, NoAnswer) };
+
+		// Act
+		await CheckAfterAsync(TimeSpan.Zero);
+		await CheckAfterAsync(TimeSpan.FromDays(1));
+
+		// Assert
+		Assert.Empty(messages);
+	}
+
+	// they are not counted, so they are neither all the nameservers nor any of them
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task A_Provider_With_Only_IPv6_Addresses_Does_Not_Count_Towards_Home(bool alone)
+	{
+		// Arrange
+		var six = IPAddress.Parse("2001:db8::53");
+		var onlySix = Use(FreeDns with { NsAddresses = [six] });
+		zones = R.Wrap<ImmutableArray<Zone>>(
+			[Example with { Providers = alone ? [onlySix] : [.. Example.Providers, onlySix] }]);
+		var all = Seen(Serial(Example.Serial), NoAnswer);
+		seen = _ => all with { Nameservers = all.Nameservers.Add(six, NoAnswer) };
+
+		// Act
+		await CheckAfterAsync(TimeSpan.Zero);
+		await CheckAfterAsync(Alerter.SilentLimit);
+		await CheckAfterAsync(TimeSpan.FromDays(1));
+
+		// Assert: alone, it is as if there were no nameservers. With others, one of them answers and one does not
+		Assert.Equal(alone ? [] : [OtherSilent], messages);
+	}
+
 	// with nowhere to send alerts nothing looks, so nothing is counted either
 	[Fact]
 	public async Task Without_A_Topic_There_Is_No_Alerter()
