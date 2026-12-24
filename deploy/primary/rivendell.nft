@@ -11,7 +11,7 @@ table inet rivendell {
         iifname "lo" accept
         ct state established,related accept
         iifname "wg-rivendell" ip daddr 10.18.7.2 meta l4proto { tcp, udp } th dport 5353 accept
-        iifname "eth0" tcp dport 8080 accept # the app, from Caddy
+        iifname "eth0" tcp dport 8080 accept # the app, which believes only what has the proxy's secret
     }
 
     chain forward {

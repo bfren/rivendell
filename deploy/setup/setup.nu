@@ -58,6 +58,7 @@ def "main home" [
 
     for file in $files.home.names { add_file $"primary/($file)" $file "644" }
     add_settings home
+    make_secret
     add_file rv rv "755"
     folders [v v/keys v/named] "0:0" "755"
     folders [v/data v/bind] "1000:1000" "755"
@@ -72,6 +73,7 @@ def "main home" [
     let address = remote_address
     write_env REMOTE_IP $address
     set_ntfy $ntfy_url $ntfy_token
+    print $"\nThe proxy's secret, for its settings:  (read_env (settings) PROXY_SECRET)"
     print "\nHome's files are ready."
 }
 
@@ -212,6 +214,11 @@ def "main upgrade" [
         if $key in (env_keys $example) { write_env $key (read_env $example $key) }
     }
     if $role == "home" { write_env REMOTE_IP $address }
+    # 0.6.0 and earlier had none, and the app believed a user name from anything that could reach it (#150)
+    if $role == "home" and (make_secret) {
+        print $"Rivendell now lets nobody in until your proxy sends this secret:  (read_env (settings) PROXY_SECRET)"
+        print "How to add it: https://github.com/bfren/rivendell/blob/main/deploy/README.md#the-proxys-secret"
+    }
 
     let mine = $files | get $role
     for file in $mine.names { replace $file (open --raw $"/setup/($mine.from)/($file)") --diff }
@@ -294,6 +301,7 @@ def check_home []: nothing -> list<string> {
     let host = endpoint
     let address = read_env (settings) REMOTE_IP
     let now = if $host == null { null } else { find_address $host }
+    if (read_env (settings) PROXY_SECRET) == "" { $found ++= ["PROXY_SECRET in .env is empty. Run 'home' again."] }
     if $host == null {
         $found ++= ["v/wg/wg-rivendell.conf has no Endpoint, which is the remote's address and port."]
     } else if $address == "" {
@@ -455,6 +463,13 @@ def make_key [] {
     ^install -m 640 -o 0 -g 1000 /dev/null $path
     $"($key)\n" | save --force --raw $path
     print "Made v/keys/rndc.key."
+}
+
+# Make what the proxy sends to show that a request came through it, unless there is one already. Says if it made one
+def make_secret []: nothing -> bool {
+    if (read_env (settings) PROXY_SECRET) != "" { return false }
+    write_env PROXY_SECRET (open --raw /dev/urandom | first 32 | encode hex)
+    true
 }
 
 # Let only root and BIND read a key
