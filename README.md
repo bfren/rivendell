@@ -22,8 +22,8 @@ in Rivendell's folder on each machine, the remote first, with that version in pl
    the tunnel is down.
 2. **Home, terminal:** the same command. It ends with a check, which must say `Everything here works`.
 
-   From 0.6.0 or earlier, it also prints a secret, and Rivendell says "You're not logged in" until you have
-   [given it to your proxy](deploy/README.md#the-proxys-secret).
+   From 0.6.0 or earlier, Rivendell then says "You're not logged in" until you have
+   [given your proxy its secret](deploy/README.md#the-proxys-secret).
 3. **Remote, terminal:** `./rv check example.com`, with one of your domains. It must say
    `home answers for example.com`.
 

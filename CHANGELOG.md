@@ -4,6 +4,23 @@ All notable changes to Rivendell are listed here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-24
+
+### Changed
+
+- The steps to give your proxy [Rivendell's secret](deploy/README.md#the-proxys-secret) are short, and work wherever bfren/caddy-proxy keeps its files. Before, they wrote to `./sites`, which the proxy never saw if its files were elsewhere ([#187](https://github.com/bfren/rivendell/issues/187)).
+- `./rv home` and `./rv upgrade` no longer print the proxy's secret, which stayed in the terminal's history. It is in `.env`, and the steps read it from there ([#187](https://github.com/bfren/rivendell/issues/187)).
+- What to paste at Hetzner and Hurricane Electric is in the order of their own forms ([#191](https://github.com/bfren/rivendell/issues/191)).
+- On a zone's page, a notice about a provider links to the steps for that provider, and not to the top of the settings ([#195](https://github.com/bfren/rivendell/issues/195)).
+- The status page starts with the versions of Rivendell, the remote and BIND, and ends with the zones ([#188](https://github.com/bfren/rivendell/issues/188)).
+- The step that lets a provider in at the remote says clearly that you do it once only, and not once for each zone ([#190](https://github.com/bfren/rivendell/issues/190)).
+
+### Fixed
+
+- `./rv upgrade` puts a new setting in `.env` beside those that it belongs with, and not at the end. It doesn't move those that are already there ([#187](https://github.com/bfren/rivendell/issues/187)).
+- The steps for Hetzner no longer say that it doesn't ask for the key's name ([#191](https://github.com/bfren/rivendell/issues/191)).
+- There is a gap under the notices on a zone's page ([#195](https://github.com/bfren/rivendell/issues/195)).
+
 ## [0.7.0] - 2026-12-24
 
 ### Added
@@ -173,7 +190,8 @@ The first release. Versions before 1.0 may change without notice. It runs on Mer
 - `deploy/` has the files to run the relay on galadriel, and WireGuard, BIND (`quay.io/bfren/bind:1.0`) and the app at home (#34, #36, #45). See [deploy/README.md](deploy/README.md).
 - Publishing a release builds the `rivendell`, `rivendell-relay` and `rivendell-tunnel` images for amd64 and arm64, and pushes them to Quay.io and Docker Hub. The compose files in `deploy/` use them, pinned to the version (#61).
 
-[Unreleased]: https://github.com/bfren/rivendell/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/bfren/rivendell/compare/v0.7.1...HEAD
+[0.7.1]: https://github.com/bfren/rivendell/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/bfren/rivendell/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/bfren/rivendell/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/bfren/rivendell/compare/v0.4.1...v0.5.0
