@@ -301,17 +301,23 @@ count() {
 # Home connects as soon as it starts, so upgrading it last leaves nothing to wait for (#116). Just after the remote's
 # upgrade the tunnel can be down until home restarts, so no answer mustn't stop this
 remote_first() {
-    # Compose can write warnings first, such as about docker-compose.override.yml. A remote that has been taken over
-    # could answer a byte at a time, which -T doesn't stop, or without end, so the time and the size have limits. The
-    # size is limited in the container, so that it counts the answer alone and not the warnings (#165)
-    found=$(docker compose exec -T app sh -c \
-        'timeout 10 wget -T 5 -qO- http://10.18.7.1:8080/version 2>&1 | head -c 4096' 2>&1 < /dev/null | tail -n 1)
-    case "$found" in
-        *" 404 "*) found="a version that is too old to say which it is" ;;
+    # Asked with nc and not wget, which follows redirects: a remote that has been taken over could send the app's
+    # container to another address at home (#166). It could also answer a byte at a time, or without end, so the time
+    # and the size have limits. The size is limited in the container, so that it counts the answer alone and not
+    # Compose's warnings, which can come first, such as about docker-compose.override.yml (#165)
+    answer=$(docker compose exec -T app sh -c \
+        'printf "GET /version HTTP/1.0\r\nHost: 10.18.7.1\r\n\r\n" | timeout 10 nc -w 5 10.18.7.1 8080 | head -c 4096' \
+        2>&1 < /dev/null | tr -d '\r')
+    status=$(printf '%s\n' "$answer" | grep -m 1 '^HTTP/')
+    found=$(printf '%s\n' "$answer" | tail -n 1)
+    case "$status" in
+        HTTP/*" 404"*) found="a version that is too old to say which it is" ;;
         *)
-            # Only what Relay.Version accepts (Relay.cs) is compared or printed: a remote that has been taken over
-            # could answer with anything, such as escape sequences for the terminal (#152)
-            if ! printf '%s\n' "$found" | LC_ALL=C grep -Eqx '[0-9]{1,5}(\.[0-9]{1,5}){2}(-[0-9A-Za-z.]{1,30})?'; then
+            # Only a 200 with what Relay.Version accepts (Relay.cs) is compared or printed: a remote that has been
+            # taken over could answer with anything, such as escape sequences for the terminal (#152)
+            if [ "${status#HTTP/* 200}" = "$status" ] \
+                || ! printf '%s\n' "$found" \
+                    | LC_ALL=C grep -Eqx '[0-9]{1,5}(\.[0-9]{1,5}){2}(-[0-9A-Za-z.]{1,30})?'; then
                 echo "note:    the remote didn't say which version it has. If you haven't upgraded it yet, do that next."
                 return 0
             fi
