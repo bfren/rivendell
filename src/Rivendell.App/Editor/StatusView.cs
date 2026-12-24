@@ -43,7 +43,7 @@ public static class StatusView
 		"Not checked since the last change.";
 
 	/// <summary>
-	/// Return one mark each for home BIND, every provider and the registrar.
+	/// Return one mark each for home BIND, the registrar and every provider.
 	/// </summary>
 	/// <param name="zone">The zone as it is now.</param>
 	/// <param name="seen">What the last check found.</param>
@@ -54,8 +54,8 @@ public static class StatusView
 		return
 		[
 			Pill("Home ", Home(zone, serials).Mark),
-			.. zone.Providers.Select(x => ProviderPill(x.Provider, serials)),
 			RegistrarPill("Registrar ", Registrar(zone, seen).Mark),
+			.. zone.Providers.Select(x => ProviderPill(x.Provider, serials)),
 		];
 	}
 
@@ -72,8 +72,8 @@ public static class StatusView
 		ImmutableArray<StatusRow> rows =
 		[
 			Row("Home", Home(zone, serials)),
-			.. zone.Providers.SelectMany(x => Nameservers(x.Provider, serials)),
 			new("Registrar", RegistrarPill("", registrar.Mark), registrar.Details),
+			.. zone.Providers.SelectMany(x => Nameservers(x.Provider, serials)),
 		];
 		return new(
 			CheckedAt(seen.Map(x => x.At)),

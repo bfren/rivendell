@@ -36,7 +36,7 @@ public class StatusViewTests
 		var pills = StatusView.Pills(Example, UpToDate);
 
 		// Assert: no addresses have been added for 1984
-		Assert.Equal(["Home ✓", "Hetzner 2/2 ✓", "1984 ?", "Registrar ✓"], pills.Select(x => x.Text));
+		Assert.Equal(["Home ✓", "Registrar ✓", "Hetzner 2/2 ✓", "1984 ?"], pills.Select(x => x.Text));
 	}
 
 	[Fact]
@@ -47,7 +47,7 @@ public class StatusViewTests
 		var card = StatusView.Card(Example, M.None);
 
 		// Assert
-		Assert.Equal(["Home ?", "Hetzner 0/2 ?", "1984 ?", "Registrar ?"], pills.Select(x => x.Text));
+		Assert.Equal(["Home ?", "Registrar ?", "Hetzner 0/2 ?", "1984 ?"], pills.Select(x => x.Text));
 		Assert.Equal("Not checked yet", card.Checked);
 	}
 
@@ -59,7 +59,7 @@ public class StatusViewTests
 		var pills = StatusView.Pills(Example with { Serial = Example.Serial + 1 }, UpToDate);
 
 		// Assert
-		Assert.Equal(["Home ?", "Hetzner 0/2 ?", "1984 ?", "Registrar ✓"], pills.Select(x => x.Text));
+		Assert.Equal(["Home ?", "Registrar ✓", "Hetzner 0/2 ?", "1984 ?"], pills.Select(x => x.Text));
 	}
 
 	[Fact]
@@ -80,10 +80,10 @@ public class StatusViewTests
 		Assert.Equal(
 			[
 				"Home ✓ Serves serial 2026121901.",
+				"Registrar ✓ Lists the same nameservers as Rivendell.",
 				"Hetzner 192.0.2.1 ! Serves serial 5.",
 				"Hetzner 2001:db8::2 ? It did not answer",
 				"1984 ? No nameserver addresses have been added to this provider.",
-				"Registrar ✓ Lists the same nameservers as Rivendell.",
 			],
 			rows.Select(x => $"{x.Name} {x.Pill.Text} {string.Join(' ', x.Details)}"));
 	}
@@ -97,9 +97,9 @@ public class StatusViewTests
 		var missing = behind with { Nameservers = behind.Nameservers.SetItem(Second, R.Wrap<Maybe<uint>>(M.None)) };
 
 		// Act
-		var old = StatusView.Pills(Example, behind)[1];
-		var none = StatusView.Pills(Example, missing)[1];
-		var row = StatusView.Card(Example, missing).Rows[2];
+		var old = StatusView.Pills(Example, behind)[2];
+		var none = StatusView.Pills(Example, missing)[2];
+		var row = StatusView.Card(Example, missing).Rows[3];
 
 		// Assert
 		Assert.Equal(new("Hetzner 1/2 !", "out of date", "bg-yellow-lt"), old);
@@ -118,7 +118,7 @@ public class StatusViewTests
 		};
 
 		// Act
-		var row = StatusView.Card(Example, seen).Rows[^1];
+		var row = StatusView.Card(Example, seen).Rows[1];
 
 		// Assert
 		Assert.Equal(new("!", "different", "bg-yellow-lt"), row.Pill);
@@ -134,7 +134,7 @@ public class StatusViewTests
 	public void A_Registrar_That_Could_Not_Be_Checked_Is_Not_Shown_As_Different()
 	{
 		// Act
-		var row = StatusView.Card(Example, UpToDate with { Registrar = R.Fail("It did not answer") }).Rows[^1];
+		var row = StatusView.Card(Example, UpToDate with { Registrar = R.Fail("It did not answer") }).Rows[1];
 
 		// Assert
 		Assert.Equal("?", row.Pill.Text);
