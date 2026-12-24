@@ -14,6 +14,7 @@
       - the relay stops if a setting is missing or wrong, or its firewall can't be loaded, but starts without alerts;
       - Caddy and bfren/caddy-proxy reach the app, which refuses a user name that a browser sent, or that anything sent
         without the proxy's secret;
+      - bfren/caddy-proxy lets nobody else read the secret's file after it regenerates;
       - a zone added only through the app, with a key that the app made, is copied by a provider, which is told of a
         change;
       - the zone's settings say why the provider was refused, until it copies the zone;
@@ -55,7 +56,7 @@ $tunnelImage = "$registry/rivendell-tunnel:$version"
 $appImage = "$registry/rivendell:$version"
 $setupImage = "$registry/rivendell-setup:$version"
 $bind = "$registry/bind:" + (Select-String '^BF_BIND_VERSION=(\S+)' deploy/primary/.env.example).Matches[0].Groups[1].Value # the one home will run
-$proxy = 'quay.io/bfren/caddy-proxy:2.1'
+$proxy = 'quay.io/bfren/caddy-proxy:2.1.3' # the first to keep /sites private (#163)
 $dind = 'docker:29-dind'
 $remote = '198.51.100.10'
 $homeIp = '198.51.100.20'
@@ -300,6 +301,10 @@ docker compose up -d --no-build --wait
         $forged = Invoke-In 'check-home' "$get 'X-Authentik-Username: forged' || true"
         Assert-That "$login refuses a user name from a browser" ($forged -match ' 401 ' -and $forged -notmatch ' 200 ') $forged
     }
+    # before 2.1.3, a regenerate let everyone on the proxy's machine read the secret (#163)
+    $modes = Invoke-In 'check-home' 'cd /data/proxy/sites && stat -c "%a %n" . rivendell.example.com.d rivendell.example.com.d/20-secret.json'
+    Assert-That "the proxy keeps its secret's file private when it regenerates" `
+        ($modes -match '(?m)^700 \.$' -and $modes -match '(?m)^700 rivendell\.example\.com\.d$' -and $modes -match '(?m)^600 .*/20-secret\.json$') $modes
     # the literal text of Caddy's placeholder would be sent as the user name, and let anyone in
     $mistake = Invoke-In 'check-home' @"
 cd /data/proxy
