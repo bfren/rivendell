@@ -102,10 +102,30 @@ public class StatusViewTests
 		var row = StatusView.Card(Example, missing).Rows[3];
 
 		// Assert
-		Assert.Equal(new("Hetzner 1/2 !", "out of date", "bg-yellow-lt"), old);
+		Assert.Equal(new("Hetzner 1/2 !", "not all up to date", "bg-yellow-lt"), old);
 		Assert.Equal(new("Hetzner 0/2 ✗", "not served", "bg-red-lt"), none);
 		Assert.Equal(new("✗", "not served", "bg-red-lt"), row.Pill);
 		Assert.Equal(["Answers, but does not serve this zone."], row.Details);
+	}
+
+	// red would look the same as a provider where nobody can reach the zone (#207)
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void A_Provider_Is_Amber_If_Only_Some_Of_Its_Nameservers_Are_Right(bool answers)
+	{
+		// Arrange
+		var seen = UpToDate with
+		{
+			Nameservers = UpToDate.Nameservers.SetItem(
+				Second, answers ? R.Wrap<Maybe<uint>>(M.None) : R.Fail("It did not answer")),
+		};
+
+		// Act
+		var pills = StatusView.Pills(Example, seen);
+
+		// Assert
+		Assert.Contains(new("Hetzner 1/2 !", "not all up to date", "bg-yellow-lt"), pills);
 	}
 
 	[Fact]

@@ -226,7 +226,12 @@ public static class StatusView
 		var marks = Marks(provider, serials);
 		var same = marks.Count(x => x == Mark.Same);
 		var count = marks.IsEmpty ? "" : string.Create(CultureInfo.InvariantCulture, $"{same}/{marks.Length} ");
-		return Pill($"{provider.Name} {count}", ZoneStatus.All(marks));
+		var label = $"{provider.Name} {count}";
+
+		// red is for when none is right, because the zone still works there if one is (#207)
+		return same > 0 && same < marks.Length
+			? Pill(label, Mark.Different) with { Meaning = "not all up to date" }
+			: Pill(label, ZoneStatus.All(marks));
 	}
 
 	private static StatusRow Row(string name, (Mark Mark, ImmutableArray<string> Details) found) =>
