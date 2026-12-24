@@ -12,6 +12,7 @@ last=/run/alert-tested
 exec 9> /run/alert-test.lock
 flock -n 9 || answer wait
 [ ! -e $last ] || [ $(($(date +%s) - $(stat -c %Y $last))) -ge 60 ] || answer wait
+unset HTTP_PROXY # httpd makes this from a 'Proxy' header, and nu would send the alert and its token there
 result=$(/etc/rivendell/test-alert 9>&-)
 [ "$result" = unset ] || touch $last
 answer "$result"

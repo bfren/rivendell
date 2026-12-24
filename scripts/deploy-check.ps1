@@ -550,6 +550,9 @@ cd /data/rivendell
 ./rv alerts --ntfy-url http://$provider/cgi-bin/ntfy --ntfy-token check-token 2>&1
 "@ | Out-Null
     Wait-For 'the tunnel is up after the right token is back' 'check-home' "$inApp wget -T 3 -qO- http://10.18.7.1:8080 2>&1" "$([regex]::Escape($homeIp)):" 180
+    # the relay has just started, so the limit doesn't apply. Nothing answers at that address
+    $told = Invoke-In 'check-home' "$inApp wget -T 20 -qO- --header 'Proxy: http://127.0.0.1:1' --post-data '' http://10.18.7.1:8080/cgi-bin/test-alert"
+    Assert-That "home can't choose where the remote sends it" ($told -eq 'sent') $told
 
     Write-Host '== Upgrading' -ForegroundColor Cyan
     $running = 'docker ps --quiet --no-trunc | sort | md5sum'
