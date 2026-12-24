@@ -73,13 +73,62 @@ public class ConfigTests
 	[InlineData("", "secret")]
 	[InlineData("ntfy.example.com/topic", "secret")]
 	[InlineData("file:///topic", "secret")]
+	[InlineData("/topic", "secret")] // a file's address on Linux
+	[InlineData("https://", "secret")]
 	public void Settings_For_Alerts_That_Are_Not_Right_Stop_The_App_And_Do_Not_Show_The_Token(string url, string token)
 	{
 		// Act
 		var thrown = Assert.Throws<InvalidOperationException>(() => Ntfy(url, token));
+		var allowed = Assert.Throws<InvalidOperationException>(() => Ntfy(url, token, "true"));
 
 		// Assert
 		Assert.DoesNotContain("secret", thrown.Message);
+		Assert.DoesNotContain("secret", allowed.Message);
+	}
+
+	// the token would go unencrypted with every alert (#153)
+	[Theory]
+	[InlineData("http://ntfy.example.com/topic", null)]
+	[InlineData("HTTP://ntfy.example.com/topic", null)]
+	[InlineData("http://ntfy.example.com/topic", "")] // what Docker Compose gives for a setting that isn't in .env
+	[InlineData("http://ntfy.example.com/topic", "false")]
+	[InlineData("http://ntfy.example.com/topic", "0")]
+	[InlineData("http://ntfy.example.com/topic", "1")]
+	[InlineData("http://ntfy.example.com/topic", "yes")]
+	[InlineData("http://ntfy.example.com/topic", "True")]
+	[InlineData("http://ntfy.example.com/topic", " true")]
+	public void A_Topic_Over_Plain_Http_Stops_The_App_Unless_It_Is_Allowed(string url, string? allowHttp)
+	{
+		// Act
+		var thrown = Assert.Throws<InvalidOperationException>(() => Ntfy(url, "secret", allowHttp));
+
+		// Assert
+		Assert.Contains("Rivendell__NtfyAllowHttp=true", thrown.Message);
+		Assert.DoesNotContain("secret", thrown.Message);
+		Assert.DoesNotContain("ntfy.example.com", thrown.Message);
+	}
+
+	[Theory]
+	[InlineData("http://ntfy.example.com/topic", "true", "http://ntfy.example.com/topic")]
+	[InlineData("HTTP://ntfy.example.com/topic", "true", "http://ntfy.example.com/topic")]
+	[InlineData("https://ntfy.example.com/topic", "true", "https://ntfy.example.com/topic")]
+	[InlineData("Https://ntfy.example.com/topic", null, "https://ntfy.example.com/topic")]
+	[InlineData("HTTPS://ntfy.example.com/topic", "rubbish", "https://ntfy.example.com/topic")]
+	public void A_Topic_Is_Read_Over_Https_Or_Over_Plain_Http_If_That_Is_Allowed(
+		string url, string? allowHttp, string expected) =>
+		Assert.Equal(expected, Ntfy(url, "secret", allowHttp).AssertSome().Address.ToString());
+
+	[Theory]
+	[InlineData("true")]
+	[InlineData("false")]
+	[InlineData("rubbish")]
+	public void Allowing_Plain_Http_Does_Not_Turn_Alerts_On(string allowHttp)
+	{
+		// Act
+		var result = Ntfy("", "", allowHttp);
+
+		// Assert
+		result.AssertNone();
 	}
 
 	[Theory]
@@ -124,12 +173,13 @@ public class ConfigTests
 			With(secret, "ProxySecret"),
 			new HostingEnvironment { EnvironmentName = environment });
 
-	private static Maybe<NtfyTopic> Ntfy(string? url, string? token) =>
+	private static Maybe<NtfyTopic> Ntfy(string? url, string? token, string? allowHttp = null) =>
 		Config.ReadSettings(new ConfigurationBuilder()
 			.AddInMemoryCollection(new Dictionary<string, string?>
 			{
 				["Rivendell:NtfyUrl"] = url,
 				["Rivendell:NtfyToken"] = token,
+				["Rivendell:NtfyAllowHttp"] = allowHttp,
 			})
 			.Build()).Ntfy;
 

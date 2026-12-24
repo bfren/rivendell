@@ -25,7 +25,9 @@
       - everything works again after WireGuard's container restarts, and after home does;
       - ntfy is told when home stops answering and when it answers again;
       - the app tells ntfy when BIND hasn't been told about a change, with the token that './rv alerts' has just set;
-      - a test alert can be sent from both machines, and from the remote by the app, which says why if it can't.
+      - a test alert can be sent from both machines, and from the remote by the app, which says why if it can't;
+      - a topic over plain http is refused by the relay, './rv alerts' and './rv check', and stops an upgrade before it
+        backs up, on both machines, unless NTFY_ALLOW_HTTP allows it, which './rv check' then notes.
 
     Docker must be able to run privileged containers.
 
@@ -132,13 +134,16 @@ if (-not $NoBuild) {
 Write-Host '== Settings that the relay must refuse' -ForegroundColor Cyan
 $good = @{
     SECONDARIES = $provider; HOME_TUNNEL_IP = '10.18.7.2'; HOME_PORT = '5353'
-    NTFY_URL = 'http://ntfy.invalid'; NTFY_TOKEN = 'token'
+    NTFY_URL = 'http://ntfy.invalid'; NTFY_TOKEN = 'token'; NTFY_ALLOW_HTTP = 'true'
 }
 $bad = @(
     @{ SECONDARIES = '' }, @{ SECONDARIES = 'ns1.example.net' }, @{ SECONDARIES = "$provider,192.0.2.0/24" },
     @{ SECONDARIES = '192.0.2.256' }, @{ SECONDARIES = "$provider," }, @{ HOME_TUNNEL_IP = '10.18.7' },
     @{ HOME_PORT = '0' }, @{ HOME_PORT = '65536' }, @{ HOME_PORT = 'domain' },
-    @{ NTFY_URL = '' }, @{ NTFY_TOKEN = '' }
+    @{ NTFY_URL = '' }, @{ NTFY_TOKEN = '' },
+    # the topic is plain http, which sends the token unencrypted, so only 'true' allows it (#153)
+    @{ NTFY_ALLOW_HTTP = '' }, @{ NTFY_ALLOW_HTTP = 'false' }, @{ NTFY_ALLOW_HTTP = '1' }, @{ NTFY_ALLOW_HTTP = 'True' },
+    @{ NTFY_URL = 'ntfy.invalid/topic' }, @{ NTFY_URL = 'file:///topic' }
 )
 $commands = [ordered]@{}
 foreach ($change in $bad) {
@@ -155,6 +160,15 @@ $commands[$noFirewall] = @('run', '--rm', '--cap-drop', 'ALL') + $run + $relayIm
 $noAlerts = 'starts with nowhere to send alerts'
 $run = $good.GetEnumerator() | ForEach-Object { '-e', "$($_.Key)=$($_.Key -like 'NTFY_*' ? '' : $_.Value)" }
 $commands[$noAlerts] = @('run', '--rm', '--cap-drop', 'ALL', '--cap-add', 'NET_ADMIN') + $run + $relayImage
+$httpsOnly = 'starts with an https topic in any case, and plain http not allowed'
+$run = $good.GetEnumerator() | ForEach-Object {
+    '-e', "$($_.Key)=$(@{ NTFY_URL = 'HTTPS://ntfy.invalid'; NTFY_ALLOW_HTTP = 'false' }[$_.Key] ?? $_.Value)"
+}
+$commands[$httpsOnly] = @('run', '--rm', '--cap-drop', 'ALL', '--cap-add', 'NET_ADMIN') + $run + $relayImage
+# the relay never gets this far with such a topic, but the token must not depend on that alone
+$noSend = 'sends nothing to a plain http topic that is not allowed'
+$commands[$noSend] = @('run', '--rm', '--entrypoint', '/etc/rivendell/test-alert', '-e', 'NTFY_URL=http://ntfy.invalid',
+    '-e', 'NTFY_TOKEN=token', $relayImage)
 $results = Invoke-Docker $commands
 foreach ($what in $refusals) {
     # it has no tunnel configuration, so it stops in any case: what matters is that it got no further than this
@@ -167,6 +181,10 @@ Assert-That $noFirewall `
 
 $log = $results[$noAlerts].Output
 Assert-That $noAlerts ($log -match 'Loading the firewall') $log
+$log = $results[$httpsOnly].Output
+Assert-That $httpsOnly ($log -match 'Loading the firewall') $log
+$log = $results[$noSend].Output
+Assert-That $noSend ($log -match '^NTFY_URL must be an https address' -and $log -notmatch 'could not be reached') $log
 
 Write-Host '== Start' -ForegroundColor Cyan
 Remove-All
@@ -200,6 +218,17 @@ try {
     $key = { param($name, $command) [regex]::Match((Invoke-In "check-$name" "$setup $command 2>&1 || true"), 'public key.*?:\s+(\S{44})').Groups[1].Value }
     $homeKey = & $key 'home' 'home'
     $relayKey = & $key 'remote' 'remote'
+    # the pretend ntfy is plain http, which each machine must be told to allow (#153)
+    foreach ($name in 'home', 'remote') {
+        $told = Invoke-In "check-$name" @"
+$setup alerts --ntfy-url http://$provider/cgi-bin/ntfy --ntfy-token check-token 2>&1 || echo refused
+grep '^NTFY_' /data/rivendell/.env
+sed -i 's/^NTFY_ALLOW_HTTP=.*/NTFY_ALLOW_HTTP=true/' /data/rivendell/.env
+"@
+        Assert-That "$name takes no topic over plain http until that is allowed" `
+            ($told -match 'is not right for: The ntfy topic' -and $told -match 'refused' -and $told -match '(?m)^NTFY_URL=$' -and
+            $told -match '(?m)^NTFY_ALLOW_HTTP=false$') $told
+    }
     Invoke-In 'check-home' @"
 $setup home --remote-key $relayKey --remote-ip $remote \
     --ntfy-url http://$provider/cgi-bin/ntfy --ntfy-token check-token
@@ -400,7 +429,32 @@ grep REMOTE_IP= /data/named/.env
 sed -i '/^ *Endpoint/d' /data/named/v/wg/wg-rivendell.conf
 sed -i 's|^NTFY_URL=.*|NTFY_URL=http://ntfy.invalid/x|' /data/named/.env
 docker run --rm -v /data/named:/rivendell $setupImage check 2>&1 || true
+echo '== plain http'
+sed -i 's|^NTFY_TOKEN=.*|NTFY_TOKEN=x|' /data/named/.env
+docker run --rm -v /data/named:/rivendell $setupImage check 2>&1 || true
+docker run --rm -v /data/named:/rivendell $setupImage backup 2>&1 || echo 'backup refused'
+[ -e /data/named/backups ] || echo 'no backups'
+echo '# mine' >> /data/named/docker-compose.yml
+docker run --rm -v /data/named:/rivendell $setupImage upgrade 2>&1 || echo 'upgrade refused'
+tail -n 1 /data/named/docker-compose.yml
+sed -i '/^# mine/d' /data/named/docker-compose.yml
+echo '== allowed'
+echo 'NTFY_ALLOW_HTTP="true" # by hand' >> /data/named/.env
+docker run --rm -v /data/named:/rivendell $setupImage check 2>&1 || true
 "@
+    $found, $plain, $allowed = $found -split '== plain http|== allowed'
+    # the app wouldn't start, so an upgrade must stop while the old version can still be started again (#153)
+    Assert-That 'check finds a topic over plain http, and says both ways out' `
+        ($plain -match 'PROBLEM: NTFY_URL in .env is not an https address' -and $plain -match './rv alerts' -and
+        $plain -match 'NTFY_ALLOW_HTTP=true' -and $plain -notmatch 'ntfy.invalid') $plain
+    Assert-That 'and an upgrade would stop before it backs anything up' `
+        ($plain -match 'Nothing has been backed up or changed' -and $plain -match 'backup refused' -and $plain -match 'no backups') $plain
+    # run by hand, 'upgrade' comes before rv's backup, and rv would then start a version that doesn't start
+    Assert-That 'nor does the image replace a file when its upgrade is run by hand' `
+        ($plain -match 'Nothing has been changed\.' -and $plain -match 'upgrade refused' -and $plain -match '(?m)^# mine$' -and
+        $plain -notmatch 'Replaced') $plain
+    Assert-That 'but not once it is allowed, even by hand, which check notes' `
+        ($allowed -notmatch 'not an https address' -and $allowed -match '(?m)^note:    NTFY_ALLOW_HTTP is on') $allowed
     Assert-That 'home can be set up with nowhere to send alerts' ($found -match 'This machine will send no alerts') $found
     Assert-That 'but not with a topic and no token' ($found -match 'PROBLEM: NTFY_TOKEN in .env is empty') $found
     Assert-That 'check finds that the remote has a new address' ($found -match 'but the tunnel goes to 198.51.100.99') $found
@@ -418,7 +472,34 @@ quiet="docker run --rm --network host -v /data/quiet:/rivendell $setupImage"
 `$quiet check 2>&1
 sed -i 's/^NTFY_TOKEN=/NTFY_TOKEN=x/' /data/quiet/.env
 `$quiet check 2>&1
+echo '== plain http'
+sed -i -e 's|^NTFY_URL=.*|NTFY_URL=HTTP://ntfy.invalid/x|' -e 's/^NTFY_ALLOW_HTTP=.*/NTFY_ALLOW_HTTP=1/' /data/quiet/.env
+`$quiet check 2>&1
+`$quiet backup 2>&1 || echo 'backup refused'
+[ -e /data/quiet/backups ] || echo 'no backups'
+echo '# mine' >> /data/quiet/docker-compose.yml
+`$quiet upgrade 2>&1 || echo 'upgrade refused'
+tail -n 1 /data/quiet/docker-compose.yml
+echo '== quoted'
+sed -i -e 's|^NTFY_URL=.*|NTFY_URL="https://ntfy.invalid/x" # mine|' -e "s|^NTFY_TOKEN=.*|NTFY_TOKEN='tk\`$abc'|" /data/quiet/.env
+md5sum /data/quiet/.env
+`$quiet remote 2>&1
+md5sum /data/quiet/.env
+grep '^NTFY_TOKEN' /data/quiet/.env
+`$quiet check 2>&1
 "@
+    $found, $plain, $quoted = $found -split '== plain http|== quoted'
+    # Compose takes the quotes off, and without them it would read the $ in the token as its own
+    $sums = [regex]::Matches($quoted, '(?m)^[0-9a-f]{32}') | ForEach-Object Value
+    Assert-That 'the remote keeps a topic and token that were quoted by hand as they are, and reads them as Compose does' `
+        ($sums.Count -eq 2 -and $sums[0] -eq $sums[1] -and $quoted -match "(?m)^NTFY_TOKEN='tk\`$abc'$" -and
+        $quoted -notmatch 'PROBLEM: NTFY') $quoted
+    Assert-That 'the remote finds a topic over plain http too, and would stop an upgrade' `
+        ($plain -match 'PROBLEM: NTFY_URL in .env is not an https address' -and $plain -match 'Nothing has been backed up or changed' -and
+        $plain -match 'backup refused' -and $plain -match 'no backups' -and $plain -notmatch 'note:    NTFY_ALLOW_HTTP') $plain
+    Assert-That 'nor does it replace a file there when its upgrade is run by hand' `
+        ($plain -match 'Nothing has been changed\.' -and $plain -match 'upgrade refused' -and $plain -match '(?m)^# mine$' -and
+        $plain -notmatch 'Replaced') $plain
     Assert-That 'the remote can be set up with nowhere to send alerts either' `
         ($found -match 'This machine will send no alerts' -and $found -match 'ok:      the files are right' -and
         $found -match '(?m)^note:    no alerts are set up' -and $found -notmatch 'warning:') $found
@@ -480,6 +561,8 @@ httpd -p 80 -h /www
         if ($name -eq 'home') { Assert-That 'and that the provider has copied the zone' ($told -match "copied a zone with the key $([regex]::Escape($keyName))") $told }
         if ($name -eq 'home') { Assert-That 'and forgets that it was refused before' ($told -notmatch "without a key|$([regex]::Escape($unusedName))") $told }
         else { Assert-That 'and nothing wrong' ($told -match 'Everything here works' -and $told -match 'home answers') $told }
+        Assert-That 'and notes that plain http is allowed' `
+            ($told -match '(?m)^note:    NTFY_ALLOW_HTTP is on') $told
     }
     $told = Invoke-In 'check-remote' 'cd /data/rivendell; ./rv check example.com 2>&1 || true'
     Assert-That 'check finds a zone that home has' ($told -match 'home answers for example.com') $told
@@ -630,6 +713,28 @@ rm docker-compose.override.yml
         ($told -match "the remote didn't say which version it has" -and $told -match 'There is no version 0\.0\.0') $told
     # what Docker says about each container, and a line of the difference in docker-compose.yml
     $loud = 'Container rivendell|(?m)^-# mine'
+    # Before this version plain http needed no leave, and this one doesn't start without it, which on the remote cuts
+    # the providers off from home. The override keeps what is running as it was, as an older version would be (#153)
+    $allow = @{ remote = 'relay', 'NTFY_ALLOW_HTTP'; home = 'app', 'Rivendell__NtfyAllowHttp' }
+    foreach ($name in 'remote', 'home') {
+        $service, $setting = $allow[$name]
+        $told = Invoke-In "check-$name" @"
+cd /data/rivendell
+printf 'services:\n  ${service}:\n    environment:\n      - $setting=true\n' > docker-compose.override.yml
+sed -i 's/^NTFY_ALLOW_HTTP=.*/NTFY_ALLOW_HTTP=false/' .env
+$running; ./rv upgrade $version 2>&1 || true; $running
+ls -A
+sed -i 's/^NTFY_ALLOW_HTTP=.*/NTFY_ALLOW_HTTP=true/' .env
+rm docker-compose.override.yml
+"@
+        $sums = [regex]::Matches($told, '(?m)^[0-9a-f]{32}') | ForEach-Object Value
+        Assert-That "$name is not upgraded with a topic over plain http that is not allowed, and says both ways out" `
+            ($told -match '(?m)^Backing up\.\.\. failed$' -and $told -match 'NTFY_URL in .env is not an https address' -and
+            $told -match './rv alerts' -and $told -match 'NTFY_ALLOW_HTTP=true') $told
+        Assert-That 'and the old version is started again, with nothing changed' `
+            ($told -match '(?m)^Starting Rivendell again\.\.\. done$' -and $told -match 'nothing has been changed' -and
+            $told -notmatch '(?m)^backups$' -and $sums.Count -eq 2 -and $sums[0] -eq $sums[1]) $told
+    }
     foreach ($name in 'remote', 'home') {
         # the images are there already, so it uses those and not published ones
         $mine = "cd /data/rivendell; echo '# mine' >> docker-compose.yml"

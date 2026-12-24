@@ -33,7 +33,7 @@ If your user isn't in the `docker` group, put `sudo` before `docker` and `./rv`.
   forwarding at home.
 - **Alerts, if you want them:** an [ntfy](https://ntfy.sh) topic that refuses anyone without a token, and a token for
   it. Both machines ask for them, and can use the same ones. To have none, press Enter. [Alerts](#alerts) says what is
-  sent.
+  sent, and what to do if the topic's address is `http` and not `https`.
 - **A domain to start with.** Use a spare one. If it is in use, leave its nameservers alone at the registrar until a
   step in Rivendell says to change them (step 6).
 
@@ -374,6 +374,21 @@ notice for days.
 To test them, run `./rv alerts test` on each machine, or use the buttons on the status page. ntfy accepting an alert
 doesn't mean that it reached your phone, so check that it arrived. The page can ask the remote for one test a minute.
 
+### A topic over plain HTTP
+
+The topic's address must start with `https://`. Over `http://` the token goes unencrypted with every alert, and anyone
+on the way can read it and use it. So `./rv` takes no such topic, `./rv check` reports one as a problem, and neither
+the app nor the relay starts with one.
+
+If your ntfy is on your own network and has only `http`, allow it on each machine that sends to it: set
+`NTFY_ALLOW_HTTP=true` in `.env` there, then run `./rv alerts` to give the topic, or `docker compose up -d --wait` if it
+is there already. Only `true` turns it on. `./rv check` then says in a note that it is on.
+
+**When you upgrade from 0.6.0 or earlier,** which took `http` without asking: `./rv upgrade` stops while it backs up if
+`NTFY_URL` in `.env` isn't `https`, starts the old version again and changes nothing. Either give an `https` topic with
+`./rv alerts`, or add the line `NTFY_ALLOW_HTTP=true` to `.env`, and upgrade again. Do this on each machine that it
+stops on.
+
 ## Backups
 
 Back up `v/data` at home (the database) and above all `v/named/keys` (the DNSSEC keys, which can't be made again).
@@ -439,7 +454,8 @@ The steps are in the [main README](../README.md#upgrade).
 
 On each machine, `./rv upgrade` gets the new images first, so if that fails, nothing has changed. Then it stops
 Rivendell, backs up, replaces the files, starts the new version and checks it. Home stops before changing anything if the
-remote needs upgrading first.
+remote needs upgrading first. Either stops before it backs up, and starts the old version again, if alerts go to
+[a topic over plain HTTP](#a-topic-over-plain-http) that isn't allowed.
 
 It writes one line for each step, and all that Docker said if a step fails. `./rv upgrade VERSION --verbose` always
 shows that, and what is different in the files.

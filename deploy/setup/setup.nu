@@ -174,6 +174,9 @@ def "main check" [] {
     if ($ntfy_keys | all {|x| (read_env (settings) $x) == "" }) {
         print "note:    no alerts are set up. To add them: ./rv alerts"
     }
+    if (compose_env NTFY_ALLOW_HTTP) == "true" {
+        print "note:    NTFY_ALLOW_HTTP is on, so an http topic sends its token unencrypted with every alert"
+    }
 }
 
 # List the images that a machine needs for this version, one on each line, for rv to get before it upgrades
@@ -192,6 +195,11 @@ def "main images" [
 def "main backup" [] {
     need_root
     role | ignore
+    # rv then starts the old version again. This one wouldn't start, and without the relay the providers can't reach
+    # home. An rv from before this version runs it too, so the check has to be here and not in rv (#153)
+    for problem in (check_topic) {
+        stop $"($problem)\nNothing has been backed up or changed. Put it right, then upgrade again."
+    }
     let version = read_env (settings) RIVENDELL_VERSION | default --empty "old"
     let name = $"(date now | format date '%Y-%m-%d-%H%M%S')-($version)"
     ^install -d -m 700 -o 0 -g 0 $backups $"($backups)/($name)"
@@ -206,6 +214,9 @@ def "main upgrade" [
 ] {
     need_root
     let role = role
+    # Run by hand, this comes before rv's backup, which would then refuse too late: rv would start the new version, and
+    # that doesn't start (#153)
+    for problem in (check_topic) { stop $"($problem)\nNothing has been changed. Put it right, then run this again." }
     # .env first, because the address may be only in the old docker-compose.yml
     let address = if $role == "home" { remote_address } else { "" }
     add_settings $role
@@ -372,9 +383,25 @@ def check_strays []: nothing -> list<string> {
 # Both empty is a choice to have no alerts, but only one is a mistake
 def check_alerts []: nothing -> list<string> {
     let empty = $ntfy_keys | where {|x| (read_env (settings) $x) == "" }
-    if ($empty | length) != 1 { return [] }
+    if ($empty | length) != 1 { return (check_topic) }
     [$"($empty.0) in .env is empty, and Rivendell doesn't start with only one of NTFY_URL and NTFY_TOKEN.
          Run: ./rv alerts"]
+}
+
+# Over plain http the token goes unencrypted with every alert, so the app and the relay refuse that unless it is asked
+# for, and anything else always (#153). The topic is left out, because it can have a password in it
+def check_topic []: nothing -> list<string> {
+    let url = compose_env NTFY_URL
+    if $url == "" or $url =~ $"^(topic_scheme)://\\S" { return [] }
+    ["NTFY_URL in .env is not an https address, and this version of Rivendell doesn't start with one.
+         Either change it: ./rv alerts
+         Or, for an ntfy on your own network, allow http: put NTFY_ALLOW_HTTP=true in .env, then run
+         docker compose up -d --wait. The token then goes unencrypted with every alert."]
+}
+
+# The schemes that a topic may have, in any case, as the app and the relay read them
+def topic_scheme []: nothing -> string {
+    if (compose_env NTFY_ALLOW_HTTP) == "true" { "(?i:https?)" } else { "(?i:https)" }
 }
 
 # A version that was changed by hand has the wrong files, and one that was upgraded has the right ones
@@ -578,6 +605,16 @@ def read_env [text: string, key: string]: nothing -> string {
     | str trim
 }
 
+# A setting as Docker Compose gives it to a container, without its quotes or a comment after it, or a topic that works
+# when it is written by hand would be refused here. Only for looking: what is written back must be read with read_env,
+# which keeps the quotes that stop Compose reading a $ as its own (#153)
+def compose_env [key: string]: nothing -> string {
+    read_env (settings) $key
+    | str replace --regex '\s+#.*$' ""
+    | str trim
+    | str replace --regex `^"(.*)"$|^'(.*)'$` "$1$2"
+}
+
 def write_env [key: string, value: string] {
     let text = settings
     if $key not-in (env_keys $text) { stop $"There is no ($key) in .env." }
@@ -601,8 +638,8 @@ def set_ntfy [url: any, token: any, --replace] {
         {url: (read_env (settings) NTFY_URL), token: (read_env (settings) NTFY_TOKEN)}
     }
     # compose would read $ and quotes as its own
-    let address = r#'https?://[^\s"'$#\\]+'#
-    let topic = "The ntfy topic for alerts, e.g. https://ntfy.sh/my-topic"
+    let address = (topic_scheme) + r#'://[^\s"'$#\\]+'#
+    let topic = "The ntfy topic for alerts, e.g. https://ntfy.sh/my-topic (http needs NTFY_ALLOW_HTTP=true in .env)"
     # a token with no topic is a mistake, and not a choice to send none
     let optional = $token == null and $old.token == ""
     let new_url = if $old.url != "" {

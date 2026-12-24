@@ -86,8 +86,9 @@ This works only when `ASPNETCORE_ENVIRONMENT` is `Development`, which is also th
 | `Rivendell__Relay` | `http://10.18.7.1:8080` | Where the relay says which address home has, inside the tunnel, for DDNS |
 | `Rivendell__PrimaryAddress` | none | The remote's public IPv4 address, which the names of keys for Hetzner have in them |
 | `Rivendell__KeysDirectory` | `/etc/bind/keys` | Where keys made before Rivendell made them itself are read from when it starts |
-| `Rivendell__NtfyUrl` | none | The [ntfy](https://ntfy.sh) topic to send alerts to. Without it, none are sent |
+| `Rivendell__NtfyUrl` | none | The [ntfy](https://ntfy.sh) topic to send alerts to, which must be `https`. Without it, none are sent |
 | `Rivendell__NtfyToken` | none | The token for that topic, which it needs |
+| `Rivendell__NtfyAllowHttp` | off | `true` lets the topic be `http`, for an ntfy on your own network. The token then goes unencrypted with every alert |
 | `Rivendell__BindAlertAfter` | `00:10:00` | How long BIND can be behind before an alert is sent |
 | `Rivendell__UserHeader` | `X-authentik-username` | The header the proxy puts the user's name in |
 | `Rivendell__ProxySecret` | none | What the proxy sends in `X-Rivendell-Secret`, of at least 32 characters. Without it, no user name is believed |

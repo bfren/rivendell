@@ -38,6 +38,7 @@ services:
       - Rivendell__ProxySecret=${PROXY_SECRET:?set it in .env} # the app believes no user name without it (#150)
       - Rivendell__NtfyUrl=${NTFY_URL:-} # without these, it sends no alerts
       - Rivendell__NtfyToken=${NTFY_TOKEN:-}
+      - Rivendell__NtfyAllowHttp=${NTFY_ALLOW_HTTP:-} # only 'true' lets the topic be plain http (#153)
     volumes:
       - ./v/data:/data
       - ./v/bind:/var/lib/rivendell/bind
