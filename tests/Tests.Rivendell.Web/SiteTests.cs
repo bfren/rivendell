@@ -93,6 +93,32 @@ public sealed class SiteTests : IAsyncLifetime
 		Assert.Equal(["href=\"data:,\""], Regex.Matches(page, "(?:href|src|url\\()[^ >]*").Select(x => x.Value));
 	}
 
+	// in a frame on another site, one click that the user can't see could save a form, which the address can fill in.
+	// The health check has no user, a file and an address with no route have no handler, and the 403 is from Csrf (#149)
+	[Theory]
+	[InlineData("ben", "/", HttpStatusCode.OK)]
+	[InlineData("ben", "/site.css", HttpStatusCode.OK)]
+	[InlineData("ben", "/nowhere", HttpStatusCode.NotFound)]
+	[InlineData("ben", "/providers/new", HttpStatusCode.Forbidden)]
+	[InlineData("", "/", HttpStatusCode.Unauthorized)]
+	[InlineData("", "/healthz", HttpStatusCode.OK)]
+	public async Task No_Reply_Can_Be_Shown_In_A_Frame(string user, string path, HttpStatusCode expected)
+	{
+		// Arrange
+		using var client = await StartAsync(user);
+		using var request = new HttpRequestMessage(
+			expected == HttpStatusCode.Forbidden ? HttpMethod.Post : HttpMethod.Get, path);
+		request.Headers.Add("Sec-Fetch-Site", "cross-site");
+
+		// Act
+		using var response = await client.SendAsync(request, Ct);
+
+		// Assert
+		Assert.Equal(expected, response.StatusCode);
+		Assert.Equal(["DENY"], response.Headers.GetValues("X-Frame-Options"));
+		Assert.Equal(["frame-ancestors 'none'"], response.Headers.GetValues("Content-Security-Policy"));
+	}
+
 	[Fact]
 	public async Task Every_File_That_The_Layout_And_Its_Styles_Use_Is_Served()
 	{
