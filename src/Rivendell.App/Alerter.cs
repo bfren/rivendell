@@ -29,7 +29,8 @@ public sealed record AlertDeps(
 	TimeSpan BindLimit);
 
 /// <summary>
-/// Sends an alert when a zone has been wrong at BIND or at a provider for too long, and another when it is right again.
+/// Sends an alert when a zone has been wrong at BIND or at a provider for too long, or a provider's nameserver has not
+/// answered for too long, and another when it is right again.
 /// A class and not a function, because it holds what is wrong and what it has sent. That is not saved, so after a restart
 /// the time starts again, and an alert can be repeated.
 /// </summary>
@@ -56,6 +57,13 @@ public sealed class Alerter(AlertDeps deps)
 	public static readonly TimeSpan ProviderLimit =
 		TimeSpan.FromHours(4);
 
+	/// <summary>
+	/// How long a provider's nameserver can give no answer before an alert is sent: as long as
+	/// <see cref="ProviderLimit"/>, but a time of its own, because it is another kind of trouble.
+	/// </summary>
+	public static readonly TimeSpan SilentLimit =
+		ProviderLimit;
+
 	// ntfy refuses or cuts a message over 4096 bytes, and one that is refused would be tried again for ever
 	private const int MaxLines =
 		12;
@@ -68,6 +76,8 @@ public sealed class Alerter(AlertDeps deps)
 		Told,
 		Loaded,
 		Provider,
+		Answers,
+		Home,
 	}
 
 	/// <summary>
@@ -124,7 +134,8 @@ public sealed class Alerter(AlertDeps deps)
 	private static string Message(ImmutableArray<Finding> due)
 	{
 		var lines = due.Take(MaxLines).Select(x =>
-			$"{ZonePages.Display(x.Subject.Zone)}: {(x.IsWrong.IsTrue() ? x.Problem : x.Solved)}");
+			x.Subject.Zone.Map(zone => $"{ZonePages.Display(zone)}: ").UnwrapOr("")
+			+ (x.IsWrong.IsTrue() ? x.Problem : x.Solved));
 		var more = due.Length - MaxLines;
 		return string.Join('\n', more > 0 ? lines.Append($"And {Form.Text(more)} more.") : lines);
 	}
@@ -150,10 +161,13 @@ public sealed class Alerter(AlertDeps deps)
 		var pending = await deps.Pending(ct);
 		var findings = ImmutableArray.CreateBuilder<Finding>();
 
+		// first, because a long message is cut short, and these are about every zone
+		findings.AddRange(Answers(zones));
+
 		// BIND may not have been told that a zone was removed, so these can be of zones that are no longer there
 		var names = zones.Select(x => x.Name)
 			.Concat(pending.UnwrapOr([]))
-			.Concat(troubles.Keys.Where(x => x.Part == Part.Told).Select(x => x.Zone))
+			.Concat(troubles.Keys.Where(x => x.Part == Part.Told).FilterMap(x => x.Zone))
 			.Distinct();
 		findings.AddRange(names.Select(x => Told(x, pending)));
 
@@ -203,13 +217,70 @@ public sealed class Alerter(AlertDeps deps)
 			$"{name} is up to date.");
 	}
 
+	// A nameserver has not answered if its own result is a failure in the last check of every zone that uses it,
+	// whatever their marks are: one answer about any zone means that it answers, and while it has no result nothing is
+	// known. So it has one time, and one alert, for all its zones.
+	//
+	// If none of them answers, the likely cause is home's own connection, which has a time and an alert of its own.
+	// This then says nothing about any one nameserver: a time that has started for one is forgotten, and starts again
+	// when another answers, so that those still silent after home is back are not sent at once. An alert already sent
+	// for one is kept, to be neither repeated nor ended. A nameserver that is the only one is no different, because
+	// nothing can tell the two causes apart, so its alert is the one about home.
+	//
+	// shortcut: each round in which none answers puts off the alert about one that never does, upgrade if home's
+	// connection drops for minutes at a time, several times a day (#173)
+	private ImmutableArray<Finding> Answers(ImmutableArray<Zone> zones)
+	{
+		ImmutableArray<(Subject Subject, string Name, Maybe<bool> IsSilent)> servers =
+		[
+			.. zones
+				.SelectMany(zone => zone.Providers.SelectMany(x => x.Provider.NsAddresses.Select(address => (
+					Server: new Nameserver(x.Provider.Id, address),
+					x.Provider.Name,
+					Result: deps.Seen(zone.Id).Bind(seen => seen.Nameservers.GetValueOrNone(address))))))
+				.GroupBy(x => x.Server)
+				.Select(x => (
+					new Subject(Part.Answers, M.None, x.Key),
+					$"{x.First().Name} {x.Key.Address}",
+					AllSilent([.. x.FilterMap(y => y.Result).Select(y => y is Failure)]))),
+		];
+		if (servers.IsEmpty)
+		{
+			return []; // so that an alert about home is forgotten with the last nameserver
+		}
+
+		var none = AllSilent([.. servers.FilterMap(x => x.IsSilent)]);
+		var noneAnswers = none.IsTrue();
+		return
+		[
+			new(
+				new(Part.Home, M.None, M.None),
+				none,
+				SilentLimit,
+				$"None of the providers' nameservers has answered for {Time(SilentLimit)}. Home may be offline.",
+				"A provider's nameserver is answering again, so home is online."),
+			.. servers
+				.Where(x => !noneAnswers || troubles.GetValueOrNone(x.Subject).IsSomeAnd(trouble => trouble.Sent))
+				.Select(x => new Finding(
+					x.Subject,
+					x.IsSilent,
+					SilentLimit,
+					$"{x.Name} still hasn't answered after {Time(SilentLimit)}.",
+					$"{x.Name} is answering again.")),
+		];
+	}
+
+	// None if nothing is known
+	private static Maybe<bool> AllSilent(ImmutableArray<bool> silent) =>
+		silent.IsEmpty ? M.None : silent.All(x => x);
+
 	private static string Time(TimeSpan time) =>
 		time.TotalHours >= 1
 			? Form.Count((uint)time.TotalHours, "hour")
 			: Form.Count((uint)time.TotalMinutes, "minute");
 
-	// one thing that can be wrong, and the nameserver if it is about one
-	private sealed record Subject(Part Part, DomainName Zone, Maybe<Nameserver> Server);
+	// one thing that can be wrong, with the zone and the nameserver if it is about one
+	private sealed record Subject(Part Part, Maybe<DomainName> Zone, Maybe<Nameserver> Server);
 
 	private sealed record Nameserver(long ProviderId, IPAddress Address);
 
