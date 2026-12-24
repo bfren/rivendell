@@ -4,6 +4,21 @@ All notable changes to Rivendell are listed here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-24
+
+### Added
+
+- The zones, the activity and a zone's history are in pages of 50, with **Previous** and **Next** buttons. The activity goes back through everything, and not only the latest 200 ([#201](https://github.com/bfren/rivendell/issues/201)).
+- On the status page, each zone that is named links to its own page ([#205](https://github.com/bfren/rivendell/issues/205)).
+- A zone's settings have a **Back** button at the top, as its other pages do ([#202](https://github.com/bfren/rivendell/issues/202)).
+- The row that you point at in a list has a grey background ([#206](https://github.com/bfren/rivendell/issues/206)).
+
+### Changed
+
+- `./rv upgrade` at home asks whether you have already upgraded the remote, if the remote doesn't say which version it has, and stops unless you say yes. In a script, add `--remote-upgraded`. It asks from the upgrade after this one, because the old `rv` runs the upgrade ([#199](https://github.com/bfren/rivendell/issues/199)).
+- A provider's mark is amber when at least one of its nameservers is up to date but not all of them are, whatever is wrong with the others. Before, it was red if one didn't serve the zone, and grey if one didn't answer ([#207](https://github.com/bfren/rivendell/issues/207)).
+- The registrar's status comes after home and before the providers, in the list of zones and on a zone's page ([#200](https://github.com/bfren/rivendell/issues/200)).
+
 ## [0.7.1] - 2026-12-24
 
 ### Changed
@@ -190,7 +205,8 @@ The first release. Versions before 1.0 may change without notice. It runs on Mer
 - `deploy/` has the files to run the relay on galadriel, and WireGuard, BIND (`quay.io/bfren/bind:1.0`) and the app at home (#34, #36, #45). See [deploy/README.md](deploy/README.md).
 - Publishing a release builds the `rivendell`, `rivendell-relay` and `rivendell-tunnel` images for amd64 and arm64, and pushes them to Quay.io and Docker Hub. The compose files in `deploy/` use them, pinned to the version (#61).
 
-[Unreleased]: https://github.com/bfren/rivendell/compare/v0.7.1...HEAD
+[Unreleased]: https://github.com/bfren/rivendell/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/bfren/rivendell/compare/v0.7.1...v0.8.0
 [0.7.1]: https://github.com/bfren/rivendell/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/bfren/rivendell/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/bfren/rivendell/compare/v0.5.0...v0.6.0
