@@ -248,9 +248,6 @@ public static class ProviderSetups
 			.. listedFirst ? registrar : [],
 			new(
 				$"At {provider.Name}, add the zone as a secondary (slave) zone, with these." +
-				(provider.Kind == ProviderKind.Hetzner
-					? " Hetzner sets the key's name itself, so check that it matches."
-					: "") +
 				(primary is None ? " The primary (master) is the remote's public IPv4 address." : ""),
 				[
 					new("Zone", name),
