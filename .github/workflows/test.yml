@@ -8,6 +8,9 @@ concurrency: # a newer push cancels the superseded run
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+permissions: # not left to the repository's default, which a setting can change (#154)
+  contents: read
+
 jobs:
   test:
     uses: bfren/dotnet/.github/workflows/test.yml@main
