@@ -22,6 +22,9 @@ public sealed class SiteTests : IAsyncLifetime
 	private static readonly Uri NoRelay =
 		new("http://127.0.0.1:1");
 
+	private const string ProxySecret =
+		"0123456789abcdef0123456789abcdef";
+
 	private readonly DirectoryInfo folder =
 		Directory.CreateTempSubdirectory("rivendell-tests-");
 
@@ -253,6 +256,32 @@ public sealed class SiteTests : IAsyncLifetime
 
 		// Assert
 		Assert.Equal(expected, response.StatusCode);
+	}
+
+	// anything else that can reach the app can send a user name too, but not the proxy's secret (#150)
+	[Theory]
+	[InlineData("Production", ProxySecret, null)]
+	[InlineData("Production", ProxySecret, "")]
+	[InlineData("Production", ProxySecret, "0123456789abcdef0123456789abcde")]
+	[InlineData("Production", ProxySecret, ProxySecret + "0")]
+	[InlineData("Production", ProxySecret, "0123456789ABCDEF0123456789ABCDEF")]
+	[InlineData("Development", "", null)]
+	[InlineData("Development", "", "")] // no secret is set, so none is right, not even an empty one
+	public async Task A_User_Name_Without_The_Proxys_Secret_Is_Not_Believed(
+		string environment,
+		string secret,
+		string? sent)
+	{
+		// Arrange
+		using var client = await StartAsync(environment: environment, secret: secret, sent: sent);
+
+		// Act
+		using var page = await client.GetAsync("/", Ct);
+		using var health = await client.GetAsync("/healthz", Ct);
+
+		// Assert
+		Assert.Equal(HttpStatusCode.Unauthorized, page.StatusCode);
+		Assert.Equal(HttpStatusCode.OK, health.StatusCode);
 	}
 
 	// an error has a menu too, and a refused form is shown by its own path through the code (#72)
@@ -728,7 +757,9 @@ public sealed class SiteTests : IAsyncLifetime
 	private async Task<HttpClient> StartAsync(
 		string user = "ben",
 		string environment = "Production",
-		string standIn = "")
+		string standIn = "",
+		string secret = ProxySecret,
+		string? sent = ProxySecret)
 	{
 		var app = new Merlin.App(
 		[
@@ -739,6 +770,7 @@ public sealed class SiteTests : IAsyncLifetime
 			$"--Rivendell:Database={Database}",
 			$"--Rivendell:BindDirectory={folder.FullName}",
 			$"--Rivendell:DevUser={standIn}",
+			$"--Rivendell:ProxySecret={secret}",
 			$"--Rivendell:Relay={NoRelay}",
 		]);
 		app.Builder.Logging.ClearProviders();
@@ -754,6 +786,11 @@ public sealed class SiteTests : IAsyncLifetime
 		if (user.Length > 0)
 		{
 			client.DefaultRequestHeaders.Add("X-authentik-username", user);
+		}
+
+		if (sent is not null)
+		{
+			client.DefaultRequestHeaders.Add(Guard.SecretHeader, sent);
 		}
 
 		return client;

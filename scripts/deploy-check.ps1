@@ -12,7 +12,8 @@
       - './rv upgrade' keeps the settings, also of files that 0.2.0 made, backs up, and changes nothing if it can't work;
       - it is quiet unless a step fails or it is told to be verbose, on both machines;
       - the relay stops if a setting is missing or wrong, or its firewall can't be loaded, but starts without alerts;
-      - Caddy and bfren/caddy-proxy reach the app, which refuses a user name that a browser sent;
+      - Caddy and bfren/caddy-proxy reach the app, which refuses a user name that a browser sent, or that anything sent
+        without the proxy's secret;
       - a zone added only through the app, with a key that the app made, is copied by a provider, which is told of a
         change;
       - the zone's settings say why the provider was refused, until it copies the zone;
@@ -204,11 +205,14 @@ $setup home --remote-key $relayKey --remote-ip $remote \
 cd /data/rivendell
 docker compose up -d --no-build --wait
 
+# what the proxies must send, which 'home' made
+secret=`$(sed -n 's/^PROXY_SECRET=//p' .env)
+
 # Caddy itself, with Authentik on port 80 and a password on port 81, and a pretend Authentik that lets a browser in if it has the right cookie
 example="docker run --rm --entrypoint cat $setupImage /setup/proxy"
-`$example/Caddyfile-authentik | sed 's|^rivendell.example.com|:80|' > /Caddyfile
+`$example/Caddyfile-authentik | sed -e 's|^rivendell.example.com|:80|' -e "s|<secret>|`$secret|" > /Caddyfile
 hash=`$(docker run --rm caddy:2 caddy hash-password --plaintext check-password)
-`$example/Caddyfile | sed -e 's|^rivendell.example.com|:81|' -e "s|<hash>|`$hash|" >> /Caddyfile
+`$example/Caddyfile | sed -e 's|^rivendell.example.com|:81|' -e "s|<hash>|`$hash|" -e "s|<secret>|`$secret|" >> /Caddyfile
 cat >> /Caddyfile <<'END'
 :9000 {
 	@user header Cookie *check-user*
@@ -241,9 +245,12 @@ networks:
   rivendell:
     external: true
 END
-install -d -o 1000 -g 1000 sites/authentik.example.com.d
 for name in rivendell authentik; do
     echo "127.0.0.1 `$name.example.com" >> /etc/hosts
+    install -d -o 1000 -g 1000 sites/`$name.example.com.d
+    `$example/caddy-proxy-secret.json | sed "s|<secret>|`$secret|" > sites/`$name.example.com.d/20-secret.json
+    chown 1000:1000 sites/`$name.example.com.d/20-secret.json
+    chmod 600 sites/`$name.example.com.d/20-secret.json
 done
 `$example/caddy-proxy-authentik.json > sites/authentik.example.com.d/10-authentik.json
 docker compose up -d --wait
@@ -272,6 +279,12 @@ docker compose up -d --no-build --wait
     Wait-For 'Caddy runs' 'check-home' 'wget -qO- http://127.0.0.1/healthz 2>&1; wget -S -qO- http://127.0.0.1/ 2>&1' '401'
     $forged = Invoke-WebRequest "$base/" -Headers @{ 'X-authentik-username' = 'forged' } -SkipHttpErrorCheck
     Assert-That "a browser can't choose its user name" ($forged.StatusCode -eq 401) $forged.StatusCode
+    # anything on the proxy's network, or on the host, can reach the app itself (#150)
+    $direct = "docker exec caddy wget -S -qO- http://rivendell:8080/ 2>&1 --header 'X-Authentik-Username: forged'"
+    $forged = Invoke-In 'check-home' "$direct || true"
+    Assert-That "nor can anything else that reaches the app, without the proxy's secret" ($forged -match ' 401 ' -and $forged -notmatch ' 200 ') $forged
+    $known = Invoke-In 'check-home' "$direct --header ""X-Rivendell-Secret: `$(sed -n 's/^PROXY_SECRET=//p' /data/rivendell/.env)"""
+    Assert-That 'which is all that it lacked' ($known -match ' 200 ') $known
 
     # each way to log in: the right user gets in, and a user name that a browser sends is never believed
     $basic = 'Authorization: Basic ' + [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes('me:check-password'))
@@ -370,6 +383,8 @@ cd /data/named && docker compose config --quiet && echo 'settings are complete'
     Assert-That 'and puts the versions in .env, and leaves the rest of it alone' `
         ($kept -match 'MINE=1' -and $kept -match 'RIVENDELL_ROLE=home' -and $kept -match "RIVENDELL_VERSION=$([regex]::Escape($version))\s" -and
         $kept -notmatch '0\.0\.1' -and $kept -match 'settings are complete') $kept
+    Assert-That "and makes the proxy's secret, and says that the proxy needs it" `
+        ($kept -match 'PROXY_SECRET=[0-9A-F]{64}\s' -and $kept -match 'until your proxy sends this secret:  [0-9A-F]{64}\s') $kept
     $found = Invoke-In 'check-home' @"
 sed -i 's/^\( *Endpoint *= *\).*:/\1198.51.100.99:/' /data/named/v/wg/wg-rivendell.conf
 echo '// lost.example has no secret for its key lost-key' >> /data/named/v/bind/zones.conf
