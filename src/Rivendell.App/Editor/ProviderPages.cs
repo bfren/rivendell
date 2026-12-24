@@ -34,9 +34,6 @@ public static class ProviderPages
 	private const string Kind =
 		"kind";
 
-	private const string NsAddresses =
-		"ns-addresses";
-
 	private const string TransferIps =
 		"transfer-ips";
 
@@ -128,12 +125,8 @@ public static class ProviderPages
 		CancellationToken ct) =>
 		from provider in FindAsync(providerId, deps, ct)
 		from submitted in SubmitAsync(
-			Read(values),
-			x => deps.Publish(new EditProvider(providerId, old => x with
-			{
-				Kind = old.Kind,
-				SupportsTsig = old.Kind == ProviderKind.Other ? x.SupportsTsig : old.SupportsTsig,
-			})),
+			Read(values, IsKeyless(provider, values)),
+			x => deps.Publish(new EditProvider(providerId, old => x with { Kind = old.Kind })),
 			EditForm(provider, values))
 		select submitted;
 
@@ -197,7 +190,7 @@ public static class ProviderPages
 	{
 		var url = Links.Provider(provider);
 		var canChange = provider.Kind == ProviderKind.Other;
-		var keyless = canChange ? IsKeyless(values) : !provider.SupportsTsig;
+		var keyless = IsKeyless(provider, values);
 		var form = Build($"Edit {provider.Name}", url, values);
 		return form with
 		{
@@ -233,6 +226,10 @@ public static class ProviderPages
 	private static bool IsKeyless(FormValues values) =>
 		values[TsigAsked] == Form.Ticked && values[SupportsTsig] != Form.Ticked;
 
+	// it can't be changed for a known provider, so its form has no box
+	private static bool IsKeyless(Provider provider, FormValues values) =>
+		provider.Kind == ProviderKind.Other ? IsKeyless(values) : !provider.SupportsTsig;
+
 	private static FormModel Build(string title, string url, FormValues values)
 	{
 		return new(
@@ -248,7 +245,7 @@ public static class ProviderPages
 					FieldKind.Lines,
 					"One on each line. Published as each zone's NS records."),
 				Field(
-					NsAddresses,
+					ProblemField.NsAddresses,
 					"Nameserver addresses",
 					FieldKind.Lines,
 					"One on each line. For checking that they are up to date."),
@@ -275,7 +272,7 @@ public static class ProviderPages
 		return new(ImmutableDictionary<string, string>.Empty
 			.Add(ProblemField.Name, provider.Name)
 			.Add(ProblemField.Nameservers, Lines(provider.NsNames))
-			.Add(NsAddresses, Lines(provider.NsAddresses))
+			.Add(ProblemField.NsAddresses, Lines(provider.NsAddresses))
 			.Add(TransferIps, Lines(provider.TransferIps))
 			.Add(NotifyIps, Lines(provider.NotifyIps))
 			.Add(TsigAsked, Form.Ticked)
@@ -287,17 +284,17 @@ public static class ProviderPages
 
 	private static Result<Provider> ReadNew(FormValues values) =>
 		values[Kind] == Text(ProviderKind.Other)
-			? Read(values)
+			? Read(values, IsKeyless(values))
 			: KnownProviders.All.FirstOrNone(x => Text(x.Kind) == values[Kind]).Match(
 				fNone: () => Form.All<Provider>(
 					[new(M.None, Kind, "Choose one of these")], () => R.Fail("There is no provider to add")),
 				fSome: R.Wrap);
 
-	private static Result<Provider> Read(FormValues values)
+	private static Result<Provider> Read(FormValues values, bool keyless)
 	{
 		var name = values.Required(ProblemField.Name);
 		var nsNames = List(ProblemField.Nameservers, DomainName.Parse);
-		var nsAddresses = List(NsAddresses, Address);
+		var nsAddresses = List(ProblemField.NsAddresses, Address);
 		var transferIps = List(TransferIps, Address);
 		var notifyIps = List(NotifyIps, Address);
 
@@ -306,7 +303,7 @@ public static class ProviderPages
 				[
 					.. Form.Check(ProblemField.Name, name),
 					.. Form.Check(ProblemField.Nameservers, nsNames),
-					.. Form.Check(NsAddresses, nsAddresses),
+					.. Form.Check(ProblemField.NsAddresses, nsAddresses),
 					.. Form.Check(TransferIps, transferIps),
 					.. Form.Check(NotifyIps, notifyIps),
 				],
@@ -324,7 +321,7 @@ public static class ProviderPages
 						addresses,
 						transfers,
 						notifies,
-						SupportsTsig: !IsKeyless(values)))
+						SupportsTsig: !keyless))
 			from valid in Form.All(ZoneRules.ValidateProvider(provider), () => R.Wrap(provider))
 			select valid;
 

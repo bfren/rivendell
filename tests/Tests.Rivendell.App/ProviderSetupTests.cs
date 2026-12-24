@@ -331,6 +331,33 @@ public class ProviderSetupTests
 		Assert.Contains("allow-transfer { 192.0.2.53; };", fixture.ConfText());
 	}
 
+	// nothing else could ever let it in, and the relay and home have only IPv4. A known one can lose its addresses too
+	[Theory]
+	[InlineData("Other", "", true)]
+	[InlineData("Other", "2001:db8::1", true)]
+	[InlineData("Other", "192.0.2.53", false)]
+	[InlineData("NineteenEightyFour", "", true)]
+	public async Task A_Provider_Without_TSIG_Must_Have_An_IPv4_Address(string kind, string address, bool refused)
+	{
+		// Arrange
+		using var fixture = await PublishFixture.CreateAsync();
+		await ProviderPages.AddAsync(
+			Values(("kind", kind), ("name", "Mine"), ("nameservers", "ns.example.net")), fixture.Editor);
+		var provider = Assert.Single((await fixture.Editor.Providers(Ct)).AssertOk());
+		var values = Values(
+			("tsig-asked", "yes"), ("name", "Mine"), ("nameservers", "ns.example.net"), ("ns-addresses", address));
+
+		// Act
+		var result = (await ProviderPages.SaveAsync(provider.Id, values, fixture.Editor, Ct)).AssertOk();
+
+		// Assert
+		Assert.Equal(refused, result is Again<FormModel>);
+		if (result is Again<FormModel>(var form))
+		{
+			Assert.Contains("IPv4", Assert.Single(form.Fields.Single(x => x.Key == "ns-addresses").Problems));
+		}
+	}
+
 	// a key is more to set up, so it is worth knowing before one is chosen
 	[Fact]
 	public async Task Each_List_Of_Providers_Says_Which_Need_A_Key()
