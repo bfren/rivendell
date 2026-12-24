@@ -347,7 +347,9 @@ header_up X-Rivendell-Secret <secret>
 ```
 
 **After upgrading from 0.6.0 or earlier,** which had no secret: `./rv upgrade` made one and printed it, and nobody can
-use Rivendell until the proxy sends it. Do the part above for your proxy.
+use Rivendell until the proxy sends it. Do the part above for your proxy. If that is bfren/caddy-proxy, first upgrade
+it to 2.1.3 or later, with `docker compose pull` and `docker compose up -d` in its folder, so that it keeps the
+secret's file private.
 
 **To change it,** empty `PROXY_SECRET` in `.env`, run `./rv home` and `docker compose up -d --wait`, and do the part
 above for your proxy again.
