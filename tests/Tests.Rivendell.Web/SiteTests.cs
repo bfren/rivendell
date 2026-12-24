@@ -410,7 +410,11 @@ public sealed class SiteTests : IAsyncLifetime
 		Assert.Matches("data-copy=\"a(\\+|&#43;|&#x2B;)b/c=\"", shown[$"/zones/{zone.Id}/settings"]);
 		Assert.Contains("Set up at Hetzner", shown[$"/zones/{zone.Id}/settings"]);
 		Assert.DoesNotContain("Set up at", shown[$"/zones/{zone.Id}"]); // it has a link to them instead (#94)
-		Assert.Contains($"set up yet, see <a class=\"alert-link\" href=\"/zones/{zone.Id}/settings\"", shown[$"/zones/{zone.Id}"]);
+		var steps = Regex.Match(
+			shown[$"/zones/{zone.Id}"],
+			$"set up yet, see <a class=\"alert-link\" href=\"/zones/{zone.Id}/settings#([^\"]+)\"");
+		Assert.True(steps.Success);
+		Assert.Contains($"id=\"{steps.Groups[1].Value}\"", shown[$"/zones/{zone.Id}/settings"]);
 		Assert.Contains("the old file", shown[$"/zones/{zone.Id}/history/1"]);
 		Assert.Contains("Nothing differs but the serial", shown[$"/zones/{zone.Id}/history/1/changes/1"]);
 		Assert.Contains("added: </span>the new file", shown[$"/zones/{zone.Id}/history/2/changes/1"]);
@@ -701,7 +705,7 @@ public sealed class SiteTests : IAsyncLifetime
 	{
 		// Arrange
 		var page = new ZonePage(
-			"example.com", "1", "1 hour", "Hetzner", Pending: false, new("Checked now", upToDate, []), [], "/settings", [], [],
+			"example.com", "1", "1 hour", "Hetzner", Pending: false, new("Checked now", upToDate, []), [], [], [],
 			"/new", M.None, []);
 
 		// Act
@@ -712,13 +716,35 @@ public sealed class SiteTests : IAsyncLifetime
 		Assert.Equal(!open, html.Contains("everything is up to date"));
 	}
 
+	// a link to an ID that isn't there goes to the top of the page, and nothing says so (#195)
+	[Fact]
+	public void A_Notice_Links_To_The_Steps_For_Its_Provider()
+	{
+		// Arrange
+		var setup = new ProviderSetup("provider-2", "Hetzner", "See", false, M.None, [], new("Make a new key", "/key"));
+		var notice = new PageLink("Hetzner needs setting up:", Links.Setup(1, setup.Id));
+		var zone = new ZonePage(
+			"example.com", "1", "1 hour", "Hetzner", Pending: false, new("Checked now", false, []), [notice], [], [],
+			"/new", M.None, []);
+		var settings = new SettingsPage(new("Settings", "/settings", "Save", "/", []), Pending: false, [setup]);
+
+		// Act
+		var from = Assert.IsType<HtmlReply>(Reply.Html(Views.Zone(zone, "ben")).AssertOk()).Content!;
+		var to = Assert.IsType<HtmlReply>(Reply.Html(Views.Settings(settings, "ben")).AssertOk()).Content!;
+
+		// Assert
+		Assert.Matches("Hetzner needs setting up: see <a [^>]*href=\"/zones/1/settings#provider-2\"", from);
+		Assert.Matches("<details [^>]*id=\"provider-2\"[^>]* open>", to);
+	}
+
 	[Theory]
 	[InlineData(true)]
 	[InlineData(false)]
 	public void A_Provider_Has_A_Tick_By_Its_Steps_Only_When_It_Is_Up_To_Date(bool upToDate)
 	{
 		// Arrange
-		var setup = new ProviderSetup("Hetzner", upToDate ? M.None : "See", upToDate, M.None, [], new("Make a new key", "/key"));
+		var setup = new ProviderSetup(
+			"provider-1", "Hetzner", upToDate ? M.None : "See", upToDate, M.None, [], new("Make a new key", "/key"));
 		var page = new SettingsPage(new("Settings", "/settings", "Save", "/", []), Pending: false, [setup]);
 
 		// Act

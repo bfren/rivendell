@@ -16,10 +16,10 @@
         {~@ /each ~}
         {~@ each notice in page.Notices ~}
         <div class="alert alert-warning" role="alert">
-            <div>{~ notice ~} see <a class="alert-link" href="{~ page.SettingsUrl ~}">Settings</a>.</div>
+            <div>{~ notice.Label ~} see <a class="alert-link" href="{~ notice.Url ~}">Settings</a>.</div>
         </div>
         {~@ /each ~}
-        Serial {~ page.Serial ~} · Default TTL {~ page.DefaultTtl ~} · Served by {~ page.Providers ~}
+        <div>Serial {~ page.Serial ~} · Default TTL {~ page.DefaultTtl ~} · Served by {~ page.Providers ~}</div>
     </div>
 </div>
 <details class="card mb-3"{~ H.Attr("open", !page.Status.UpToDate) ~}>

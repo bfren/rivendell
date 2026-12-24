@@ -185,8 +185,8 @@ public class ProviderSetupTests
 
 		// Assert: the steps are on another page, so the zone's own says when they are needed (#94)
 		Assert.Equal((notice.Length > 0, ticked), (setup.Open, setup.UpToDate));
-		Assert.Equal(notice.Length > 0 ? [notice] : [], page.Notices);
-		Assert.Equal($"/zones/{zone.Id}/settings", page.SettingsUrl);
+		Assert.Equal(notice.Length > 0 ? [notice] : [], page.Notices.Select(x => x.Label));
+		Assert.All(page.Notices, x => Assert.Equal($"/zones/{zone.Id}/settings#{setup.Id}", x.Url));
 	}
 
 	// the likeliest mistakes when setting a provider up, which only BIND's log explains (#76)
@@ -225,7 +225,7 @@ public class ProviderSetupTests
 		var refusal = page.Setups[0].Refusal.AssertSome();
 		Assert.Contains(expected, refusal);
 		Assert.Contains("2026-12-19 12:00:00Z", refusal);
-		Assert.Equal([$"Home refused {chosen.Provider.Name}:"], editing.Notices);
+		Assert.Equal([$"Home refused {chosen.Provider.Name}:"], editing.Notices.Select(x => x.Label));
 	}
 
 	// after a new key is made, the provider goes on serving its old copy until that expires, but can't get a new one

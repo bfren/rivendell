@@ -65,6 +65,15 @@ public static class Links
 		Zone(zoneId, "/settings");
 
 	/// <summary>
+	/// Return the address of the steps for one provider in a zone's settings.
+	/// </summary>
+	/// <param name="zoneId">The zone's ID.</param>
+	/// <param name="setupId">The ID of the steps on that page.</param>
+	/// <returns>The address.</returns>
+	public static string Setup(long zoneId, string setupId) =>
+		$"{Settings(zoneId)}#{setupId}";
+
+	/// <summary>
 	/// Return the address of the form that changes the name of a zone's key at a provider.
 	/// </summary>
 	/// <param name="zoneId">The zone's ID.</param>
