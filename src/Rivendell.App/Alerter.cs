@@ -3,6 +3,7 @@
 
 using System.Collections.Immutable;
 using System.Net;
+using System.Net.Sockets;
 using Rivendell.Domain;
 using Wrap;
 using Wrap.Extensions;
@@ -219,7 +220,8 @@ public sealed class Alerter(AlertDeps deps)
 
 	// A nameserver has not answered if its own result is a failure in the last check of every zone that uses it,
 	// whatever their marks are: one answer about any zone means that it answers, and while it has no result nothing is
-	// known. So it has one time, and one alert, for all its zones.
+	// known. So it has one time, and one alert, for all its zones. An IPv6 address is left out, as if it were not
+	// there: the containers have no IPv6, so it never answers home, however well the nameserver works.
 	//
 	// If none of them answers, the likely cause is home's own connection, which has a time and an alert of its own.
 	// This then says nothing about any one nameserver: a time that has started for one is forgotten, and starts again
@@ -234,10 +236,12 @@ public sealed class Alerter(AlertDeps deps)
 		ImmutableArray<(Subject Subject, string Name, Maybe<bool> IsSilent)> servers =
 		[
 			.. zones
-				.SelectMany(zone => zone.Providers.SelectMany(x => x.Provider.NsAddresses.Select(address => (
-					Server: new Nameserver(x.Provider.Id, address),
-					x.Provider.Name,
-					Result: deps.Seen(zone.Id).Bind(seen => seen.Nameservers.GetValueOrNone(address))))))
+				.SelectMany(zone => zone.Providers.SelectMany(x => x.Provider.NsAddresses
+					.Where(address => address.AddressFamily == AddressFamily.InterNetwork) // home has no IPv6 (#67)
+					.Select(address => (
+						Server: new Nameserver(x.Provider.Id, address),
+						x.Provider.Name,
+						Result: deps.Seen(zone.Id).Bind(seen => seen.Nameservers.GetValueOrNone(address))))))
 				.GroupBy(x => x.Server)
 				.Select(x => (
 					new Subject(Part.Answers, M.None, x.Key),
