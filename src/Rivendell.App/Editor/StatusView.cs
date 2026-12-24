@@ -31,7 +31,7 @@ public sealed record StatusRow(string Name, StatusPill Pill, ImmutableArray<stri
 /// </summary>
 /// <param name="Checked">When it was last checked.</param>
 /// <param name="UpToDate">Whether every row is green.</param>
-/// <param name="Rows">Home BIND, then each provider's nameservers, then the registrar.</param>
+/// <param name="Rows">Home BIND, then the registrar, then each provider's nameservers.</param>
 public sealed record StatusCard(string Checked, bool UpToDate, ImmutableArray<StatusRow> Rows);
 
 /// <summary>
@@ -43,7 +43,7 @@ public static class StatusView
 		"Not checked since the last change.";
 
 	/// <summary>
-	/// Return one mark each for home BIND, every provider and the registrar.
+	/// Return one mark each for home BIND, the registrar and every provider.
 	/// </summary>
 	/// <param name="zone">The zone as it is now.</param>
 	/// <param name="seen">What the last check found.</param>
@@ -54,8 +54,8 @@ public static class StatusView
 		return
 		[
 			Pill("Home ", Home(zone, serials).Mark),
-			.. zone.Providers.Select(x => ProviderPill(x.Provider, serials)),
 			RegistrarPill("Registrar ", Registrar(zone, seen).Mark),
+			.. zone.Providers.Select(x => ProviderPill(x.Provider, serials)),
 		];
 	}
 
@@ -72,8 +72,8 @@ public static class StatusView
 		ImmutableArray<StatusRow> rows =
 		[
 			Row("Home", Home(zone, serials)),
-			.. zone.Providers.SelectMany(x => Nameservers(x.Provider, serials)),
 			new("Registrar", RegistrarPill("", registrar.Mark), registrar.Details),
+			.. zone.Providers.SelectMany(x => Nameservers(x.Provider, serials)),
 		];
 		return new(
 			CheckedAt(seen.Map(x => x.At)),
