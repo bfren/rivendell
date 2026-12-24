@@ -28,13 +28,14 @@ public class ProviderSetupTests
 		Assert.IsType<Done<FormModel>>(added.AssertOk());
 		Assert.Single(Assert.IsType<Again<FormModel>>(again.AssertOk()).Page.Problems);
 		var setup = Assert.Single(settings.Setups);
-		var secret = setup.Steps.SelectMany(x => x.Values).Single(x => x.Label == "TSIG secret").Value;
+		var secret = setup.Steps.SelectMany(x => x.Values).Single(x => x.Label == "TSIG key").Value;
 		Assert.Equal(
 			[
-				("Command", "./rv check example.com"), ("Zone", "example.com"), ("Primary (master)", "198.51.100.1"),
-				("Port", "53"), ("TSIG key name", "example.com.198.51.100.1"), ("TSIG algorithm", "hmac-sha256"),
-				("TSIG secret", secret), ("Command", "./rv check"), ("Nameserver", "ns1.first-ns.de"),
-				("Nameserver", "robotns2.second-ns.de"), ("Nameserver", "robotns3.second-ns.com"),
+				("Command", "./rv check example.com"), ("Zone", "example.com"), ("Primary", "198.51.100.1"),
+				("Port", "53"), ("TSIG key", secret), ("TSIG algorithm", "hmac-sha256"),
+				("TSIG key name", "example.com.198.51.100.1"), ("Command", "./rv check"),
+				("Nameserver", "ns1.first-ns.de"), ("Nameserver", "robotns2.second-ns.de"),
+				("Nameserver", "robotns3.second-ns.com"),
 			],
 			setup.Steps.SelectMany(x => x.Values).Select(x => (x.Label, x.Value)));
 		Assert.Contains($"key \"example.com.198.51.100.1\" {{ algorithm hmac-sha256; secret \"{secret}\"; }};", fixture.ConfText());
@@ -58,6 +59,26 @@ public class ProviderSetupTests
 
 		// Assert: first, because a provider may try to copy the zone as soon as it is added there
 		Assert.Equal(command, setup.Steps[0].Values[0].Value);
+	}
+
+	// so that they can be pasted from top to bottom (#191)
+	[Theory]
+	[InlineData("Hetzner", "Zone", "Primary", "Port", "TSIG key", "TSIG algorithm", "TSIG key name")]
+	[InlineData(
+		"HurricaneElectric", "Zone", "Primary (master)", "Port", "TSIG algorithm", "TSIG key name", "TSIG secret")]
+	[InlineData("Other", "Zone", "Primary (master)", "Port", "TSIG key name", "TSIG algorithm", "TSIG secret")]
+	public async Task What_To_Paste_Is_In_The_Order_Of_The_Providers_Form(string kind, params string[] labels)
+	{
+		// Arrange
+		using var fixture = await PublishFixture.CreateAsync();
+		var (zone, _) = await AddWithAsync(fixture, kind);
+
+		// Act
+		var steps = (await ZoneForms.SettingsAsync(zone.Id, fixture.Editor, Ct)).AssertOk().Setups[0].Steps;
+
+		// Assert
+		var add = Assert.Single(steps, x => x.Values.Any(v => v.Label == "Zone"));
+		Assert.Equal(labels, add.Values.Select(x => x.Label));
 	}
 
 	// Hurricane Electric refuses a zone until its nameservers are listed at the registrar. Any other provider must copy

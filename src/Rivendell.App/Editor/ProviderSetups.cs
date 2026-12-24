@@ -228,6 +228,16 @@ public static class ProviderSetups
 		var name = ZonePages.Display(zone.Name);
 		var listedFirst = provider.Kind == ProviderKind.HurricaneElectric;
 		ImmutableArray<SetupStep> registrar = [AtRegistrar(provider, listedFirst)];
+		var keyNamed = new SetupValue("TSIG key name", keyName);
+		var algorithm = new SetupValue("TSIG algorithm", "hmac-sha256");
+		// in the order of the provider's own form, and with its words (#191)
+		ImmutableArray<SetupValue> key = provider.Kind switch
+		{
+			ProviderKind.Hetzner => [new("TSIG key", secret), algorithm, keyNamed],
+			ProviderKind.HurricaneElectric => [algorithm, keyNamed, new("TSIG secret", secret)],
+			ProviderKind.Other => [keyNamed, algorithm, new("TSIG secret", secret)],
+			_ => throw new InvalidOperationException($"{provider.Kind} is not a kind of provider."), // an enum is open
+		};
 		return
 		[
 			.. LetIn(provider),
@@ -238,15 +248,14 @@ public static class ProviderSetups
 			.. listedFirst ? registrar : [],
 			new(
 				$"At {provider.Name}, add the zone as a secondary (slave) zone, with these." +
-				(provider.Kind == ProviderKind.Hetzner ? " Hetzner doesn't ask for the key's name." : "") +
 				(primary is None ? " The primary (master) is the remote's public IPv4 address." : ""),
 				[
 					new("Zone", name),
-					.. primary.Map(x => new SetupValue("Primary (master)", x.ToString())),
+					.. primary.Map(x => new SetupValue(
+						provider.Kind == ProviderKind.Hetzner ? "Primary" : "Primary (master)",
+						x.ToString())),
 					new("Port", "53"),
-					new("TSIG key name", keyName),
-					new("TSIG algorithm", "hmac-sha256"),
-					new("TSIG secret", secret),
+					.. key,
 				]),
 			new(
 				"Wait for the provider's nameservers to turn green under Status on the zone's page." +
