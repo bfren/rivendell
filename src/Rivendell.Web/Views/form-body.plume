@@ -4,7 +4,7 @@
     <div class="alert alert-warning" role="alert">{~ form.Warning ~}</div>
     {~@ /if ~}
     {~@ each problem in form.Problems ~}
-    <div class="alert alert-danger text-break" role="alert" style="white-space: pre-line">{~ problem ~}</div>
+    <div class="alert alert-danger text-break lines" role="alert">{~ problem ~}</div>
     {~@ /each ~}
     <div class="row">
     {~@ each field in form.Fields ~}

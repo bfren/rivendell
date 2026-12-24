@@ -34,10 +34,20 @@ internal static class Site
 
 		// no reply can be shown in a frame, where one click the user can't see could save a form that the address
 		// filled in. It is middleware and comes first, to cover what Guard refuses and static files, as hooks can't (#149)
+		//
+		// Nothing is loaded or run but our own files, so text that got into a page as HTML can't bring a script or a
+		// style with it. The hashes are the two styles that can't be in site.css: the page for no user, which Guard
+		// lets load no file (#66), and the icon, which is a file of its own. data: is for the icons in Tabler's
+		// styles and that page's empty icon. A view can't have a script or a style of its own, nor an on… or style
+		// attribute: use site.js and site.css (#161)
 		app.Use(b => b.Use(next => ctx =>
 		{
 			ctx.Response.Headers.XFrameOptions = "DENY";
-			ctx.Response.Headers.ContentSecurityPolicy = "frame-ancestors 'none'";
+			ctx.Response.Headers.ContentSecurityPolicy =
+				"default-src 'self'; " +
+				"style-src 'self' 'sha256-joSEFQxNP/YPSHBwvdMoFOBn6oBismxd5Q/8qkYRXo0=' " +
+				"'sha256-iU4bNp1DjFd1Q7xtx9z2yglhjgJxfviOx3kGRn/QvUs='; " +
+				"img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'";
 			return next(ctx);
 		}));
 

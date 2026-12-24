@@ -143,3 +143,8 @@ textarea {
   overflow-y: auto;
   white-space: pre-line;
 }
+
+/* So can what is wrong with a form. A class, because the Content-Security-Policy stops a style attribute (#161) */
+.lines {
+  white-space: pre-line;
+}
