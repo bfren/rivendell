@@ -522,7 +522,9 @@ public sealed class SiteTests : IAsyncLifetime
 				.Value;
 	}
 
-	// site.js loads every record again if one has an error, which it finds by a red div, so the button must not be one
+	// site.js loads every record again if one has an error, which it finds by a red div, so the button must not be one.
+	// The buttons have a class of their own and not text-danger, which would keep the text red under the pointer, where
+	// the button itself goes red (#169)
 	[Fact]
 	public async Task Only_Delete_And_Remove_Are_Red_When_Nothing_Is_Wrong()
 	{
@@ -533,15 +535,17 @@ public sealed class SiteTests : IAsyncLifetime
 		// Act
 		var page = await client.GetStringAsync($"/zones/{zone.Id}", Ct);
 		var script = await client.GetStringAsync("/site.js", Ct);
+		var styles = await client.GetStringAsync("/site.css", Ct);
 
 		// Assert
-		var red = Regex.Matches(page, "<(a|button|div) class=\"([^\"]*text-danger)\"[^>]*>([^<]*)<")
+		var red = Regex.Matches(page, "<(a|button|div) class=\"([^\"]*(?:text-danger|btn-red-on-hover))\"[^>]*>([^<]*)<")
 			.Select(x => (x.Groups[1].Value, x.Groups[2].Value, x.Groups[3].Value))
 			.Distinct();
 		Assert.Equal(
-			[("a", "btn text-danger", "Remove"), ("button", "btn btn-sm text-danger", "Delete")],
+			[("a", "btn btn-red-on-hover", "Remove"), ("button", "btn btn-sm btn-red-on-hover", "Delete")],
 			red);
 		Assert.Contains("querySelector(\"td div.text-danger\")", script);
+		Assert.Matches(@"\.btn-red-on-hover \{[^}]*--tblr-btn-hover-bg: var\(--tblr-danger\);", styles);
 	}
 
 	[Fact]
