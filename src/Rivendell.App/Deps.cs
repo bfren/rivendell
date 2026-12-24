@@ -119,6 +119,20 @@ public static class Deps
 			Publish: publisher.PublishAsync);
 
 	/// <summary>
+	/// Return the dependencies of <see cref="Heartbeat"/>: the real database, the publisher and the system clock.
+	/// </summary>
+	/// <param name="settings">App settings.</param>
+	/// <param name="publisher">Makes every change.</param>
+	/// <returns>Functions that run each effect when called.</returns>
+	public static HeartbeatDeps ForHeartbeat(Settings settings, Publisher publisher) =>
+		new(
+			Zones: ct => Db.ReadAsync(settings.ConnectionString, tx => ZoneStore.AllAsync(tx, ct), ct),
+			History: (zone, ct) =>
+				Db.ReadAsync(settings.ConnectionString, tx => SnapshotStore.ListAsync(tx, zone, ct), ct),
+			Publish: publisher.PublishAsync,
+			Now: () => DateTimeOffset.UtcNow);
+
+	/// <summary>
 	/// Return the dependencies of the zone, record and provider pages: the real database, BIND's tools and
 	/// the publisher.
 	/// </summary>
