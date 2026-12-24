@@ -80,6 +80,13 @@ public static class ZoneRules
 		{
 			yield return new(M.None, ProblemField.Name, "The zone must have a name, not '.'");
 		}
+
+		// BIND's tools would read the name as their options: named-checkzone passes a zone called -h.example without
+		// reading its file (#156)
+		if (name.Value.StartsWith('-'))
+		{
+			yield return new(M.None, ProblemField.Name, "The zone's name can't start with a hyphen");
+		}
 	}
 
 	private static IEnumerable<Problem> NameserverErrors(Zone zone)
