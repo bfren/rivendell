@@ -122,8 +122,9 @@ internal static class SystemView
 		Func<long, Maybe<Observation>> seen)
 	{
 		var marks = zones.Map(all => all
-			.Select(x => (x.Name, Mark: StatusView.Servers(x, seen(x.Id))))
+			.Select(x => (Zone: x, Mark: StatusView.Servers(x, seen(x.Id))))
 			.ToImmutableArray());
+		var urls = zones.UnwrapOr([]).ToDictionary(x => x.Name, x => Links.Zone(x.Id));
 		ImmutableArray<Mark> each =
 		[
 			.. marks.Match(fOk: all => all.Select(x => x.Mark), fFail: _ => [Mark.Unknown]),
@@ -135,11 +136,22 @@ internal static class SystemView
 			"Zones",
 			StatusView.Pill("", ZoneStatus.All(each)),
 			[
-				.. marks.Match(fOk: Counts, fFail: f => [f.ToString()]),
+				.. marks.Match(fOk: _ => [], fFail: f => ImmutableArray.Create(f.ToString())),
+				.. pending.Match(fOk: _ => [], fFail: f => ImmutableArray.Create(f.ToString())),
+			])
+		{
+			Zones =
+			[
+				.. marks.Match(fOk: Counts, fFail: _ => []),
 				.. pending.Match(
-					fOk: names => names.IsEmpty ? [] : ["BIND has not been told yet: " + Names(names)],
-					fFail: f => ImmutableArray.Create(f.ToString())),
-			]);
+					fOk: names => names.IsEmpty
+						? []
+						: ImmutableArray.Create(new ZonesLine(
+							"BIND has not been told yet: ",
+							Named(names.Select(x => (x, urls.GetValueOrNone(x)))))),
+					fFail: _ => []),
+			],
+		};
 	}
 
 	/// <summary>
@@ -153,22 +165,24 @@ internal static class SystemView
 		Row("Rivendell", Mark.Same, $"Running version {version}.", $"Started at {Time(started)}, {Ago(now - started)}.");
 
 	// those that need looking at are named
-	private static ImmutableArray<string> Counts(ImmutableArray<(DomainName Name, Mark Mark)> zones)
+	private static ImmutableArray<ZonesLine> Counts(ImmutableArray<(Zone Zone, Mark Mark)> zones)
 	{
 		return zones.IsEmpty
-			? ["There are no zones yet."]
+			? [new("There are no zones yet.", [])]
 			: [.. Count(Mark.Same), .. Count(Mark.Different), .. Count(Mark.NotServed), .. Count(Mark.Unknown)];
 
-		ImmutableArray<string> Count(Mark mark)
+		ImmutableArray<ZonesLine> Count(Mark mark)
 		{
-			ImmutableArray<DomainName> names = [.. zones.Where(x => x.Mark == mark).Select(x => x.Name)];
-			var count = $"{Form.Text(names.Length)} {StatusView.Pill("", mark).Meaning}";
-			return names.IsEmpty ? [] : [mark == Mark.Same ? count : $"{count}: {Names(names)}"];
+			ImmutableArray<Zone> found = [.. zones.Where(x => x.Mark == mark).Select(x => x.Zone)];
+			var count = $"{Form.Text(found.Length)} {StatusView.Pill("", mark).Meaning}";
+			return found.IsEmpty ? []
+				: mark == Mark.Same ? [new(count, [])]
+				: [new($"{count}: ", Named(found.Select(x => (x.Name, M.Wrap(Links.Zone(x.Id))))))];
 		}
 	}
 
-	private static string Names(ImmutableArray<DomainName> names) =>
-		string.Join(", ", names.Select(ZonePages.Display));
+	private static ImmutableArray<NamedZone> Named(IEnumerable<(DomainName Name, Maybe<string> Url)> zones) =>
+		[.. zones.Select((x, i) => new NamedZone(i == 0 ? "" : ", ", ZonePages.Display(x.Name), x.Url))];
 
 	private static ImmutableArray<string> LastAnswered(SystemFound found, Result<Maybe<HomeSeen>> home)
 	{

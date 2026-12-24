@@ -142,22 +142,25 @@ public class SystemViewTests
 			Example with { Id = 1 },
 			Example with { Id = 2, Name = Name("behind.example") },
 			Example with { Id = 3, Name = Name("missing.example") },
-			Example with { Id = 4, Name = Name("new.example") });
+			Example with { Id = 4, Name = Name("new.example") },
+			Example with { Id = 5, Name = Name("newer.example") });
 
-		// Act
-		var row = Zones(zones, [Name("gone.example")]);
+		// Act: a zone that has been removed has no page to link to
+		var row = Zones(zones, [Name("behind.example"), Name("gone.example")]);
 
 		// Assert
 		Assert.Equal(("✗", "not served"), (row.Pill.Text, row.Pill.Meaning));
 		Assert.Equal(
 			[
 				"1 up to date",
-				"1 out of date: behind.example",
-				"1 not served: missing.example",
-				"1 not known: new.example",
-				"BIND has not been told yet: gone.example",
+				"1 out of date: behind.example=/zones/2",
+				"1 not served: missing.example=/zones/3",
+				"2 not known: new.example=/zones/4, newer.example=/zones/5",
+				"BIND has not been told yet: behind.example=/zones/2, gone.example=none",
 			],
-			row.Details);
+			row.Zones.Select(x => x.Text + string.Concat(
+				x.Named.Select(y => $"{y.Separator}{y.Name}={y.Url.UnwrapOr("none")}"))));
+		Assert.Empty(row.Details);
 	}
 
 	// the registrar differs in all of these, which is normal for as long as a migration takes

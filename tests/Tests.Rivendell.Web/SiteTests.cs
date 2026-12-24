@@ -414,6 +414,7 @@ public sealed class SiteTests : IAsyncLifetime
 			x => Assert.Contains(
 				$"<a class=\"btn\" href=\"/zones/{zone.Id}\">Back</a>", shown[$"/zones/{zone.Id}{x}"]));
 		Assert.Single(Regex.Matches(shown[$"/zones/{zone.Id}/settings"], "Settings of example.com"));
+		Assert.Contains($"<a href=\"/zones/{zone.Id}\">example.com</a>", shown["/status"]);
 		Assert.DoesNotContain("Set up at", shown[$"/zones/{zone.Id}"]); // it has a link to them instead (#94)
 		var steps = Regex.Match(
 			shown[$"/zones/{zone.Id}"],
@@ -447,7 +448,7 @@ public sealed class SiteTests : IAsyncLifetime
 		// Assert
 		string[] parts = ["Rivendell", "Remote&#x27;s version", "BIND", "Tunnel", "Home&#x27;s address", "Zones"];
 		Assert.Equal(parts, Regex.Matches(page, "<tr>\\s*<td>([^<]+)</td>\\s*<td><span class=\"badge").Select(x => x.Groups[1].Value));
-		Assert.Contains("BIND has not been told yet: example.com", page);
+		Assert.Contains("BIND has not been told yet: <a href=\"/zones/1\">example.com</a>", page);
 		Assert.Matches("<details class=\"card\">\\s*<summary[^>]*>\\s*<h2[^>]*>Technical details", page); // closed
 	}
 

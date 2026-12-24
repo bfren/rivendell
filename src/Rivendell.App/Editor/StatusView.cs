@@ -24,7 +24,29 @@ public sealed record StatusPill(string Text, string Meaning, string Css);
 /// <param name="Name">What was checked.</param>
 /// <param name="Pill">The mark.</param>
 /// <param name="Details">What it found, with a line for each part.</param>
-public sealed record StatusRow(string Name, StatusPill Pill, ImmutableArray<string> Details);
+public sealed record StatusRow(string Name, StatusPill Pill, ImmutableArray<string> Details)
+{
+	/// <summary>
+	/// Gets the lines that name zones, which come before the others.
+	/// </summary>
+	public ImmutableArray<ZonesLine> Zones { get; init; } =
+		[];
+}
+
+/// <summary>
+/// A line that names zones.
+/// </summary>
+/// <param name="Text">What it says about them, with a space after it if any are named.</param>
+/// <param name="Named">The zones.</param>
+public sealed record ZonesLine(string Text, ImmutableArray<NamedZone> Named);
+
+/// <summary>
+/// A zone that a line names.
+/// </summary>
+/// <param name="Separator">What to show between it and the one before, or nothing if it is the first.</param>
+/// <param name="Name">The name, without its trailing dot.</param>
+/// <param name="Url">The zone's page, or <c>None</c> if it has been removed.</param>
+public sealed record NamedZone(string Separator, string Name, Maybe<string> Url);
 
 /// <summary>
 /// View model for the status of a zone.
