@@ -10,6 +10,7 @@
       - the setup image makes files that work, and finds a key that is in the wrong place;
       - './rv check' says when it couldn't look at something, and not that it is wrong;
       - './rv upgrade' keeps the settings, also of files that 0.2.0 made, backs up, and changes nothing if it can't work;
+      - it is quiet unless a step fails or it is told to be verbose, on both machines;
       - the relay stops if a setting is missing or wrong, or its firewall can't be loaded, but starts without alerts;
       - Caddy and bfren/caddy-proxy reach the app, which refuses a user name that a browser sent;
       - a zone added only through the app, with a key that the app made, is copied by a provider, which is told of a
@@ -560,6 +561,23 @@ cd /data/rivendell
     $sums = [regex]::Matches($told, '(?m)^[0-9a-f]{32}') | ForEach-Object Value
     Assert-That 'a version that is not there changes nothing' `
         ($told -match 'Nothing has been changed' -and $sums.Count -eq 2 -and $sums[0] -eq $sums[1]) $told
+    foreach ($name in 'remote', 'home') {
+        $told = Invoke-In "check-$name" 'cd /data/rivendell; ./rv upgrade 0.0.0 2>&1 || true'
+        Assert-That "and $name shows why" ($told -match '(?m)^Downloading rivendell-setup 0\.0\.0\.\.\. failed\n.*\S.*\nThere is no version') $told
+    }
+    # a question from Compose would be hidden, and the upgrade would wait for an answer with Rivendell stopped (#145)
+    $told = Invoke-In 'check-remote' @'
+mkdir -p /tmp/asks
+cat > /tmp/asks/docker <<'END'
+#!/bin/sh
+case "$1" in pull) read -r answer; echo "answer: [$answer]"; exit 1 ;; esac
+exec /usr/local/bin/docker "$@"
+END
+chmod +x /tmp/asks/docker
+cd /data/rivendell
+echo yes | PATH=/tmp/asks:$PATH ./rv upgrade 0.0.0 2>&1 || true
+'@
+    Assert-That 'an upgrade never waits for an answer to what it hides' ($told -match 'answer: \[\]') $told
     # Compose warns that 'version' is obsolete, which must not hide the remote's answer
     $told = Invoke-In 'check-home' @"
 cd /data/rivendell
@@ -583,9 +601,19 @@ rm docker-compose.override.yml
     Invoke-In 'check-remote' 'cd /data/rivendell && docker compose up -d --no-build --wait' | Out-Null
     Assert-That 'but home goes on if the remote does not answer' `
         ($told -match "the remote didn't say which version it has" -and $told -match 'There is no version 0\.0\.0') $told
+    # what Docker says about each container, and a line of the difference in docker-compose.yml
+    $loud = 'Container rivendell|(?m)^-# mine'
     foreach ($name in 'remote', 'home') {
         # the images are there already, so it uses those and not published ones
-        $told = Invoke-In "check-$name" "cd /data/rivendell; ./rv upgrade $version 2>&1 || true; ls -A backups/*"
+        $mine = "cd /data/rivendell; echo '# mine' >> docker-compose.yml"
+        $told = Invoke-In "check-$name" "$mine; ./rv upgrade $version --verbose 2>&1 || true"
+        Assert-That "$name shows everything if it is asked to" `
+            ($told -cmatch 'Container rivendell' -and $told -cmatch '(?m)^-# mine') $told
+        $told = Invoke-In "check-$name" "$mine; ./rv upgrade $version 2>&1 || true; ls -A backups/*"
+        $missing = 'Stopping Rivendell', 'Backing up', 'Replacing the files', "Starting $version" |
+            Where-Object { $told -notmatch "(?m)^$([regex]::Escape($_))\.\.\. done$" }
+        Assert-That "but $name is quiet otherwise, with a line for each step" ($told -cnotmatch $loud -and -not $missing) $told
+        Assert-That 'and says what to do about changes to docker-compose.yml' ($told -match 'put them in docker-compose.override.yml') $told
         Assert-That "$name can be upgraded with one command" ($told -match 'the tunnel is up' -and $told -notmatch "didn't start|couldn't") $told
         Assert-That 'and is backed up first' ($told -match 'Backed up to backups/' -and $told -match '(?m)^v$' -and $told -match '(?m)^\.env$') $told
     }

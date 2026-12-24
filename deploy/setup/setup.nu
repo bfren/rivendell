@@ -33,6 +33,7 @@ def main [] {
     print "  check                       look for anything that is wrong, and say what to do about it"
     print "  check DOMAIN                on the remote: the same, and whether home answers for that domain"
     print "  upgrade VERSION             back up, change to that version, start it and check it"
+    print "  upgrade VERSION --verbose   the same, and show what Docker says and what is different in the files"
     print ""
     print "Run each as ./rv COMMAND, in Rivendell's folder. The steps are here:"
     print "https://github.com/bfren/rivendell/blob/main/deploy/README.md"
@@ -213,12 +214,18 @@ def "main upgrade" [
     if $role == "home" { write_env REMOTE_IP $address }
 
     let mine = $files | get $role
-    for file in $mine.names { replace $file (open --raw $"/setup/($mine.from)/($file)") --show }
+    for file in $mine.names { replace $file (open --raw $"/setup/($mine.from)/($file)") --diff }
     replace rv (open --raw /setup/rv)
     if $role == "home" { upgrade_tunnel }
 
-    # alerts are optional, and 'check' says if there are none
-    for key in (env_keys $example | where $it not-in $ntfy_keys | where {|x| (read_env (settings) $x) == "" }) {
+    # alerts are optional, and 'check' says if there are none. rv starts it at once, and 'check' says what else is empty,
+    # so then only what Compose can't start without matters here (#145)
+    let needed = if $from_rv {
+        open --raw $compose | parse --regex '\$\{(?<key>\w+):\?' | get key
+    } else {
+        env_keys $example | where $it not-in $ntfy_keys
+    }
+    for key in ($needed | uniq | where {|x| (read_env (settings) $x) == "" }) {
         print $"Fill in ($key) in .env before you start it. The lines above it say what it is."
     }
     if not $from_rv { print $"\nThe files are ready. To back up and start: ./rv upgrade (read_env $example RIVENDELL_VERSION)" }
@@ -241,8 +248,9 @@ def upgrade_tunnel [] {
     replace "v/wg/wg-rivendell.conf" $new
 }
 
-# Replace a file if it differs, and keep the old one beside it. Never show what changed in one that has keys in it
-def replace [file: string, text: string, --show] {
+# Replace a file if it differs, and keep the old one beside it. rv asks for what changed to be shown with a variable and
+# not a flag, because it also runs older images, which would refuse one. Never show it for a file that has keys in it
+def replace [file: string, text: string, --diff] {
     let path = $root | path join $file
     if not ($path | path exists) {
         let owner = ^stat -c "%u:%g" $root | split row ":"
@@ -255,9 +263,10 @@ def replace [file: string, text: string, --show] {
     ^cp -p $path $"($path).old"
     $text | save --force --raw $path
     print $"Replaced ($file). The one that was here is now ($file).old."
-    if not $show { return }
-    print (do { ^diff -u -L $"($file).old" -L $file $"($path).old" $path } | complete | get stdout)
-    if $file == "docker-compose.yml" { print "If you had made changes to it, put them in docker-compose.override.yml.\n" }
+    if $diff and ($env.RIVENDELL_VERBOSE? | default "") != "" {
+        print (do { ^diff -u -L $"($file).old" -L $file $"($path).old" $path } | complete | get stdout)
+    }
+    if $file == "docker-compose.yml" { print "If you had made changes to it, put them in docker-compose.override.yml." }
 }
 
 
