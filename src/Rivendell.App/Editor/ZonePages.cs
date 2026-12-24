@@ -18,8 +18,7 @@ namespace Rivendell.App;
 /// <param name="Providers">The names of its providers.</param>
 /// <param name="Pending">Whether BIND has yet to be told about a change.</param>
 /// <param name="Status">What the last status check found.</param>
-/// <param name="Notices">Why to look at how the zone is set up at a provider, each to go before a link to it.</param>
-/// <param name="SettingsUrl">The zone's settings, which say how to set it up at each provider.</param>
+/// <param name="Notices">Why to look at how the zone is set up at a provider, each with a link to the steps.</param>
 /// <param name="Problems">Problems with the whole zone.</param>
 /// <param name="Links">The other pages about the zone.</param>
 /// <param name="AddUrl">The form that adds a record.</param>
@@ -32,8 +31,7 @@ public sealed record ZonePage(
 	string Providers,
 	bool Pending,
 	StatusCard Status,
-	ImmutableArray<string> Notices,
-	string SettingsUrl,
+	ImmutableArray<PageLink> Notices,
 	ImmutableArray<string> Problems,
 	ImmutableArray<PageLink> Links,
 	string AddUrl,
@@ -193,8 +191,7 @@ public static class ZonePages
 			string.Join(", ", zone.Providers.Select(x => x.Provider.Name)),
 			pending,
 			StatusView.Card(zone, seen),
-			Notices: [.. setups.FilterMap(x => x.Notice)],
-			SettingsUrl: Links.Settings(zone.Id),
+			Notices: [.. setups.FilterMap(x => x.Notice.Map(text => new PageLink(text, Links.Setup(zone.Id, x.Id))))],
 			Problems: [.. found.Errors.Where(x => x.RecordId is None).Select(x => x.Message)],
 			Links:
 			[

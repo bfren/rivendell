@@ -1,4 +1,4 @@
-<details class="card mb-3"{~ H.Attr("open", setup.Open) ~}>
+<details class="card mb-3" id="{~ setup.Id ~}"{~ H.Attr("open", setup.Open) ~}>
     <summary class="card-header">
         <h2 class="card-title">Set up at {~ setup.Provider ~}</h2>
         {~@ if setup.UpToDate ~}

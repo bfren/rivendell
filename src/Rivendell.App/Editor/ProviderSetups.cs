@@ -2,6 +2,7 @@
 // Copyright (c) bfren - licensed under https://mit.bfren.dev/2026
 
 using System.Collections.Immutable;
+using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
 using Rivendell.Domain;
@@ -14,6 +15,7 @@ namespace Rivendell.App;
 /// <summary>
 /// How to set a zone up at one of its providers.
 /// </summary>
+/// <param name="Id">The ID of the steps on the page, for a link to them.</param>
 /// <param name="Provider">The provider's name.</param>
 /// <param name="Notice">
 /// Why to look at the steps, for the zone's page to put before a link to them, or <c>None</c> if there is no need to.
@@ -26,6 +28,7 @@ namespace Rivendell.App;
 /// <param name="Steps">What to do, in the order that works.</param>
 /// <param name="KeyUrl">The form that makes a new key.</param>
 public sealed record ProviderSetup(
+	string Id,
 	string Provider,
 	Maybe<string> Notice,
 	bool UpToDate,
@@ -152,6 +155,7 @@ public static class ProviderSetups
 			: Unserved(provider, seen) is Some<string>(var unserved) ? unserved
 			: Unlisted(provider, seen);
 		return new(
+			string.Create(CultureInfo.InvariantCulture, $"provider-{provider.Id}"),
 			provider.Name,
 			notice,
 			UpToDate: notice is None && StatusView.IsUpToDate(zone, provider, seen),
