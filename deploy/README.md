@@ -363,9 +363,15 @@ Each is sent once, and another says when it is right again.
 | The remote | Home has stopped answering |
 | Home | A provider has been out of date, or hasn't served a zone, for 4 hours. This can be one that isn't set up yet |
 | Home | BIND hasn't been told about a change, or hasn't loaded the latest zone file, for 10 minutes |
+| Home | A provider's nameserver hasn't answered home, about any zone, for 4 hours. Only its IPv4 addresses are looked at, because home has no IPv6 |
+| Home | None of the providers' nameservers has answered home for 4 hours, so home may be offline. This is sent in place of one for each nameserver, and also when there is only one nameserver |
 
-If a provider or BIND doesn't answer home, that doesn't show whether it is out of date, so nothing is sent. Restarting
-Rivendell starts the times again, and can repeat an alert.
+If a provider or BIND doesn't answer home, that doesn't show whether it is out of date, so no alert says that it is.
+Restarting Rivendell starts the times again, and can repeat an alert.
+
+While none of the nameservers answers, nothing is known about any one of them. So a nameserver that still doesn't answer
+once others do gets its own alert 4 hours after that. If home is offline, its alert can't reach ntfy either: it is sent
+when home is back, if the nameservers haven't answered by then.
 
 To change where a machine sends them, run `./rv alerts` there. Give no topic to send none. Without alerts on the remote,
 nobody is told when home stops answering. The providers go on serving their copies until those expire, so you might not
