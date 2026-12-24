@@ -19,8 +19,8 @@ If your user isn't in the `docker` group, put `sudo` before `docker` and `./rv`.
 ## Step 1: get these ready
 
 - **Both machines:** Docker with Compose, and Linux 5.6 or later, on amd64 or arm64.
-- **Home:** [bfren/caddy-proxy](https://github.com/bfren/docker-caddy-proxy) 2.1 or later, running on the same machine.
-  Caddy itself works too: steps 4 and 5 say what to do differently.
+- **Home:** [bfren/caddy-proxy](https://github.com/bfren/docker-caddy-proxy) 2.1.3 or later, running on the same
+  machine. Caddy itself works too: steps 4 and 5 say what to do differently.
 - **Remote:** its public IPv4 address, with these ports open to it:
 
   | Port | From |
@@ -336,10 +336,8 @@ fi
 ```
 
 `.env` is only its owner's to read, so the first line uses `sudo`. The file is made only once there is a secret to
-write, so that a file you already have is never emptied. It is made for its owner alone to read, but bfren/caddy-proxy
-2.1 lets everyone on that machine read it again whenever it regenerates
-([#163](https://github.com/bfren/rivendell/issues/163)), so until that changes, let nobody you don't trust log in
-there.
+write, so that a file you already have is never emptied. It is made for its owner alone to read, and bfren/caddy-proxy
+keeps it so from 2.1.3: an earlier one lets everyone on that machine read it whenever it regenerates.
 
 **With Caddy itself:** in your Caddyfile, put the secret in place of `<secret>`, in the line that the examples in
 [`proxy/`](proxy) have inside `reverse_proxy`, and reload Caddy. Let nobody else read the file.
