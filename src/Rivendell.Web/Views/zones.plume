@@ -17,7 +17,7 @@
     {~ EmptyBody(empty) ~}
     {~@ else ~}
     <div class="table-responsive">
-        <table class="table card-table">
+        <table class="table table-hover card-table">
             <thead><tr><th>Name</th><th>Serial</th><th>Status</th><th></th></tr></thead>
             <tbody>
                 {~@ each zone in list.Zones ~}

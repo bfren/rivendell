@@ -4,7 +4,7 @@
         <div class="card-actions text-secondary">{~ status.Checked ~}</div>
     </div>
     <div class="table-responsive">
-        <table class="table card-table">
+        <table class="table table-hover card-table">
             <thead><tr><th>What</th><th>Status</th><th class="w-50">Details</th></tr></thead>
             <tbody>
                 {~@ each row in status.Rows ~}
