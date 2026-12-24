@@ -120,10 +120,11 @@ public sealed class SystemChecker(SystemCheckDeps deps)
 	/// <summary>
 	/// Return whether the relay answered at all, even with an error, which it can do only if the tunnel is up.
 	/// </summary>
-	/// <param name="endpoints">What asking it returned.</param>
+	/// <typeparam name="T">What it was asked for.</typeparam>
+	/// <param name="answer">What asking it returned.</param>
 	/// <returns>Whether it answered.</returns>
-	internal static bool HasAnswered(Result<string> endpoints) =>
-		endpoints is not Failure f || f.Kind != FailureKind.Unavailable;
+	internal static bool HasAnswered<T>(Result<T> answer) =>
+		answer is not Failure f || f.Kind != FailureKind.Unavailable;
 
 	// at the same time, because each takes a few seconds if it doesn't answer
 	private async Task<bool> CheckAsync(CancellationToken ct)

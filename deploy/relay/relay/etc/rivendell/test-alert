@@ -1,0 +1,8 @@
+#!/usr/bin/nu
+
+use bf
+use rivendell.nu
+bf env load
+
+# Send a test alert, and print what 'alerts send' returns. './rv alerts test' and cgi-bin/test-alert run this
+def main [] { rivendell alerts send "Test alert from the remote" | print }

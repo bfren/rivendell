@@ -22,7 +22,7 @@ table inet rivendell {
         iifname "lo" accept
         ct state established,related accept
         iifname "eth0" udp dport 51820 accept
-        iifname "wg-rivendell" ip saddr $home tcp dport 8080 accept # home asks for its own address
+        iifname "wg-rivendell" ip saddr $home tcp dport 8080 accept # home asks for its own address, or a test alert
     }
 
     chain forward {

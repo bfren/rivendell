@@ -60,6 +60,9 @@ internal static partial class Views
 	[Template("layout")]
 	private static partial Html Layout(Html body, string user);
 
+	[Template("alert-row")]
+	private static partial Html AlertRow(AlertRow row);
+
 	[Template("copy")]
 	private static partial Html Copy(string value, string label, string icon);
 

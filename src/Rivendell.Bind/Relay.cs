@@ -10,18 +10,36 @@ using Wrap.Extensions;
 namespace Rivendell.Bind;
 
 /// <summary>
-/// Asks the relay where home's tunnel comes from, and which version it is.
+/// What came of asking the remote to send a test alert.
+/// </summary>
+public enum RemoteTest
+{
+	/// <summary>ntfy accepted it, which doesn't mean that it reached anyone.</summary>
+	Sent,
+
+	/// <summary>The remote has nowhere to send alerts.</summary>
+	NotSetUp,
+
+	/// <summary>The remote sends one a minute at most, and has just sent one.</summary>
+	TooSoon,
+
+	/// <summary>The remote's version can't do this.</summary>
+	TooOld,
+}
+
+/// <summary>
+/// Asks the relay where home's tunnel comes from, which version it is, and to send a test alert.
 /// </summary>
 public static partial class Relay
 {
 	// the relay is a public machine, so if it is taken over it must not be able to send the app to another address at
 	// home, keep it waiting or fill its memory
 	private static readonly HttpClient Client =
-		new(new SocketsHttpHandler { AllowAutoRedirect = false, UseProxy = false })
-		{
-			Timeout = TimeSpan.FromSeconds(5),
-			MaxResponseContentBufferSize = 1024,
-		};
+		MakeClient(TimeSpan.FromSeconds(5));
+
+	// the relay waits up to 10 seconds for ntfy before it answers
+	private static readonly HttpClient PatientClient =
+		MakeClient(TimeSpan.FromSeconds(20));
 
 	/// <summary>
 	/// Ask for home's current address.
@@ -33,7 +51,7 @@ public static partial class Relay
 	/// answer, or <see cref="FailureKind.Unexpected"/> if it answered with an error or something that can't be read.
 	/// </returns>
 	public static Task<Result<string>> EndpointsAsync(Uri relay, CancellationToken ct) =>
-		AskAsync(relay, "home's address", ct).BindAsync(x => x.Text());
+		AskAsync(Client, HttpMethod.Get, relay, "home's address", ct).BindAsync(x => x.Text());
 
 	/// <summary>
 	/// Ask which version of Rivendell the remote has.
@@ -45,10 +63,37 @@ public static partial class Relay
 	/// does not look like a version.
 	/// </returns>
 	public static Task<Result<Maybe<string>>> VersionAsync(Uri relay, CancellationToken ct) =>
-		AskAsync(new(relay, "/version"), "its version", ct).BindAsync(x =>
+		AskAsync(Client, HttpMethod.Get, new(relay, "/version"), "its version", ct).BindAsync(x =>
 			x.Status == HttpStatusCode.NotFound
 				? R.Wrap<Maybe<string>>(M.None)
 				: x.Text().Bind(Version));
+
+	/// <summary>
+	/// Ask the remote to send a test alert.
+	/// </summary>
+	/// <param name="relay">Where the relay answers, inside the tunnel.</param>
+	/// <param name="ct">Cancellation token.</param>
+	/// <returns>
+	/// What came of it, or a failure: <see cref="FailureKind.Unavailable"/> if the relay did not answer, or
+	/// <see cref="FailureKind.Unexpected"/> if ntfy did not accept the alert or the relay's answer can't be read.
+	/// </returns>
+	public static Task<Result<RemoteTest>> TestAlertAsync(Uri relay, CancellationToken ct) =>
+		AskAsync(PatientClient, HttpMethod.Post, new(relay, "/cgi-bin/test-alert"), "a test alert", ct).BindAsync(x =>
+			x.Status == HttpStatusCode.NotFound
+				? RemoteTest.TooOld
+				: x.Text().Bind(Tested));
+
+	// what rivendell.nu and cgi-bin/test-alert in the relay write. Anything else is left out of the failure, as below
+	private static Result<RemoteTest> Tested(string text) =>
+		text.Trim() switch
+		{
+			"sent" => RemoteTest.Sent,
+			"unset" => RemoteTest.NotSetUp,
+			"wait" => RemoteTest.TooSoon,
+			var x when NtfyPattern().IsMatch(x) =>
+				R.Fail("On the remote, {Reason}", x).WithKind(FailureKind.Unexpected),
+			_ => R.Fail("The relay's answer about a test alert is not one that it gives").WithKind(FailureKind.Unexpected),
+		};
 
 	// the text is left out of the failure, because it could say anything
 	private static Result<Maybe<string>> Version(string text) =>
@@ -56,12 +101,25 @@ public static partial class Relay
 			? M.Wrap(text.Trim())
 			: R.Fail("The relay's answer is not a version").WithKind(FailureKind.Unexpected);
 
-	private static Task<Result<Answer>> AskAsync(Uri address, string what, CancellationToken ct) =>
+	private static HttpClient MakeClient(TimeSpan timeout) =>
+		new(new SocketsHttpHandler { AllowAutoRedirect = false, UseProxy = false })
+		{
+			Timeout = timeout,
+			MaxResponseContentBufferSize = 1024,
+		};
+
+	private static Task<Result<Answer>> AskAsync(
+		HttpClient client,
+		HttpMethod method,
+		Uri address,
+		string what,
+		CancellationToken ct) =>
 		R.TryAsync(async () =>
 		{
 			try
 			{
-				using var response = await Client.GetAsync(address, ct);
+				using var request = new HttpRequestMessage(method, address);
+				using var response = await client.SendAsync(request, ct);
 
 				// not as a string, which would use whatever encoding the relay names
 				var body = Encoding.ASCII.GetString(await response.Content.ReadAsByteArrayAsync(ct));
@@ -84,6 +142,9 @@ public static partial class Relay
 
 	[GeneratedRegex(@"^[0-9]{1,5}(\.[0-9]{1,5}){2}(-[0-9A-Za-z.]{1,30})?\z")]
 	private static partial Regex VersionPattern();
+
+	[GeneratedRegex(@"^ntfy (answered [0-9]{3}|could not be reached)\z")]
+	private static partial Regex NtfyPattern();
 
 	private sealed record Answer(string What, HttpStatusCode Status, string Body)
 	{

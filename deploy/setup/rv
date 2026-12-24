@@ -262,6 +262,33 @@ remote_first() {
 Nothing has been changed."
 }
 
+# Send a test alert from inside the running container, so that it tests the settings and network that real alerts use.
+# Both print 'sent', 'unset' or why it failed (rivendell.nu in the relay, TestAlert.cs at home)
+test_alerts() {
+    if [ "$role" = remote ]; then
+        set -- relay /etc/rivendell/test-alert
+    else
+        set -- app /app/Rivendell.Web test-alert
+    fi
+    result=$(docker compose exec -T "$@" < /dev/null) || stop "The test couldn't be run. The reason is above."
+    case "$result" in
+        sent) echo "Sent. Check that it arrived." ;;
+        unset)
+            [ -z "$(get NTFY_URL)" ] || stop "Rivendell hasn't started again since the alerts in .env were changed.
+Run: docker compose up -d --wait"
+            stop "No alerts are set up on this machine. To add them: ./rv alerts" ;;
+        *) stop "The test alert couldn't be sent: $result" ;;
+    esac
+}
+
+# Only if there is someone to ask, and somewhere to send it
+offer_test() {
+    [ -n "$tty" ] && [ -n "$(get NTFY_URL)" ] || return 0
+    printf 'Send a test alert now? [Y/n] '
+    read -r answer
+    case "$answer" in [Nn]*) ;; *) test_alerts ;; esac
+}
+
 fetch() { docker image inspect "$1" > /dev/null 2>&1 || docker pull "$1"; }
 
 main() {
@@ -271,9 +298,16 @@ If .env has gone, copy it back from the newest folder in 'backups'."
     fi
     case "${1:-help}" in
         home | remote) use_terminal; setup "$@" ;;
-        provider | alerts)
+        provider)
             use_terminal
             setup "$@" && docker compose up -d --wait ;;
+        alerts)
+            if [ "$2" = test ]; then
+                test_alerts
+            else
+                use_terminal
+                setup "$@" && docker compose up -d --wait && offer_test
+            fi ;;
         check) check "$2" ;;
         upgrade) upgrade "$2" ;;
         *) setup ;;

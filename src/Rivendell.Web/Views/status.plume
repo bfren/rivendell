@@ -14,6 +14,20 @@
         </table>
     </div>
 </div>
+<div class="card mb-3">
+    <div class="card-header">
+        <h2 class="card-title">Alerts</h2>
+    </div>
+    <div class="table-responsive">
+        <table class="table card-table">
+            <tbody>
+                {~@ each row in status.Alerts ~}
+                {~ AlertRow(row) ~}
+                {~@ /each ~}
+            </tbody>
+        </table>
+    </div>
+</div>
 <details class="card">
     <summary class="card-header">
         <h2 class="card-title">Technical details</h2>

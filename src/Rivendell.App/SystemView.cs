@@ -33,7 +33,7 @@ internal static class SystemView
 		found.Relay is Some<RelayAnswer>(var last)
 			? last.Endpoints.Match(
 				fOk: _ => Row("Tunnel", Mark.Same, $"The remote answered at {Time(last.At)}."),
-				fFail: f => SystemChecker.HasAnswered(f)
+				fFail: f => SystemChecker.HasAnswered<string>(f)
 					? Row("Tunnel", Mark.Different, $"The remote answered at {Time(last.At)}, but with an error.", f.ToString())
 					: Row(
 						"Tunnel",

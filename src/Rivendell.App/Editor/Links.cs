@@ -35,6 +35,14 @@ public static class Links
 	public const string Status =
 		"/status";
 
+	/// <summary>Sends a test alert from home.</summary>
+	public const string TestHome =
+		"/status/test-home";
+
+	/// <summary>Asks the remote to send a test alert.</summary>
+	public const string TestRemote =
+		"/status/test-remote";
+
 	/// <summary>
 	/// Return the address of a zone's page, or of one below it.
 	/// </summary>

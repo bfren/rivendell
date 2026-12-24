@@ -37,7 +37,18 @@ public static class Deps
 			Pending: ct => Db.ReadAsync(settings.ConnectionString, tx => PendingStore.AllAsync(tx, ct), ct),
 			Seen: checker.Find,
 			Started: DateTimeOffset.UtcNow,
-			Now: () => DateTimeOffset.UtcNow);
+			Now: () => DateTimeOffset.UtcNow,
+			TestHome: ForTestAlert(settings),
+			TestRemote: ct => Relay.TestAlertAsync(settings.Relay, ct));
+
+	/// <summary>
+	/// Return what sends a test alert from home.
+	/// </summary>
+	/// <param name="settings">App settings.</param>
+	/// <returns>A function that sends it when called, or <c>None</c> if there is nowhere to send alerts.</returns>
+	public static Maybe<Func<CancellationToken, Task<Result<bool>>>> ForTestAlert(Settings settings) =>
+		settings.Ntfy.Map<NtfyTopic, Func<CancellationToken, Task<Result<bool>>>>(topic =>
+			ct => Ntfy.SendAsync(topic, TestAlert.Text, ct));
 
 	/// <summary>
 	/// Return the dependencies of <see cref="SystemChecker"/>: the relay and BIND.
