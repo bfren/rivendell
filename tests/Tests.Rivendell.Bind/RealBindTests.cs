@@ -211,6 +211,43 @@ public class RealBindTests(BindContainer bind) : IClassFixture<BindContainer>
 				Ct)).AssertOk().StdOut.Contains("SOA", StringComparison.Ordinal);
 	}
 
+	// the address lets it into its own zones only, and never into one whose provider uses a key (#215)
+	[Fact]
+	public async Task A_Provider_Without_TSIG_Can_Copy_Its_Zone_From_Its_Own_Address_Only()
+	{
+		// Arrange
+		var here = FreeDns with { SupportsTsig = false, TransferIps = [IPAddress.Loopback] };
+		var elsewhere = here with { TransferIps = [IPAddress.Parse("192.0.2.1")] };
+		Zone[] zones =
+		[
+			With() with { Name = Name("here.example"), Providers = [new(here, TsigKey.NotMade)] },
+			With() with { Name = Name("elsewhere.example"), Providers = [new(elsewhere, TsigKey.NotMade)] },
+			With() with { Name = Name("keyed.example"), Providers = [Use(here with { SupportsTsig = true }, "a-key")] },
+		];
+		foreach (var zone in zones)
+		{
+			(await PutZoneAsync(zone)).AssertOk();
+		}
+
+		// Act
+		(await ZoneFiles.PutConfAsync(bind.Paths, bind.RunAsync, [.. zones], Ct)).AssertOk();
+		(await Rndc.ReconfigAsync(bind.RunAsync, Ct)).AssertOk();
+		foreach (var zone in zones)
+		{
+			// so that a refusal isn't only a zone that hasn't been loaded yet
+			await WaitForAsync(zone.Name.Value, "ns0.1984.is.", "NS");
+		}
+
+		// Assert
+		Assert.True(await CopiedAsync("here"));
+		Assert.False(await CopiedAsync("elsewhere"));
+		Assert.False(await CopiedAsync("keyed"));
+
+		async Task<bool> CopiedAsync(string zone) =>
+			(await bind.RunAsync("dig", ["@127.0.0.1", "-p", "5353", zone + ".example", "AXFR"], Ct))
+				.AssertOk().StdOut.Contains("SOA", StringComparison.Ordinal);
+	}
+
 	[Fact]
 	public async Task Bind_Serves_A_New_Zone_Then_Its_Changes_Until_It_Is_Removed()
 	{
@@ -404,12 +441,12 @@ public class RealBindTests(BindContainer bind) : IClassFixture<BindContainer>
 		WaitForAsync("www.served.example", address);
 
 	// rndc only queues the work, so BIND may need a moment
-	private async Task WaitForAsync(string name, string address)
+	private async Task WaitForAsync(string name, string address, string type = "A")
 	{
 		var served = "";
 		foreach (var _ in Enumerable.Range(0, 20))
 		{
-			served = await bind.DigAsync(name, "A");
+			served = await bind.DigAsync(name, type);
 			if (served == address)
 			{
 				return;

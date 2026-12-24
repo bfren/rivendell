@@ -71,6 +71,26 @@ public class MigratorTests
 			(await db.LoadAsync(1)).Providers.Select(x => (x.Provider.Kind, x.Key)));
 	}
 
+	// it would stop using its key, and be let in by its address alone, without anyone having chosen that (#215)
+	[Fact]
+	public async Task A_Provider_That_Is_There_Already_Still_Needs_A_Key()
+	{
+		// Arrange
+		using var db = new TestDb();
+		(await Migrator.MigrateAsync(db.ConnectionString, Migrations.All[..4], TestDb.Ct)).AssertOk();
+		await db.ExecuteAsync("""
+			INSERT INTO provider (id, name, ns_names, ns_addresses, transfer_ips, notify_ips)
+			VALUES (1, 'Mine', '["ns1.example.net."]', '[]', '[]', '[]');
+			""");
+
+		// Act
+		(await Migrator.MigrateAsync(db.ConnectionString, TestDb.Ct)).AssertOk();
+
+		// Assert
+		var provider = (await db.ReadAsync(tx => ProviderStore.LoadAsync(tx, 1, TestDb.Ct))).AssertOk();
+		Assert.True(provider.SupportsTsig);
+	}
+
 	// or the activity would say nothing about the time before it was added (#181)
 	[Fact]
 	public async Task The_Versions_That_Are_There_Already_Are_Copied_Into_The_Activity()

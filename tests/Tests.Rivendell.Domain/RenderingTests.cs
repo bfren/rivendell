@@ -179,7 +179,7 @@ public class RenderingTests
 		Assert.DoesNotContain("com-key", blocks[2]);
 	}
 
-	// whoever controls the relay can forge an address, so a transfer must never depend on one alone (#41)
+	// whoever controls the relay can forge an address, so a transfer depends on one alone only if that was chosen (#41)
 	[Fact]
 	public void A_Provider_Without_A_Key_Can_Not_Copy_The_Zone()
 	{
@@ -189,6 +189,31 @@ public class RenderingTests
 		// Assert
 		Assert.Contains("allow-transfer {  };\n", result);
 		Assert.Contains("also-notify {  };\n", result);
+	}
+
+	// even a key left over from when it supported TSIG must not be asked for (#215)
+	[Theory]
+	[InlineData("")]
+	[InlineData("old-key")]
+	public void A_Provider_That_Does_Not_Support_TSIG_Is_Let_In_And_Notified_By_Address(string key)
+	{
+		// Arrange
+		var provider = FreeDns with
+		{
+			SupportsTsig = false,
+			TransferIps = [IPAddress.Parse("192.0.2.1"), IPAddress.Parse("192.0.2.2")],
+			NotifyIps = [IPAddress.Parse("192.0.2.3")],
+		};
+		var chosen = key.Length > 0 ? Use(provider, key) : new(provider, TsigKey.NotMade);
+
+		// Act
+		var result = ZonesConf.Render([With() with { Providers = [Use(Hetzner), chosen] }], new("/bind"));
+
+		// Assert
+		Assert.Contains("allow-transfer { key \"hetzner-xfr\"; 192.0.2.1; 192.0.2.2; };\n", result);
+		Assert.Contains("213.133.100.103 key \"hetzner-xfr\"; 192.0.2.3; };\n", result);
+		Assert.DoesNotContain("old-key", result);
+		Assert.DoesNotContain("has no secret", result);
 	}
 
 	// BIND refuses the whole configuration if it names a key that isn't defined, and then every later change too (#69)

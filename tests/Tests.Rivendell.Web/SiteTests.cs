@@ -727,7 +727,8 @@ public sealed class SiteTests : IAsyncLifetime
 	public void A_Notice_Links_To_The_Steps_For_Its_Provider()
 	{
 		// Arrange
-		var setup = new ProviderSetup("provider-2", "Hetzner", "See", false, M.None, [], new("Make a new key", "/key"));
+		var setup = new ProviderSetup(
+			"provider-2", "Hetzner", "See", false, M.None, M.None, [], new PageLink("Make a new key", "/key"));
 		var notice = new PageLink("Hetzner needs setting up:", Links.Setup(1, setup.Id));
 		var zone = new ZonePage(
 			"example.com", "1", "1 hour", "Hetzner", Pending: false, new("Checked now", false, []), [notice], [], [],
@@ -750,7 +751,8 @@ public sealed class SiteTests : IAsyncLifetime
 	{
 		// Arrange
 		var setup = new ProviderSetup(
-			"provider-1", "Hetzner", upToDate ? M.None : "See", upToDate, M.None, [], new("Make a new key", "/key"));
+			"provider-1", "Hetzner", upToDate ? M.None : "See", upToDate, M.None, M.None, [],
+			new PageLink("Make a new key", "/key"));
 		var page = new SettingsPage(new("Settings", "/settings", "Save", "/", []), Pending: false, [setup]);
 
 		// Act
@@ -759,6 +761,48 @@ public sealed class SiteTests : IAsyncLifetime
 		// Assert
 		Assert.Equal(!upToDate, Regex.IsMatch(html, "<details[^>]* open>"));
 		Assert.Equal(upToDate, html.Contains("the provider is up to date"));
+	}
+
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public void A_Provider_Without_TSIG_Has_A_Warning_And_No_Link_To_Make_A_Key(bool supportsTsig)
+	{
+		// Arrange
+		var setup = new ProviderSetup(
+			"provider-1", "Mine", M.None, true, supportsTsig ? M.None : "It is less safe", M.None, [],
+			supportsTsig ? new PageLink("Make a new key", "/key") : M.None);
+		var page = new SettingsPage(new("Settings", "/settings", "Save", "/", []), Pending: false, [setup]);
+
+		// Act
+		var html = Assert.IsType<HtmlReply>(Reply.Html(Views.Settings(page, "ben")).AssertOk()).Content!;
+
+		// Assert
+		Assert.Equal(!supportsTsig, html.Contains("It is less safe"));
+		Assert.Equal(supportsTsig, html.Contains("href=\"/key\""));
+	}
+
+	// or unticking it would show no warning until it is saved (#215)
+	[Fact]
+	public async Task Unticking_TSIG_On_Either_Form_Loads_It_Again_With_A_Warning()
+	{
+		// Arrange
+		using var client = await StartAsync();
+		using var added = await client.PostAsync(
+			"/providers/new", Form(("kind", "Other"), ("name", "Mine"), ("nameservers", "ns1.example.net")), Ct);
+
+		foreach (var (url, query) in new[] { ("/providers/new", "kind=Other&"), ("/providers/1", "") })
+		{
+			// Act
+			var before = await client.GetStringAsync($"{url}?{query}", Ct);
+			var after = await client.GetStringAsync($"{url}?{query}name=Typed&tsig-asked=yes", Ct);
+
+			// Assert
+			Assert.Contains($"hx-get=\"{url}\"", before);
+			Assert.DoesNotContain("let in by its address alone", before);
+			Assert.Contains("let in by its address alone", after);
+			Assert.Contains("value=\"Typed\"", after);
+		}
 	}
 
 	[Fact]

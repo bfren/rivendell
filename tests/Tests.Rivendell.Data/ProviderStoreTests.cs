@@ -28,11 +28,30 @@ public class ProviderStoreTests
 		using var db = await TestDb.CreateAsync();
 		var saved = await SaveAsync(db, Hetzner with { Id = 0 });
 
-		var changed = saved with { Name = "Hetzner DNS", TransferIps = [], Kind = ProviderKind.HurricaneElectric };
+		var changed = saved with
+		{
+			Name = "Hetzner DNS",
+			TransferIps = [],
+			Kind = ProviderKind.HurricaneElectric,
+			SupportsTsig = false,
+		};
 		await SaveAsync(db, changed);
 
 		var all = (await db.ReadAsync(tx => ProviderStore.AllAsync(tx, TestDb.Ct))).AssertOk();
 		AssertSame(changed, Assert.Single(all));
+	}
+
+	[Fact]
+	public async Task Every_Known_Provider_Can_Be_Saved()
+	{
+		using var db = await TestDb.CreateAsync();
+
+		foreach (var known in KnownProviders.All)
+		{
+			var saved = await SaveAsync(db, known);
+			var loaded = await db.ReadAsync(tx => ProviderStore.LoadAsync(tx, saved.Id, TestDb.Ct));
+			AssertSame(known with { Id = saved.Id }, loaded.AssertOk());
+		}
 	}
 
 	[Fact]
@@ -77,7 +96,9 @@ public class ProviderStoreTests
 	// records compare an ImmutableArray by reference, so compare the lists by their items
 	private static void AssertSame(Provider expected, Provider actual)
 	{
-		Assert.Equal((expected.Id, expected.Name, expected.Kind), (actual.Id, actual.Name, actual.Kind));
+		Assert.Equal(
+			(expected.Id, expected.Name, expected.Kind, expected.SupportsTsig),
+			(actual.Id, actual.Name, actual.Kind, actual.SupportsTsig));
 		Assert.Equal(expected.NsNames, actual.NsNames);
 		Assert.Equal(expected.NsAddresses, actual.NsAddresses);
 		Assert.Equal(expected.TransferIps, actual.TransferIps);

@@ -262,6 +262,123 @@ public class ProviderSetupTests
 		Assert.Equal((shown, shown), (setup.Refusal is Some<string>, setup.Open));
 	}
 
+	// 1984's form has nothing but the zone and the primary (#215)
+	[Theory]
+	[InlineData(
+		"NineteenEightyFour",
+		"./rv provider 185.112.145.12,194.58.192.36,93.95.226.52,185.42.137.114,93.95.226.53",
+		"allow-transfer { 185.112.145.12; 194.58.192.36; 93.95.226.52; 185.42.137.114; 93.95.226.53; };",
+		"Zone", "Primary (master)")]
+	[InlineData(
+		"Afraid", "./rv provider 69.65.50.192,69.65.50.223", "allow-transfer { 69.65.50.192; };",
+		"Zone", "Primary (master)", "Port")]
+	public async Task A_Known_Provider_Without_TSIG_Has_A_Warning_And_No_Key(
+		string kind,
+		string command,
+		string letIn,
+		params string[] labels)
+	{
+		// Arrange
+		using var fixture = await PublishFixture.CreateAsync();
+		var form = ProviderPages.New(Values(("kind", kind)));
+		var (zone, chosen) = await AddWithAsync(fixture, kind);
+
+		// Act
+		var setup = (await ZoneForms.SettingsAsync(zone.Id, fixture.Editor, Ct)).AssertOk().Setups[0];
+		var edit = (await ProviderPages.EditAsync(chosen.Provider.Id, FormValues.Empty, fixture.Editor, Ct)).AssertOk();
+		var key = await ProviderSetups.KeyAsync(zone.Id, chosen.Provider.Id, fixture.Editor, Ct);
+		var newKey = await NewKeyAsync(fixture, zone, "a-key");
+
+		// Assert
+		Assert.Single(form.Fields); // nothing to fill in
+		Assert.All(
+			[form.Warning, edit.Warning, setup.Warning.AssertSome()],
+			x => Assert.Contains("by its address alone", x));
+		Assert.DoesNotContain(edit.Fields, x => x.Key == "supports-tsig"); // it is known not to
+		setup.KeyUrl.AssertNone();
+		Assert.Equal(command, setup.Steps[0].Values[0].Value);
+		Assert.Equal(
+			labels, Assert.Single(setup.Steps, x => x.Values.Any(v => v.Label == "Zone")).Values.Select(x => x.Label));
+		Assert.Contains(letIn, fixture.ConfText());
+		Assert.DoesNotContain("key \"", fixture.ConfText());
+		key.AssertFailure().AssertKind(FailureKind.NotFound);
+		newKey.AssertFailure().AssertKind(FailureKind.NotFound);
+	}
+
+	[Fact]
+	public async Task Another_Provider_Needs_A_Key_Unless_The_Box_Is_Unticked()
+	{
+		// Arrange
+		using var fixture = await PublishFixture.CreateAsync();
+		var (zone, chosen) = await AddWithAsync(fixture, "Other");
+		var id = chosen.Provider.Id;
+		(string, string)[] details =
+			[("name", "Mine"), ("nameservers", "ns.example.net"), ("transfer-ips", "192.0.2.53")];
+
+		// Act
+		var form = ProviderPages.New(Values(("kind", "Other")));
+		var before = (await ZoneForms.SettingsAsync(zone.Id, fixture.Editor, Ct)).AssertOk().Setups[0];
+		await ProviderPages.SaveAsync(id, Values([.. details, ("tsig-asked", "yes")]), fixture.Editor, Ct);
+		var after = (await ZoneForms.SettingsAsync(zone.Id, fixture.Editor, Ct)).AssertOk().Setups[0];
+		var edit = (await ProviderPages.EditAsync(id, FormValues.Empty, fixture.Editor, Ct)).AssertOk();
+
+		// Assert
+		Assert.True(form.Fields.Single(x => x.Key == "supports-tsig").Choices[0].Selected);
+		Assert.DoesNotContain("by its address alone", form.Warning);
+		before.Warning.AssertNone();
+		after.Warning.AssertSome();
+		Assert.False(edit.Fields.Single(x => x.Key == "supports-tsig").Choices[0].Selected);
+		Assert.Contains("allow-transfer { 192.0.2.53; };", fixture.ConfText());
+	}
+
+	// a key is more to set up, so it is worth knowing before one is chosen
+	[Fact]
+	public async Task Each_List_Of_Providers_Says_Which_Need_A_Key()
+	{
+		// Arrange
+		using var fixture = await PublishFixture.CreateAsync();
+		await ProviderPages.AddAsync(Values(("kind", "Hetzner")), fixture.Editor);
+		await ProviderPages.AddAsync(Values(("kind", "NineteenEightyFour")), fixture.Editor);
+
+		// Act
+		var form = (await ZoneForms.NewAsync(fixture.Editor, Ct)).AssertOk();
+		var list = (await ProviderPages.ViewAsync(fixture.Editor, Ct)).AssertOk();
+
+		// Assert
+		string[] expected = ["1984", "Hetzner (TSIG)"];
+		Assert.Equal(expected, form.Fields.Single(x => x.Key == "providers").Choices.Select(x => x.Label));
+		Assert.Equal(expected, list.Providers.Select(x => x.Name));
+	}
+
+	[Theory]
+	[InlineData(TransferOutcome.UnknownKey, "192.0.2.53", "old-key", "Remove the key there")]
+	[InlineData(TransferOutcome.Denied, "192.0.2.54", "", "from 192.0.2.54, which isn't one of its transfer addresses")]
+	public async Task The_Page_Says_Why_A_Provider_Without_TSIG_Was_Refused(
+		TransferOutcome outcome,
+		string from,
+		string key,
+		string expected)
+	{
+		// Arrange
+		using var fixture = await PublishFixture.CreateAsync();
+		await ProviderPages.AddAsync(
+			Values(
+				("kind", "Other"), ("name", "Mine"), ("nameservers", "ns.example.net"), ("tsig-asked", "yes"),
+				("transfer-ips", "192.0.2.53"), ("notify-ips", "192.0.2.54")),
+			fixture.Editor);
+		await AddZoneAsync(fixture);
+		var zone = Assert.Single((await fixture.Editor.Zones(Ct)).AssertOk());
+		var editor = WithLog(
+			fixture,
+			new(Now, IPAddress.Parse(from), key, outcome == TransferOutcome.Denied ? zone.Name : M.None, outcome));
+
+		// Act
+		var setup = (await ZoneForms.SettingsAsync(zone.Id, editor, Ct)).AssertOk().Setups[0];
+
+		// Assert
+		Assert.Contains(expected, setup.Refusal.AssertSome());
+	}
+
 	// both zones have the key that the provider had before #69
 	[Fact]
 	public async Task A_Wrong_Secret_For_A_Shared_Key_May_Be_About_Another_Zone()

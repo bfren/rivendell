@@ -181,6 +181,43 @@ public class TransferLogTests
 		result.AssertNone();
 	}
 
+	// with no key in the log, only the address tells one such provider from another (#215)
+	[Theory]
+	[InlineData("213.239.242.238", true)]
+	[InlineData("192.0.2.9", false)]
+	public void A_Copy_Without_A_Key_Counts_Only_From_A_Transfer_Address(string from, bool counts)
+	{
+		// Arrange
+		var chosen = new ZoneProvider(Hetzner with { SupportsTsig = false }, TsigKey.NotMade);
+		var copied = Copied
+			.Replace("/key hetzner-xfr", "", StringComparison.Ordinal)
+			.Replace("213.239.242.238", from, StringComparison.Ordinal);
+
+		// Act
+		var result = TransferLog.LastRefusal(
+			TransferLog.Parse($"{BadKey}\n{copied}"), ExampleCom, chosen, shared: true, current: false);
+
+		// Assert
+		Assert.Equal(counts, result is None);
+	}
+
+	[Theory]
+	[InlineData("213.239.242.238", false)] // BIND had not been told yet
+	[InlineData("213.133.100.103", true)]
+	public void Without_A_Key_A_Refusal_Means_The_Wrong_Address(string from, bool refused)
+	{
+		// Arrange
+		var chosen = new ZoneProvider(Hetzner with { SupportsTsig = false }, TsigKey.NotMade);
+		var line = Keyless.Replace("213.239.242.238", from, StringComparison.Ordinal);
+
+		// Act
+		var result = TransferLog.LastRefusal(
+			TransferLog.Parse(line), ExampleCom, chosen, shared: true, current: false);
+
+		// Assert
+		Assert.Equal(refused, result is Some<TransferEntry>);
+	}
+
 	private static Maybe<TransferEntry> Last(string[] lines, bool current = false, bool shared = false)
 	{
 		ImmutableArray<TransferEntry> entries = TransferLog.Parse(string.Join('\n', lines));
