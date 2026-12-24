@@ -148,11 +148,15 @@ public sealed class StatusLog(
 					.Select(row => (M.Wrap(zone.Name), row))),
 			];
 
-			// what is no longer there, such as a zone that was removed, is forgotten
+			// what is no longer there, such as a zone that was removed, is forgotten. Two rows can have one name, as a
+			// provider with no addresses has only its own: the first that is known counts, or the same key twice
+			// would throw at every look
 			var next = rows
+				.OrderBy(x => x.Row.Pill == NotKnown)
 				.FilterMap(x => (x.Row.Pill == NotKnown
 					? known.GetValueOrNone((x.Zone, x.Row.Name))
 					: x.Row.Pill.Meaning).Map(meaning => KeyValuePair.Create((x.Zone, x.Row.Name), meaning)))
+				.DistinctBy(x => x.Key)
 				.ToImmutableDictionary();
 
 			ImmutableArray<ActivityEntry> changes =

@@ -110,6 +110,27 @@ public class ActivityTests
 		Assert.Equal("Hetzner 192.0.2.53: out of date, was up to date", Assert.Single(saved).What);
 	}
 
+	// a provider with no addresses has a row with only its name, which can be that of another row. Two rows with one
+	// name once stopped every later look, for every zone
+	[Fact]
+	public async Task Two_Rows_Of_A_Zone_With_The_Same_Name_Do_Not_Stop_The_Log()
+	{
+		// Arrange
+		var zone = Example with { Providers = [Use(Hetzner with { Name = "Registrar", NsAddresses = [] })] };
+		var seen = Seen(Example.Serial) with { Registrar = R.Wrap(Hetzner.NsNames) };
+		var log = new StatusLog(
+			Deps(() => SystemFound.Nothing, () => seen) with { Zones = _ => R.Wrap<ImmutableArray<Zone>>([zone]).AsTask() },
+			(_, _) => R.True.AsTask());
+
+		// Act
+		(await log.CheckAsync(Ct)).AssertOk();
+		seen = seen with { Registrar = R.Wrap<ImmutableArray<DomainName>>([Name("ns.other.example")]) };
+		var result = await R.TryAsync(() => log.CheckAsync(Ct));
+
+		// Assert
+		result.AssertOk();
+	}
+
 	[Fact]
 	public async Task A_Change_That_Could_Not_Be_Saved_Is_Found_Again()
 	{

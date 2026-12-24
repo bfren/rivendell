@@ -147,7 +147,7 @@ public static class HistoryPages
 		from history in deps.History(zoneId, ct)
 		select RestoreForm(zone, content.Snapshot) with
 		{
-			// the newest is the current one, so this is what restoring would change
+			// the newest is the current one. It shows more than restoring changes, which the warning says
 			More = history.FirstOrNone().Map(x => new FormLink(
 				"Compare with the current version",
 				Links.Changes(zoneId, x.Id, snapshotId))),
@@ -188,8 +188,9 @@ public static class HistoryPages
 		{
 			Warning =
 				$"This replaces all the zone's records with those published {Time(snapshot)}. Only the records come " +
-				"back: the SOA settings, default TTL and providers stay as they are now. The serial goes " +
-				"up only if that changes the zone file. The current version stays in the history.",
+				"back: the SOA settings, default TTL and providers stay as they are now, even where the comparison " +
+				"shows that they differ. The serial goes up only if that changes the zone file. The current " +
+				"version stays in the history.",
 		};
 
 	// the form doesn't show the records, so each problem has to say which one it is about
