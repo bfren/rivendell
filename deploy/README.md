@@ -485,7 +485,8 @@ The steps are in the [main README](../README.md#upgrade).
 
 On each machine, `./rv upgrade` gets the new images first, so if that fails, nothing has changed. Then it stops
 Rivendell, backs up, replaces the files, starts the new version and checks it. Home stops before changing anything if the
-remote needs upgrading first. Either stops before it backs up, and starts the old version again, if alerts go to
+remote needs upgrading first. If the remote doesn't say which version it has, home asks you, and in a script you say so
+with `--remote-upgraded`. Either stops before it backs up, and starts the old version again, if alerts go to
 [a topic over plain HTTP](#a-topic-over-plain-http) that isn't allowed.
 
 It writes one line for each step, and all that Docker said if a step fails. `./rv upgrade VERSION --verbose` always

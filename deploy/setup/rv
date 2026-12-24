@@ -222,9 +222,11 @@ END
 # newer version than this one runs these, so its image must go on having 'images', 'backup' and 'upgrade'.
 upgrade() {
     to=
+    remote_upgraded=
     for each in "$@"; do
         case "$each" in
             --verbose) verbose=1 ;;
+            --remote-upgraded) remote_upgraded=1 ;;
             -*) stop "There is no option $each. Nothing has been changed." ;;
             *) to=${each#v} ;;
         esac
@@ -305,7 +307,7 @@ has_code() {
 }
 
 # Home connects as soon as it starts, so upgrading it last leaves nothing to wait for (#116). Just after the remote's
-# upgrade the tunnel can be down until home restarts, so no answer mustn't stop this
+# upgrade the tunnel can be down until home restarts, so if there is no answer, only whoever runs this can say (#199)
 remote_first() {
     # Asked with nc and not wget, which follows redirects: a remote that has been taken over could send the app's
     # container to another address at home (#166). It could also answer a byte at a time, or without end, so the time
@@ -322,8 +324,17 @@ remote_first() {
     # could answer with anything, such as escape sequences for the terminal (#152), and anything else is no answer
     elif ! has_code "$status" 200 || ! printf '%s\n' "$found" \
         | LC_ALL=C grep -Eqx '[0-9]{1,5}(\.[0-9]{1,5}){2}(-[0-9A-Za-z.]{1,30})?'; then
-        echo "note:    the remote didn't say which version it has. If you haven't upgraded it yet, do that next."
-        return 0
+        [ -z "$remote_upgraded" ] || return 0
+        echo "The remote didn't say which version it has. That is normal for a few minutes after upgrading it."
+        if [ -t 0 ] && [ -t 1 ]; then
+            printf 'Have you already upgraded the remote to %s? [y/N] ' "$1"
+            read -r reply
+            case "$reply" in [Yy]*) return 0 ;; esac
+        fi
+        stop "You need to upgrade the remote first. Run this there, and then here again:
+    ./rv upgrade $1
+If you have already done that, add --remote-upgraded here.
+Nothing has been changed."
     elif [ "$(printf '%s\n' "$found" "$1" | sort -V | head -n 1)" = "$1" ]; then
         return 0
     fi

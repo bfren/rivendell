@@ -704,14 +704,19 @@ rm docker-compose.override.yml
     $told = Invoke-In 'check-home' 'cd /data/rivendell; ./rv upgrade 99.0.0 2>&1 || true'
     Invoke-In 'check-remote' "$relay mv /srv/version /srv/address/version" | Out-Null
     Assert-That 'and an answer that is not a version is never printed' `
-        ($told -notmatch "`e" -and $told -notmatch '0\.0\.1' -and $told -match "the remote didn't say which version it has" -and
-        $told -match 'There is no version 99\.0\.0') $told
-    # the tunnel can be down just after the remote is upgraded, so home must go on. It stops at the version, which isn't there
+        ($told -notmatch "`e" -and $told -notmatch '0\.0\.1' -and $told -match "The remote didn't say which version it has" -and
+        $told -match 'Nothing has been changed') $told
+    # the tunnel can be down just after the remote is upgraded, so home must go on if it is told that it has been, and only
+    # then (#199). It stops at the version, which isn't there
     Invoke-In 'check-remote' 'cd /data/rivendell && docker compose stop' | Out-Null
     $told = Invoke-In 'check-home' 'cd /data/rivendell; ./rv upgrade 0.0.0 2>&1 || true'
+    $sure = Invoke-In 'check-home' 'cd /data/rivendell; ./rv upgrade 0.0.0 --remote-upgraded 2>&1 || true'
     Invoke-In 'check-remote' 'cd /data/rivendell && docker compose up -d --no-build --wait' | Out-Null
-    Assert-That 'but home goes on if the remote does not answer' `
-        ($told -match "the remote didn't say which version it has" -and $told -match 'There is no version 0\.0\.0') $told
+    Assert-That 'nor if the remote does not answer' `
+        ($told -match 'You need to upgrade the remote first' -and $told -match 'add --remote-upgraded' -and
+        $told -match 'Nothing has been changed' -and $told -notmatch 'There is no version') $told
+    Assert-That 'unless it is told that the remote has been upgraded' `
+        ($sure -match 'There is no version 0\.0\.0' -and $sure -notmatch 'upgrade the remote first') $sure
     # what Docker says about each container, and a line of the difference in docker-compose.yml
     $loud = 'Container rivendell|(?m)^-# mine'
     # Before this version plain http needed no leave, and this one doesn't start without it, which on the remote cuts
@@ -723,7 +728,7 @@ rm docker-compose.override.yml
 cd /data/rivendell
 printf 'services:\n  ${service}:\n    environment:\n      - $setting=true\n' > docker-compose.override.yml
 sed -i 's/^NTFY_ALLOW_HTTP=.*/NTFY_ALLOW_HTTP=false/' .env
-$running; ./rv upgrade $version 2>&1 || true; $running
+$running; ./rv upgrade $version --remote-upgraded 2>&1 || true; $running
 ls -A
 sed -i 's/^NTFY_ALLOW_HTTP=.*/NTFY_ALLOW_HTTP=true/' .env
 rm docker-compose.override.yml
@@ -739,10 +744,10 @@ rm docker-compose.override.yml
     foreach ($name in 'remote', 'home') {
         # the images are there already, so it uses those and not published ones
         $mine = "cd /data/rivendell; echo '# mine' >> docker-compose.yml"
-        $told = Invoke-In "check-$name" "$mine; ./rv upgrade $version --verbose 2>&1 || true"
+        $told = Invoke-In "check-$name" "$mine; ./rv upgrade $version --remote-upgraded --verbose 2>&1 || true"
         Assert-That "$name shows everything if it is asked to" `
             ($told -cmatch 'Container rivendell' -and $told -cmatch '(?m)^-# mine') $told
-        $told = Invoke-In "check-$name" "$mine; ./rv upgrade $version 2>&1 || true; ls -A backups/*"
+        $told = Invoke-In "check-$name" "$mine; ./rv upgrade $version --remote-upgraded 2>&1 || true; ls -A backups/*"
         $missing = 'Stopping Rivendell', 'Backing up', 'Replacing the files', "Starting $version" |
             Where-Object { $told -notmatch "(?m)^$([regex]::Escape($_))\.\.\. done$" }
         Assert-That "but $name is quiet otherwise, with a line for each step" ($told -cnotmatch $loud -and -not $missing) $told
