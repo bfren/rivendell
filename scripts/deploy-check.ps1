@@ -434,6 +434,10 @@ sed -i 's|^NTFY_TOKEN=.*|NTFY_TOKEN=x|' /data/named/.env
 docker run --rm -v /data/named:/rivendell $setupImage check 2>&1 || true
 docker run --rm -v /data/named:/rivendell $setupImage backup 2>&1 || echo 'backup refused'
 [ -e /data/named/backups ] || echo 'no backups'
+echo '# mine' >> /data/named/docker-compose.yml
+docker run --rm -v /data/named:/rivendell $setupImage upgrade 2>&1 || echo 'upgrade refused'
+tail -n 1 /data/named/docker-compose.yml
+sed -i '/^# mine/d' /data/named/docker-compose.yml
 echo '== allowed'
 echo 'NTFY_ALLOW_HTTP="true" # by hand' >> /data/named/.env
 docker run --rm -v /data/named:/rivendell $setupImage check 2>&1 || true
@@ -445,6 +449,10 @@ docker run --rm -v /data/named:/rivendell $setupImage check 2>&1 || true
         $plain -match 'NTFY_ALLOW_HTTP=true' -and $plain -notmatch 'ntfy.invalid') $plain
     Assert-That 'and an upgrade would stop before it backs anything up' `
         ($plain -match 'Nothing has been backed up or changed' -and $plain -match 'backup refused' -and $plain -match 'no backups') $plain
+    # run by hand, 'upgrade' comes before rv's backup, and rv would then start a version that doesn't start
+    Assert-That 'nor does the image replace a file when its upgrade is run by hand' `
+        ($plain -match 'Nothing has been changed\.' -and $plain -match 'upgrade refused' -and $plain -match '(?m)^# mine$' -and
+        $plain -notmatch 'Replaced') $plain
     Assert-That 'but not once it is allowed, even by hand, which check notes' `
         ($allowed -notmatch 'not an https address' -and $allowed -match '(?m)^note:    NTFY_ALLOW_HTTP is on') $allowed
     Assert-That 'home can be set up with nowhere to send alerts' ($found -match 'This machine will send no alerts') $found
@@ -469,11 +477,29 @@ sed -i -e 's|^NTFY_URL=.*|NTFY_URL=HTTP://ntfy.invalid/x|' -e 's/^NTFY_ALLOW_HTT
 `$quiet check 2>&1
 `$quiet backup 2>&1 || echo 'backup refused'
 [ -e /data/quiet/backups ] || echo 'no backups'
+echo '# mine' >> /data/quiet/docker-compose.yml
+`$quiet upgrade 2>&1 || echo 'upgrade refused'
+tail -n 1 /data/quiet/docker-compose.yml
+echo '== quoted'
+sed -i -e 's|^NTFY_URL=.*|NTFY_URL="https://ntfy.invalid/x" # mine|' -e "s|^NTFY_TOKEN=.*|NTFY_TOKEN='tk\`$abc'|" /data/quiet/.env
+md5sum /data/quiet/.env
+`$quiet remote 2>&1
+md5sum /data/quiet/.env
+grep '^NTFY_TOKEN' /data/quiet/.env
+`$quiet check 2>&1
 "@
-    $found, $plain = $found -split '== plain http'
+    $found, $plain, $quoted = $found -split '== plain http|== quoted'
+    # Compose takes the quotes off, and without them it would read the $ in the token as its own
+    $sums = [regex]::Matches($quoted, '(?m)^[0-9a-f]{32}') | ForEach-Object Value
+    Assert-That 'the remote keeps a topic and token that were quoted by hand as they are, and reads them as Compose does' `
+        ($sums.Count -eq 2 -and $sums[0] -eq $sums[1] -and $quoted -match "(?m)^NTFY_TOKEN='tk\`$abc'$" -and
+        $quoted -notmatch 'PROBLEM: NTFY') $quoted
     Assert-That 'the remote finds a topic over plain http too, and would stop an upgrade' `
         ($plain -match 'PROBLEM: NTFY_URL in .env is not an https address' -and $plain -match 'Nothing has been backed up or changed' -and
         $plain -match 'backup refused' -and $plain -match 'no backups' -and $plain -notmatch 'note:    NTFY_ALLOW_HTTP') $plain
+    Assert-That 'nor does it replace a file there when its upgrade is run by hand' `
+        ($plain -match 'Nothing has been changed\.' -and $plain -match 'upgrade refused' -and $plain -match '(?m)^# mine$' -and
+        $plain -notmatch 'Replaced') $plain
     Assert-That 'the remote can be set up with nowhere to send alerts either' `
         ($found -match 'This machine will send no alerts' -and $found -match 'ok:      the files are right' -and
         $found -match '(?m)^note:    no alerts are set up' -and $found -notmatch 'warning:') $found
