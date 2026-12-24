@@ -26,6 +26,8 @@
     <None Include="..\..\deploy\setup\setup.nu" Link="deploy\setup\setup.nu" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\deploy\relay\.env.example" Link="deploy\relay\.env.example" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\deploy\relay\docker-compose.yml" Link="deploy\relay\docker-compose.yml" CopyToOutputDirectory="PreserveNewest" />
+    <!-- its limit is compared with BIND's (#151) -->
+    <None Include="..\..\deploy\relay\relay\etc\rivendell\rivendell.nft" Link="deploy\relay\rivendell.nft" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

@@ -28,6 +28,9 @@ internal static class Site
 		services.AddHostedService(x => new DdnsService(
 			composition.DdnsDeps,
 			x.GetRequiredService<ILogger<DdnsService>>()));
+		services.AddHostedService(x => new HeartbeatService(
+			composition.HeartbeatDeps,
+			x.GetRequiredService<ILogger<HeartbeatService>>()));
 		services.AddHostedService(x => new AlerterService(
 			composition.Alerter,
 			x.GetRequiredService<ILogger<AlerterService>>()));

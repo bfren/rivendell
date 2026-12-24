@@ -37,6 +37,16 @@ public sealed record AddZone(Zone Zone, string Reason) : PublishRequest;
 public sealed record EditZone(long ZoneId, Func<Zone, Result<Zone>> Apply, string Reason) : PublishRequest;
 
 /// <summary>
+/// Publish a zone as it is with a new serial, so that a provider that has stopped checking it shows as out of date.
+/// </summary>
+/// <param name="ZoneId">The zone's ID.</param>
+/// <param name="Serial">
+/// The serial that is too old. If the zone has another when its turn comes, a change has already given it a new one,
+/// and nothing is published.
+/// </param>
+public sealed record RaiseSerial(long ZoneId, uint Serial) : PublishRequest;
+
+/// <summary>
 /// Remove a zone, with its history. Its delegation must have gone from the registrar first.
 /// </summary>
 /// <param name="ZoneId">The zone's ID.</param>
@@ -79,6 +89,9 @@ public static class PublishReason
 
 	/// <summary>A provider that serves it changed.</summary>
 	public const string Provider = "provider";
+
+	/// <summary>Nothing changed, but it had gone too long without a new serial (#151).</summary>
+	public const string Heartbeat = "heartbeat";
 }
 
 /// <summary>
@@ -309,6 +322,13 @@ public static class Publish
 				from edited in Edit(old, edit).AsTask()
 				from zone in WithStoredProvidersAsync(tx, edited, deps, ct)
 				from saved in PutAsync(tx, [(old, zone)], edit.Reason, deps, swaps, ct)
+				select saved,
+			RaiseSerial raise => // with no old version to compare, the zone is always published
+				from zone in ZoneStore.LoadAsync(tx, raise.ZoneId, ct)
+				from saved in zone.Serial == raise.Serial
+					? PutAsync(tx, [(M.None, zone)], PublishReason.Heartbeat, deps, swaps, ct)
+					: R.Wrap(new Saved([zone], [], Removed: false, NewConf: false, ToFinish: [], ToReconfigure: []))
+						.AsTask()
 				select saved,
 			RemoveZone remove =>
 				from zone in ZoneStore.LoadAsync(tx, remove.ZoneId, ct)

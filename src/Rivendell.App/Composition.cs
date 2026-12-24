@@ -22,6 +22,7 @@ public sealed class Composition
 		StatusDeps = Deps.ForStatus(settings, SystemChecker, Checker);
 		Publisher = new(Deps.ForPublish(settings, Checker));
 		DdnsDeps = Deps.ForDdns(settings, Publisher, SystemChecker);
+		HeartbeatDeps = Deps.ForHeartbeat(settings, Publisher);
 		EditorDeps = Deps.ForEditor(settings, Publisher, Checker);
 		Alerter = settings.Ntfy.Map(x => new Alerter(Deps.ForAlerts(settings, x, Checker)));
 	}
@@ -50,6 +51,11 @@ public sealed class Composition
 	/// Gets the dependencies of <see cref="Ddns"/>.
 	/// </summary>
 	public DdnsDeps DdnsDeps { get; }
+
+	/// <summary>
+	/// Gets the dependencies of <see cref="Heartbeat"/>.
+	/// </summary>
+	public HeartbeatDeps HeartbeatDeps { get; }
 
 	/// <summary>
 	/// Gets the dependencies of the zone, record and provider pages.
