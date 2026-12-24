@@ -31,7 +31,7 @@ public sealed record StatusRow(string Name, StatusPill Pill, ImmutableArray<stri
 /// </summary>
 /// <param name="Checked">When it was last checked.</param>
 /// <param name="UpToDate">Whether every row is green.</param>
-/// <param name="Rows">Home BIND, then each provider's nameservers, then the registrar.</param>
+/// <param name="Rows">Home BIND, then the registrar, then each provider's nameservers.</param>
 public sealed record StatusCard(string Checked, bool UpToDate, ImmutableArray<StatusRow> Rows);
 
 /// <summary>
