@@ -114,6 +114,9 @@ internal static partial class Views
 	[Template("open-link")]
 	private static partial Html OpenLink(string css, string url, string label, string place);
 
+	[Template("pager")]
+	private static partial Html PageLinks(Pager pager);
+
 	[Template("pill")]
 	private static partial Html Pill(StatusPill pill);
 

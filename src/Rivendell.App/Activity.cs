@@ -14,8 +14,8 @@ namespace Rivendell.App;
 /// View model for the activity page.
 /// </summary>
 /// <param name="Rows">What happened, newest first.</param>
-/// <param name="Limit">How many rows are shown at most.</param>
-public sealed record ActivityPage(ImmutableArray<ActivityRow> Rows, int Limit);
+/// <param name="Pager">The pages before and after this one.</param>
+public sealed record ActivityPage(ImmutableArray<ActivityRow> Rows, Pager Pager);
 
 /// <summary>
 /// One thing that happened.
@@ -33,27 +33,22 @@ public sealed record ActivityRow(string Time, string Zone, Maybe<string> ZoneUrl
 /// </summary>
 public static class GetActivity
 {
-	// shortcut: only the latest are shown and nothing is ever deleted, upgrade to pages and a limit on age if the
-	// table grows past a few thousand rows (#181)
+	// shortcut: nothing is ever deleted, add a limit on age if the table grows too large to page through (#181)
 
 	/// <summary>
-	/// How many entries the page shows.
+	/// Return one page of what happened.
 	/// </summary>
-	public const int Limit =
-		200;
-
-	/// <summary>
-	/// Return what the activity page shows.
-	/// </summary>
+	/// <param name="page">Which page, from 1. Anything less is the first.</param>
 	/// <param name="deps">Effects to call.</param>
 	/// <param name="ct">Cancellation token.</param>
 	/// <returns>The view model, or a failure if the entries or the zones can't be read.</returns>
-	public static Task<Result<ActivityPage>> HandleAsync(StatusDeps deps, CancellationToken ct) =>
-		from entries in deps.Activity(ct)
+	public static Task<Result<ActivityPage>> HandleAsync(int page, StatusDeps deps, CancellationToken ct) =>
+		// one more than it shows, to see whether there is another page
+		from entries in deps.Activity(Pager.Skip(page), Pager.Size + 1, ct)
 		from zones in deps.Zones(ct)
 		select new ActivityPage(
 			[
-				.. entries.Select(x => new ActivityRow(
+				.. entries.Take(Pager.Size).Select(x => new ActivityRow(
 					x.At.ToString("u", F.DisplayCulture),
 					x.Zone.Map(ZonePages.Display).UnwrapOr(""),
 					x.Zone
@@ -61,7 +56,7 @@ public static class GetActivity
 						.Map(zone => Links.Zone(zone.Id, "/history")),
 					x.What)),
 			],
-			Limit);
+			Pager.For(Links.Activity, page, entries.Length > Pager.Size));
 
 	/// <summary>
 	/// Return the entry for a new version of a zone.

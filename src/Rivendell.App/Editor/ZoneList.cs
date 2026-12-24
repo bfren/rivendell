@@ -11,11 +11,13 @@ namespace Rivendell.App;
 /// <summary>
 /// View model for the list of zones.
 /// </summary>
-/// <param name="Zones">The zones, in order of name.</param>
+/// <param name="Zones">One page of the zones, in order of name.</param>
+/// <param name="Pager">The pages before and after this one.</param>
 /// <param name="Removed">The names of zones that have been removed, but that BIND still has.</param>
 /// <param name="Empty">What to show in place of the list, if there are no zones.</param>
 public sealed record ZoneListModel(
 	ImmutableArray<ZoneListRow> Zones,
+	Pager Pager,
 	ImmutableArray<string> Removed,
 	Maybe<EmptyList> Empty);
 
@@ -40,24 +42,27 @@ public sealed record ZoneListRow(
 public static class ZoneList
 {
 	/// <summary>
-	/// Return the list.
+	/// Return one page of the list.
 	/// </summary>
+	/// <param name="page">Which page, from 1. Anything less is the first.</param>
 	/// <param name="deps">Effects to call.</param>
 	/// <param name="ct">Cancellation token.</param>
 	/// <returns>The view model, or a failure if the database can't be read.</returns>
-	public static Task<Result<ZoneListModel>> ViewAsync(EditorDeps deps, CancellationToken ct) =>
+	public static Task<Result<ZoneListModel>> ViewAsync(int page, EditorDeps deps, CancellationToken ct) =>
 		from zones in deps.Zones(ct)
 		from pending in deps.Pending(ct)
 		from providers in deps.Providers(ct)
+		let skip = (int)Math.Min(Pager.Skip(page), zones.Length)
 		select new ZoneListModel(
 			[
-				.. zones.Select(x => new ZoneListRow(
+				.. zones.Skip(skip).Take(Pager.Size).Select(x => new ZoneListRow(
 					ZonePages.Display(x.Name),
 					Links.Zone(x.Id),
 					Form.Text(x.Serial),
 					StatusView.Pills(x, deps.Seen(x.Id)),
 					pending.Contains(x.Name))),
 			],
+			Pager.For(Links.Zones, page, zones.Length - skip > Pager.Size),
 			[.. pending.Except(zones.Select(x => x.Name)).Select(ZonePages.Display)],
 			Empty(zones, providers));
 

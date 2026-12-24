@@ -641,9 +641,36 @@ public class EditorTests
 			// Assert
 			Assert.False(before.Pending);
 			Assert.True((await ZonePages.ViewAsync(kept.Id, fixture.Editor, Ct)).AssertOk().Pending);
-			var list = (await ZoneList.ViewAsync(fixture.Editor, Ct)).AssertOk();
+			var list = (await ZoneList.ViewAsync(1, fixture.Editor, Ct)).AssertOk();
 			Assert.True(Assert.Single(list.Zones).Pending);
 			Assert.Equal(["example.org"], list.Removed);
+		}
+
+		[Fact]
+		public async Task Zones_Are_In_Pages_Of_50_And_One_On_Another_Page_Is_Not_Shown_As_Removed()
+		{
+			// Arrange
+			using var fixture = await PublishFixture.CreateAsync();
+			var zone = await fixture.AddAsync();
+			var zones = Enumerable.Range(0, 51)
+				.Select(x => zone with { Name = DomainName.Parse($"zone{x:D2}.example").AssertOk() })
+				.ToImmutableArray();
+			var editor = fixture.Editor with
+			{
+				Zones = _ => R.Wrap(zones).AsTask(),
+				Pending = _ => R.Wrap(ImmutableArray.Create(zones[50].Name)).AsTask(),
+			};
+
+			// Act
+			var first = (await ZoneList.ViewAsync(1, editor, Ct)).AssertOk();
+			var second = (await ZoneList.ViewAsync(2, editor, Ct)).AssertOk();
+
+			// Assert
+			Assert.Equal(zones[..50].Select(x => ZonePages.Display(x.Name)), first.Zones.Select(x => x.Name));
+			Assert.Equal(new(1, M.None, "/?page=2"), first.Pager);
+			Assert.Empty(first.Removed);
+			Assert.Equal(("zone50.example", true), (Assert.Single(second.Zones).Name, second.Zones[0].Pending));
+			Assert.Equal(new(2, "/", M.None), second.Pager);
 		}
 
 		[Fact]
@@ -653,11 +680,11 @@ public class EditorTests
 			using var fixture = await PublishFixture.CreateAsync();
 
 			// Act
-			var noProviders = (await ZoneList.ViewAsync(fixture.Editor, Ct)).AssertOk();
+			var noProviders = (await ZoneList.ViewAsync(1, fixture.Editor, Ct)).AssertOk();
 			Url(await ProviderPages.AddAsync(ProviderValues("Hetzner", "ns1.first-ns.de"), fixture.Editor));
-			var noZones = (await ZoneList.ViewAsync(fixture.Editor, Ct)).AssertOk();
+			var noZones = (await ZoneList.ViewAsync(1, fixture.Editor, Ct)).AssertOk();
 			await fixture.AddAsync();
-			var one = (await ZoneList.ViewAsync(fixture.Editor, Ct)).AssertOk();
+			var one = (await ZoneList.ViewAsync(1, fixture.Editor, Ct)).AssertOk();
 
 			// Assert
 			Assert.Equal(["/providers/new"], noProviders.Empty.AssertSome().Actions.Select(x => x.Url));
@@ -754,7 +781,7 @@ public class EditorTests
 			var ids = (await fixture.HistoryAsync(zone.Id)).Select(x => x.Id).ToList();
 
 			// Act
-			var page = (await HistoryPages.ViewAsync(zone.Id, fixture.Editor, Ct)).AssertOk();
+			var page = (await HistoryPages.ViewAsync(zone.Id, 1, fixture.Editor, Ct)).AssertOk();
 
 			// Assert
 			const string Time = "2026-12-19 12:00:00Z";
@@ -777,6 +804,35 @@ public class EditorTests
 						M.None),
 				],
 				page.Versions);
+		}
+
+		// only the newest of all is the current one, and the last on a page is compared with the first of the next
+		[Fact]
+		public async Task Versions_Are_In_Pages_Of_50()
+		{
+			// Arrange
+			using var fixture = await PublishFixture.CreateAsync();
+			var zone = await fixture.AddAsync();
+			var versions = Enumerable.Range(1, 51)
+				.Select(x => new Snapshot(52 - x, zone.Id, (uint)(52 - x), Now, "edit"))
+				.ToImmutableArray();
+			var editor = fixture.Editor with { History = (_, _) => R.Wrap(versions).AsTask() };
+			var url = $"/zones/{zone.Id}/history";
+
+			// Act
+			var first = (await HistoryPages.ViewAsync(zone.Id, 1, editor, Ct)).AssertOk();
+			var second = (await HistoryPages.ViewAsync(zone.Id, 2, editor, Ct)).AssertOk();
+			var beyond = (await HistoryPages.ViewAsync(zone.Id, int.MaxValue, editor, Ct)).AssertOk();
+
+			// Assert
+			Assert.Equal(50, first.Versions.Length);
+			Assert.Equal(new(1, M.None, $"{url}?page=2"), first.Pager);
+			Assert.Equal($"{url}/2/changes/1", first.Versions[^1].ChangesUrl.AssertSome());
+			Assert.Equal(new(2, url, M.None), second.Pager);
+			var last = Assert.Single(second.Versions);
+			Assert.Equal(("1", $"{url}/1/restore"), (last.Serial, last.RestoreUrl.AssertSome()));
+			last.ChangesUrl.AssertNone();
+			Assert.Empty(beyond.Versions);
 		}
 
 		[Fact]
@@ -859,7 +915,7 @@ public class EditorTests
 			// Act
 			Url(await HistoryPages.RestoreAsync(zone.Id, await FirstAsync(fixture, zone), fixture.Editor, Ct));
 			var restored = await fixture.LoadAsync(zone.Id);
-			var page = (await HistoryPages.ViewAsync(zone.Id, fixture.Editor, Ct)).AssertOk();
+			var page = (await HistoryPages.ViewAsync(zone.Id, 1, fixture.Editor, Ct)).AssertOk();
 			Url(await HistoryPages.RestoreAsync(zone.Id, commented.Id, fixture.Editor, Ct));
 			var undone = await fixture.LoadAsync(zone.Id);
 

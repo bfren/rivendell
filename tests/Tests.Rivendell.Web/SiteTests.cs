@@ -783,6 +783,37 @@ public sealed class SiteTests : IAsyncLifetime
 					Regex.Matches(page, "class=\"btn[^\"]*\" href=\"([^\"]+)\"").Select(x => x.Groups[1].Value)));
 	}
 
+	[Fact]
+	public async Task Each_List_With_Pages_Shows_The_One_In_The_Address()
+	{
+		// Arrange
+		using var client = await StartAsync();
+		var zone = await SaveZoneAsync();
+		var history = $"/zones/{zone.Id}/history";
+
+		// Act
+		var first = new[]
+		{
+			await client.GetStringAsync("/activity", Ct), await client.GetStringAsync(history, Ct),
+			await client.GetStringAsync("/", Ct),
+		};
+		var second = new[]
+		{
+			await client.GetStringAsync("/activity?page=2", Ct), await client.GetStringAsync($"{history}?page=2", Ct),
+			await client.GetStringAsync("/?page=2", Ct),
+		};
+		using var wrong = await client.GetAsync("/activity?page=x", Ct);
+
+		// Assert: there is too little here for a second page, so only it has a link, back to the first
+		Assert.All(first, x => Assert.DoesNotContain("card-footer", x));
+		Assert.All(second, x => Assert.Contains("Page 2", x));
+		Assert.Contains("href=\"/activity\">Previous</a>", second[0]);
+		Assert.Contains($"href=\"{history}\">Previous</a>", second[1]);
+		Assert.Contains("href=\"/\">Previous</a>", second[2]);
+		Assert.All(second, x => Assert.DoesNotContain(">Next</a>", x));
+		Assert.Equal(HttpStatusCode.BadRequest, wrong.StatusCode);
+	}
+
 	[Theory]
 	[InlineData("/zones/1")]
 	[InlineData("/zones/x")]
