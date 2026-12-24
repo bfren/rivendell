@@ -2,7 +2,7 @@
 
 This has only what no single file can say: the shape of the whole, why it is safe, and what was left out. How something works is in the code, and the reason for a detail is in a comment beside it. Plans are [issues](https://github.com/bfren/rivendell/issues).
 
-Rivendell is a small, self-hosted web interface for managing authoritative DNS zones. The zones live on a **hidden primary** BIND server on the home network. They are served to the world only by external secondary providers: Hetzner and Hurricane Electric. Those reach home through a public relay that forwards packets and holds no DNS data of its own. The relay runs on any machine with a public IPv4 address, called **the remote** here.
+Rivendell is a small, self-hosted web interface for managing authoritative DNS zones. The zones live on a **hidden primary** BIND server on the home network. They are served to the world only by external secondary providers, such as Hetzner and Hurricane Electric. Those reach home through a public relay that forwards packets and holds no DNS data of its own. The relay runs on any machine with a public IPv4 address, called **the remote** here.
 
 Like the Hidden Valley, the source of truth is never visible from outside. Only its messengers are.
 
@@ -64,7 +64,7 @@ The providers believe that their primary is the remote. Every packet they send t
 **The remote is the machine most likely to be taken over,** because it is public. Whoever controls it holds its tunnel key, and can forge the providers' addresses inside the tunnel. So:
 
 - **The tunnel reaches nothing at home but BIND, on port 5353.** WireGuard, BIND and the app share one container network of their own, with a firewall, and nothing is published on the home host. The app listens in the same network, so the firewall is needed even so.
-- **Every provider must use a TSIG key.** Without one, the remote could copy a zone, or send a provider a false one and so change any record. With one, it can only delay or drop traffic. 1984 has no TSIG, and may be let in for signed zones later ([#126](https://github.com/bfren/rivendell/issues/126)).
+- **A provider uses a TSIG key if it can.** With one, the remote can only delay or drop traffic. Without one, it could copy a zone, or send the provider a false one and so change any record. Few providers support TSIG, so one that doesn't can be let in by its address alone, and Rivendell warns about it ([#215](https://github.com/bfren/rivendell/issues/215)).
 - **A key belongs to one zone at one provider,** so a secret that leaks affects only that. The app makes the keys, and keeps them in the database, so that one transaction covers a zone and its key ([#69](https://github.com/bfren/rivendell/issues/69)). The rndc, WireGuard and DNSSEC keys are never in it.
 - **The remote decides which address DDNS publishes,** because home asks it, inside the tunnel. It could send visitors elsewhere, but [CAA records](../deploy/README.md#certificates-for-ddns-names) stop it getting certificates for those names.
 
@@ -79,7 +79,7 @@ The providers believe that their primary is the remote. Every packet they send t
 | Home is down | No changes or DDNS. The providers go on serving for up to 28 days (SOA expire). | The relay sends an alert, if it has been told where to |
 | Home's address changes | The tunnel starts again from home, and DDNS publishes the new address. The providers notice nothing. | Nothing |
 | The remote is down | As for home being down | It holds no state, so set it up again |
-| The remote is taken over | Updates can be stopped, and the address of DDNS records chosen. Nothing else (see above). | Set it up again with new WireGuard keys, and check the DDNS records |
+| The remote is taken over | Updates can be stopped, and the address of DDNS records chosen. At a provider without TSIG, zones can be copied and any record changed. Nothing else (see above). | Set it up again with new WireGuard keys, and check the DDNS records and what providers without TSIG serve |
 | Bad data is published | BIND's checker stops mistakes in syntax, but not in meaning | Restore an earlier version from History |
 | A provider is out of date or down | The others answer. Rivendell sends an alert if one is out of date, or a nameserver of one hasn't answered, for 4 hours | If it lasts, remove its nameservers at the registrar |
 | A provider changes the addresses it transfers from | The remote drops its transfers, and Rivendell sends an alert that it is out of date | Change the provider in Rivendell, and `SECONDARIES` on the remote |

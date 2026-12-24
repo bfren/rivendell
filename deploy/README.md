@@ -170,8 +170,12 @@ One provider is enough to try Rivendell, but use two for a domain that matters, 
 
 **Rivendell, in your browser:**
 
-1. Under **Providers**, add Hetzner, Hurricane Electric or both. There is nothing to fill in for them. For any other,
-   which must support TSIG, choose **Other** and enter its nameservers and addresses.
+1. Under **Providers**, add Hetzner, Hurricane Electric or both. There is nothing to fill in for them. For one that
+   isn't listed, choose **Other** and enter its nameservers and addresses.
+
+   1984 and FreeDNS (afraid.org) are listed too, but they don't support TSIG, the key that proves who is asking.
+   **They are less safe:** if someone takes over the remote, they could copy your zones, or send the provider false ones
+   and so change any record. The same goes for any other provider that you set to not support TSIG.
 2. Under **Zones**, add your domain, and tick the providers for it. If the domain is in use, use **Import a zone**
    instead, to bring in its records.
 3. On the zone's page, open **Settings**. Under the settings are steps for each provider, with what to paste at its
