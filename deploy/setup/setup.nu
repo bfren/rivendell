@@ -10,6 +10,7 @@ const env_file = "/rivendell/.env"
 const zones_conf = "/rivendell/v/bind/zones.conf"
 const compose = "/rivendell/docker-compose.yml"
 const backups = "/rivendell/backups"
+const ntfy_keys = [NTFY_URL NTFY_TOKEN]
 # What an upgrade replaces in each folder, from the folder of the same machine in deploy/
 const files = {
     home: {from: "primary", names: [docker-compose.yml named.conf rivendell.nft]}
@@ -27,7 +28,8 @@ def main [] {
     print "  remote                      make the files on the remote machine"
     print "  provider hurricane          on the remote: let Hurricane Electric in"
     print "  provider ADDRESS,ADDRESS    on the remote: let any other provider in. Hetzner is let in already"
-    print "  alerts                      change where alerts are sent"
+    print "  alerts                      change where alerts are sent, or send none"
+    print "  alerts test                 send a test alert from this machine"
     print "  check                       look for anything that is wrong, and say what to do about it"
     print "  check DOMAIN                on the remote: the same, and whether home answers for that domain"
     print "  upgrade VERSION             back up, change to that version, start it and check it"
@@ -68,7 +70,7 @@ def "main home" [
     # Rivendell needs it too: the names of keys for Hetzner have it in them. The remote may have moved since last time
     let address = remote_address
     write_env REMOTE_IP $address
-    set_ntfy $ntfy_url $ntfy_token --optional
+    set_ntfy $ntfy_url $ntfy_token
     print "\nHome's files are ready."
 }
 
@@ -122,7 +124,8 @@ def "main alerts" [
     --ntfy-token: string    # The token for that topic
 ] {
     need_root
-    set_ntfy $ntfy_url $ntfy_token --optional=((role) == "home") --replace
+    role | ignore
+    set_ntfy $ntfy_url $ntfy_token --replace
 }
 
 # The remote's public address, from the tunnel's settings, or asked for if they have a name instead
@@ -160,10 +163,14 @@ def kept_address []: nothing -> any {
 def "main check" [] {
     need_root
     let role = role
-    let problems = if $role == "home" { check_home } else { check_remote }
+    let problems = (if $role == "home" { check_home } else { check_remote }) ++ (check_alerts)
     for problem in $problems { print $"PROBLEM: ($problem)" }
     if ($problems | is-empty) { print "ok:      the files are right" }
-    for warning in ((check_strays) ++ (check_versions $role) ++ (check_alerts $role)) { print $"warning: ($warning)" }
+    for warning in ((check_strays) ++ (check_versions $role)) { print $"warning: ($warning)" }
+    # a choice, so it isn't a warning (#146)
+    if ($ntfy_keys | all {|x| (read_env (settings) $x) == "" }) {
+        print "note:    no alerts are set up. To add them: ./rv alerts"
+    }
 }
 
 # List the images that a machine needs for this version, one on each line, for rv to get before it upgrades
@@ -210,7 +217,8 @@ def "main upgrade" [
     replace rv (open --raw /setup/rv)
     if $role == "home" { upgrade_tunnel }
 
-    for key in (env_keys $example | where {|x| (read_env (settings) $x) == "" }) {
+    # alerts are optional, and 'check' says if there are none
+    for key in (env_keys $example | where $it not-in $ntfy_keys | where {|x| (read_env (settings) $x) == "" }) {
         print $"Fill in ($key) in .env before you start it. The lines above it say what it is."
     }
     if not $from_rv { print $"\nThe files are ready. To back up and start: ./rv upgrade (read_env $example RIVENDELL_VERSION)" }
@@ -295,12 +303,6 @@ def check_home []: nothing -> list<string> {
         }
     }
 
-    let empty = [NTFY_URL NTFY_TOKEN] | where {|x| (read_env (settings) $x) == "" }
-    if ($empty | length) == 1 {
-        $found ++= [$"($empty.0) in .env is empty, and Rivendell doesn't start with only one of NTFY_URL and NTFY_TOKEN.
-         Run: ./rv alerts"]
-    }
-
     # before the app first starts there are no zones to include
     let conf = open --raw $named
     let test = mktemp --tmpdir
@@ -322,7 +324,7 @@ def check_remote []: nothing -> list<string> {
         $found ++= ["docker-compose.yml is missing. Run 'remote' again."]
     }
     let settings = settings
-    for key in [RELAY_IP SECONDARIES NTFY_URL NTFY_TOKEN] {
+    for key in [RELAY_IP SECONDARIES] {
         if (read_env $settings $key) == "" { $found ++= [$"($key) in .env is empty. Run 'remote' again."] }
     }
     for ip in (secondaries | where $it !~ (ip_pattern)) {
@@ -350,11 +352,12 @@ def check_strays []: nothing -> list<string> {
          If it is a copy, keep it somewhere private." }
 }
 
-# An upgrade adds these to .env, but can't fill them in. On the remote, one that is empty is a problem and not a warning
-def check_alerts [role: string]: nothing -> list<string> {
-    let set = [NTFY_URL NTFY_TOKEN] | where {|x| (read_env (settings) $x) != "" }
-    if $role != "home" or ($set | is-not-empty) { return [] }
-    ["NTFY_URL in .env is empty, so Rivendell sends no alerts. To fill it in: ./rv alerts"]
+# Both empty is a choice to have no alerts, but only one is a mistake
+def check_alerts []: nothing -> list<string> {
+    let empty = $ntfy_keys | where {|x| (read_env (settings) $x) == "" }
+    if ($empty | length) != 1 { return [] }
+    [$"($empty.0) in .env is empty, and Rivendell doesn't start with only one of NTFY_URL and NTFY_TOKEN.
+         Run: ./rv alerts"]
 }
 
 # A version that was changed by hand has the wrong files, and one that was upgraded has the right ones
@@ -565,9 +568,9 @@ def set_env [key: string, given: any, question: string, pattern: string] {
     write_env $key (value $given $question $pattern)
 }
 
-# Fill in where alerts go. Both are asked for before either is written: with only one, the app at home doesn't start
+# Fill in where alerts go. Both are asked for before either is written: with only one, neither machine starts
 # What is there already is kept, unless it is to be replaced
-def set_ntfy [url: any, token: any, --optional, --replace] {
+def set_ntfy [url: any, token: any, --replace] {
     let old = if $replace {
         {url: "", token: ""}
     } else {
@@ -577,7 +580,7 @@ def set_ntfy [url: any, token: any, --optional, --replace] {
     let address = r#'https?://[^\s"'$#\\]+'#
     let topic = "The ntfy topic for alerts, e.g. https://ntfy.sh/my-topic"
     # a token with no topic is a mistake, and not a choice to send none
-    let optional = $optional and $token == null and $old.token == ""
+    let optional = $token == null and $old.token == ""
     let new_url = if $old.url != "" {
         $old.url
     } else if not $optional {
@@ -588,7 +591,7 @@ def set_ntfy [url: any, token: any, --optional, --replace] {
         value $url $"($topic), or nothing to send none" $"^\(($address)\)?$"
     }
     let new_token = if $new_url == "" {
-        print "Home will send no alerts."
+        print "This machine will send no alerts."
         ""
     } else if $old.token != "" {
         $old.token
