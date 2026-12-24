@@ -1,6 +1,7 @@
 // Rivendell: Unit Tests
 // Copyright (c) bfren - licensed under https://mit.bfren.dev/2026
 
+using System.Globalization;
 using System.Text.RegularExpressions;
 using Rivendell.Domain;
 
@@ -112,6 +113,26 @@ public class DeployTests
 		Assert.Contains($"file \"{new BindPaths(folder).LogPath}\" versions 1 ", conf);
 		Assert.Contains("print-time iso8601-utc;", conf);
 	}
+
+	// Forged queries that the relay lets through would use up a provider's allowance at BIND, so that its own checks
+	// got no answer: at 10 a second, 18 forged ones stopped all 33 real ones (#151).
+	[Fact]
+	public void BIND_Answers_More_Than_The_Relay_Lets_Through()
+	{
+		// Arrange
+		var conf = Read("deploy/primary/named.conf");
+		var firewall = Read("deploy/relay/rivendell.nft");
+
+		// Act
+		var answers = Regex.Matches(conf, @"responses-per-second (\d+);").Select(Number);
+		var let = Regex.Matches(firewall, @"limit rate over (\d+)/second").Select(Number);
+
+		// Assert
+		Assert.True(Assert.Single(answers) > Assert.Single(let));
+	}
+
+	private static int Number(Match match) =>
+		int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture);
 
 	private static string Read(string path) =>
 		File.ReadAllText(Path.Combine(AppContext.BaseDirectory, path));
