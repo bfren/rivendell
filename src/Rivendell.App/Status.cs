@@ -101,7 +101,7 @@ public static class GetStatus
 	/// <param name="deps">Effects to call.</param>
 	/// <param name="ct">Cancellation token, passed to each effect.</param>
 	/// <returns>The details. A version that could not be found is described in them.</returns>
-	public static async Task<TechnicalDetails> TechnicalAsync(StatusDeps deps, CancellationToken ct) =>
+	private static async Task<TechnicalDetails> TechnicalAsync(StatusDeps deps, CancellationToken ct) =>
 		new(
 			Runtime: RuntimeInformation.FrameworkDescription,
 			IsAot: !RuntimeFeature.IsDynamicCodeSupported,
