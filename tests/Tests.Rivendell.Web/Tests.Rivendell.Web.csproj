@@ -11,6 +11,11 @@
     <None Include="..\..\src\Rivendell.Web\wwwroot\**" LinkBase="wwwroot" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <!-- The views as they are written, so that SiteTests can look for what the Content-Security-Policy would stop. -->
+  <ItemGroup>
+    <None Include="..\..\src\Rivendell.Web\Views\*" LinkBase="Views" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
   <!-- The files that name the images, so that DeployTests can compare them with the version, those that name the providers' addresses,
        and those that the compose files mount. -->
   <ItemGroup>

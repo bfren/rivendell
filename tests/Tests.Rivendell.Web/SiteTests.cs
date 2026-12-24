@@ -3,6 +3,8 @@
 
 using System.Collections.Immutable;
 using System.Net;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.RegularExpressions;
 using Merlin.Replies;
 using Microsoft.Extensions.DependencyInjection;
@@ -98,6 +100,7 @@ public sealed class SiteTests : IAsyncLifetime
 
 	// in a frame on another site, one click that the user can't see could save a form, which the address can fill in.
 	// The health check has no user, a file and an address with no route have no handler, and the 403 is from Csrf (#149)
+	// The same replies have the whole policy, which lets nothing but our own files load or run (#161)
 	[Theory]
 	[InlineData("ben", "/", HttpStatusCode.OK)]
 	[InlineData("ben", "/site.css", HttpStatusCode.OK)]
@@ -119,7 +122,58 @@ public sealed class SiteTests : IAsyncLifetime
 		// Assert
 		Assert.Equal(expected, response.StatusCode);
 		Assert.Equal(["DENY"], response.Headers.GetValues("X-Frame-Options"));
-		Assert.Equal(["frame-ancestors 'none'"], response.Headers.GetValues("Content-Security-Policy"));
+		Assert.Equal(
+			[
+				"default-src 'self'; " +
+				"style-src 'self' 'sha256-joSEFQxNP/YPSHBwvdMoFOBn6oBismxd5Q/8qkYRXo0=' " +
+				"'sha256-iU4bNp1DjFd1Q7xtx9z2yglhjgJxfviOx3kGRn/QvUs='; " +
+				"img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'"
+			],
+			response.Headers.GetValues("Content-Security-Policy"));
+	}
+
+	// the policy allows these two styles by their hashes, so a change to either must change the policy with it, or the
+	// page for no user loses its layout and the icon its colours (#161)
+	[Theory]
+	[InlineData("", "/")]
+	[InlineData("ben", "/favicon.svg")]
+	public async Task A_Style_That_Is_Not_In_A_File_Of_Styles_Is_Named_In_The_Policy(string user, string path)
+	{
+		// Arrange
+		using var client = await StartAsync(user);
+
+		// Act
+		using var response = await client.GetAsync(path, Ct);
+
+		// Assert
+		var text = await response.Content.ReadAsStringAsync(Ct);
+		var style = Regex.Match(text, "<style>(.*?)</style>", RegexOptions.Singleline).Groups[1].Value;
+		var hash = Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(style)));
+		Assert.NotEmpty(style);
+		Assert.Contains($"'sha256-{hash}'", response.Headers.GetValues("Content-Security-Policy").Single());
+	}
+
+	// the policy stops these without a word outside the browser's console, so a view that gains one must fail here.
+	// Views.cs is read too, because it writes attributes of its own. The one style is allowed by its hash (#161)
+	[Fact]
+	public void No_View_Has_A_Script_Or_A_Style_Of_Its_Own()
+	{
+		// Arrange
+		var views = Directory.GetFiles(Path.Combine(AppContext.BaseDirectory, "Views"));
+		var stopped = new Regex(
+			@"<script\b(?![^>]*\ssrc=)|<style\b|\sstyle\s*=|\son[a-z]+\s*=|\bhx-on\b|javascript:",
+			RegexOptions.IgnoreCase);
+
+		// Act
+		var found = views
+			.SelectMany(x => stopped.Matches(File.ReadAllText(x))
+				.Select(m => $"{Path.GetFileName(x)}: {m.Value.Trim()}"))
+			.ToList();
+
+		// Assert
+		Assert.Contains(views, x => x.EndsWith("layout.plume", StringComparison.Ordinal));
+		Assert.Contains(views, x => x.EndsWith("Views.cs", StringComparison.Ordinal));
+		Assert.Equal(["no-user.plume: <style"], found);
 	}
 
 	[Fact]
