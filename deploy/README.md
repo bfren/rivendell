@@ -324,16 +324,20 @@ Without the right one, Rivendell says "You're not logged in".
 
 ```sh
 secret=$(sudo sed -n 's/^PROXY_SECRET=//p' /data/rivendell/.env)
+json=$(docker run --rm --entrypoint cat quay.io/bfren/rivendell-setup:0.6.0 /setup/proxy/caddy-proxy-secret.json)
 file=sites/rivendell.example.com.d/20-secret.json
-sudo install -d -o 1000 -g 1000 sites/rivendell.example.com.d
-sudo install -m 600 -o 1000 -g 1000 /dev/null "$file"
-[ -n "$secret" ] || echo 'No PROXY_SECRET in .env: run ./rv home first'
-[ -n "$secret" ] && docker run --rm --entrypoint cat quay.io/bfren/rivendell-setup:0.6.0 \
-    /setup/proxy/caddy-proxy-secret.json | sed "s/<secret>/$secret/" | sudo tee "$file" > /dev/null
+if [ -n "$secret" ] && [ -n "$json" ]; then
+    sudo install -d -o 1000 -g 1000 sites/rivendell.example.com.d
+    sudo install -m 600 -o 1000 -g 1000 /dev/null "$file"
+    printf '%s\n' "$json" | sed "s/<secret>/$secret/" | sudo tee "$file" > /dev/null
+else
+    echo 'Nothing written: no PROXY_SECRET in .env, or the image could not be read'
+fi
 ```
 
-`.env` is only its owner's to read, so the first line uses `sudo`, and the file is made before the secret goes into it,
-so that nobody else can read it.
+`.env` is only its owner's to read, so the first line uses `sudo`. The file is made before the secret goes into it, so
+that nobody else can read it, and only once there is a secret to write, so that a file you already have is never
+emptied.
 
 **With Caddy itself:** in your Caddyfile, put the secret in place of `<secret>`, in the line that the examples in
 [`proxy/`](proxy) have inside `reverse_proxy`, and reload Caddy. Let nobody else read the file.
