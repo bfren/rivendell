@@ -4,6 +4,40 @@ All notable changes to Rivendell are listed here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-24
+
+### Added
+
+- A zone's history has a **Changes** button on each version, which shows the lines that differ from the version before it. The form that restores a version links to how it differs from the current one ([#124](https://github.com/bfren/rivendell/issues/124)).
+- A new **Activity** page lists the latest 200 things that happened across all zones: new versions, removed zones and changes of status ([#181](https://github.com/bfren/rivendell/issues/181)).
+- `./rv alerts test` sends a test alert from either machine, and the status page has buttons that send one from home and from the remote ([#147](https://github.com/bfren/rivendell/issues/147)).
+- Rivendell sends an alert when a provider's nameserver hasn't answered home for 4 hours. When none of them answers, it sends one alert that says home may be offline ([#173](https://github.com/bfren/rivendell/issues/173)).
+- A zone that has had no new serial for 7 days, or for a quarter of its SOA expire time if that is less, is published again with a new serial and no other change, so that a provider that has stopped checking it shows as out of date. Its history gives the reason as `heartbeat` ([#151](https://github.com/bfren/rivendell/issues/151)).
+
+### Changed
+
+- **Breaking:** Rivendell believes the user name that the proxy sends only when the request also has a secret, in the header `X-Rivendell-Secret`. `./rv upgrade` at home makes the secret and prints it, and Rivendell says "You're not logged in" until you have [given it to your proxy](deploy/README.md#the-proxys-secret) ([#150](https://github.com/bfren/rivendell/issues/150)).
+- **Breaking:** An ntfy topic must be `https`. `./rv upgrade` stops before changing anything if yours is `http`: give an `https` topic with `./rv alerts`, or [allow plain HTTP](deploy/README.md#a-topic-over-plain-http) with `NTFY_ALLOW_HTTP=true` in `.env` ([#153](https://github.com/bfren/rivendell/issues/153)).
+- [deploy/README.md](deploy/README.md) asks for bfren/caddy-proxy 2.1.3 or later, which keeps the file with the proxy's secret private. Upgrade it before you give it the secret ([#163](https://github.com/bfren/rivendell/issues/163)).
+- Alerts are optional on the remote, as they are at home: give `./rv remote` or `./rv alerts` no topic to send none ([#146](https://github.com/bfren/rivendell/issues/146)).
+- `./rv upgrade` writes one line for each step, and shows what Docker said only if a step fails, or with `--verbose`. Docker's output goes from the upgrade after this one, because the old `rv` runs the upgrade ([#145](https://github.com/bfren/rivendell/issues/145)).
+- A zone name that starts with a hyphen is refused, because BIND's tools read it as their options. A zone that already has such a name can't be saved until it is removed and added under another ([#156](https://github.com/bfren/rivendell/issues/156)).
+- BIND answers up to 30 times a second in `named.conf`, and not 10, so that forged queries through the relay can't use up a provider's allowance ([#151](https://github.com/bfren/rivendell/issues/151)).
+- Rivendell runs on [Merlin 1.0.0-rc.6](https://github.com/bfren/merlin/releases/tag/v1.0.0-rc.6), [Wrap 3.0.0-rc.6](https://github.com/bfren/wrap/releases/tag/v3.0.0-rc.6) and Tabler 1.8.5 ([#183](https://github.com/bfren/rivendell/issues/183)).
+
+### Removed
+
+- The addresses `/aot` and `/serial/next`, which only the AOT check used ([#158](https://github.com/bfren/rivendell/issues/158)).
+
+### Fixed
+
+- **Delete** and **Remove** go red again when they are pointed at ([#169](https://github.com/bfren/rivendell/issues/169)).
+
+### Security
+
+- Every reply has headers that stop it being shown in a frame on another site, and a Content-Security-Policy that lets only Rivendell's own files load or run ([#149](https://github.com/bfren/rivendell/issues/149), [#161](https://github.com/bfren/rivendell/issues/161)).
+- `./rv upgrade` at home prints what the remote says its version is only if it is a version. It reads no more than 4096 bytes of the answer, waits no more than 10 seconds for it and follows no redirect ([#152](https://github.com/bfren/rivendell/issues/152), [#165](https://github.com/bfren/rivendell/issues/165), [#166](https://github.com/bfren/rivendell/issues/166)).
+
 ## [0.6.0] - 2026-12-23
 
 ### Added
@@ -139,7 +173,8 @@ The first release. Versions before 1.0 may change without notice. It runs on Mer
 - `deploy/` has the files to run the relay on galadriel, and WireGuard, BIND (`quay.io/bfren/bind:1.0`) and the app at home (#34, #36, #45). See [deploy/README.md](deploy/README.md).
 - Publishing a release builds the `rivendell`, `rivendell-relay` and `rivendell-tunnel` images for amd64 and arm64, and pushes them to Quay.io and Docker Hub. The compose files in `deploy/` use them, pinned to the version (#61).
 
-[Unreleased]: https://github.com/bfren/rivendell/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/bfren/rivendell/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/bfren/rivendell/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/bfren/rivendell/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/bfren/rivendell/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/bfren/rivendell/compare/v0.4.0...v0.4.1
