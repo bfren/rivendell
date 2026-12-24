@@ -8,6 +8,10 @@ on:
         required: true
         default: "60"
 
+permissions: # a called workflow can't have more than this, and deleting a run needs to write (#178)
+  actions: write
+  contents: read
+
 jobs:
   cleanup:
     uses: bfren/dotnet/.github/workflows/workflow-cleanup.yml@main
