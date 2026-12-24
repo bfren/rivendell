@@ -46,20 +46,23 @@ public static class ActivityStore
 	/// List the latest entries, newest first.
 	/// </summary>
 	/// <param name="tx">The transaction.</param>
+	/// <param name="skip">How many of the newest to leave out.</param>
 	/// <param name="count">How many to return at most.</param>
 	/// <param name="ct">Cancellation token.</param>
 	/// <returns>The entries, or a failure if any can't be read.</returns>
 	public static Task<Result<ImmutableArray<ActivityEntry>>> LatestAsync(
 		SqliteTransaction tx,
+		long skip,
 		int count,
 		CancellationToken ct) =>
 		Sql.TryAsync(() => tx.QueryAsync(
-			"SELECT at, zone_name, what FROM activity ORDER BY id DESC LIMIT $count",
+			"SELECT at, zone_name, what FROM activity ORDER BY id DESC LIMIT $count OFFSET $skip",
 			row =>
 				from zone in row.IsDBNull(1)
 					? R.Wrap<Maybe<DomainName>>(M.None)
 					: DomainName.Parse(row.GetString(1)).Map(x => M.Wrap(x))
 				select new ActivityEntry(Sql.ParseTime(row.GetString(0)), zone, row.GetString(2)),
 			ct,
-			("$count", count)));
+			("$count", count),
+			("$skip", skip)));
 }

@@ -1,6 +1,7 @@
 // Rivendell: DNS Zone Manager for BIND
 // Copyright (c) bfren - licensed under https://mit.bfren.dev/2026
 
+using Merlin;
 using Merlin.Domain;
 using Merlin.Replies;
 using Rivendell.App;
@@ -15,7 +16,8 @@ namespace Rivendell.Web;
 internal static class Pages
 {
 	public static HandlerAsync Activity(StatusDeps deps) => req =>
-		from page in GetActivity.HandleAsync(deps, req.Cancellation)
+		from number in req.QueryOrNone<int>("page")
+		from page in GetActivity.HandleAsync(number.UnwrapOr(1), deps, req.Cancellation)
 		from reply in Reply.Html(Views.Activity(page, Guard.UserName(req)))
 		select reply;
 

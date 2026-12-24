@@ -37,9 +37,9 @@ public static class Deps
 			Zones: ct => Db.ReadAsync(settings.ConnectionString, tx => ZoneStore.AllAsync(tx, ct), ct),
 			Pending: ct => Db.ReadAsync(settings.ConnectionString, tx => PendingStore.AllAsync(tx, ct), ct),
 			Seen: checker.Find,
-			Activity: ct => Db.ReadAsync(
+			Activity: (skip, count, ct) => Db.ReadAsync(
 				settings.ConnectionString,
-				tx => ActivityStore.LatestAsync(tx, GetActivity.Limit, ct),
+				tx => ActivityStore.LatestAsync(tx, skip, count, ct),
 				ct),
 			Started: DateTimeOffset.UtcNow,
 			Now: () => DateTimeOffset.UtcNow,

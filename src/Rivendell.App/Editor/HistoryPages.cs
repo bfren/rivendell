@@ -14,9 +14,10 @@ namespace Rivendell.App;
 /// View model for a zone's history.
 /// </summary>
 /// <param name="Name">The zone's name, without its trailing dot.</param>
-/// <param name="Versions">Every version that has been published, newest first.</param>
+/// <param name="Versions">One page of the versions that have been published, newest first.</param>
+/// <param name="Pager">The pages before and after this one.</param>
 /// <param name="BackUrl">The zone's page.</param>
-public sealed record HistoryPage(string Name, ImmutableArray<HistoryRow> Versions, string BackUrl);
+public sealed record HistoryPage(string Name, ImmutableArray<HistoryRow> Versions, Pager Pager, string BackUrl);
 
 /// <summary>
 /// One version of a zone.
@@ -58,28 +59,34 @@ public sealed record ChangeLine(string Sign, string Meaning, string Css, string 
 public static class HistoryPages
 {
 	/// <summary>
-	/// Return a zone's history.
+	/// Return one page of a zone's history.
 	/// </summary>
 	/// <param name="zoneId">The zone's ID.</param>
+	/// <param name="page">Which page, from 1. Anything less is the first.</param>
 	/// <param name="deps">Effects to call.</param>
 	/// <param name="ct">Cancellation token.</param>
 	/// <returns>The view model, or a failure if there is no such zone or it can't be read.</returns>
-	public static Task<Result<HistoryPage>> ViewAsync(long zoneId, EditorDeps deps, CancellationToken ct) =>
+	public static Task<Result<HistoryPage>> ViewAsync(long zoneId, int page, EditorDeps deps, CancellationToken ct) =>
 		from zone in deps.Zone(zoneId, ct)
 		from history in deps.History(zoneId, ct)
+		let skip = (int)Math.Min(Pager.Skip(page), history.Length)
 		select new HistoryPage(
 			ZonePages.Display(zone.Name),
 			[
 				// the newest is the current one. Another can have the same serial, if restoring it changed only comments
-				.. history.Select((x, i) => new HistoryRow(
-					Form.Text(x.Serial),
-					Time(x),
-					x.Reason,
-					Links.Snapshot(zoneId, x.Id),
-					i == 0 ? M.None : Links.Snapshot(zoneId, x.Id, "/restore"),
-					i + 1 < history.Length ? Links.Changes(zoneId, history[i + 1].Id, x.Id) : M.None)),
+				.. history.Index().Skip(skip).Take(Pager.Size).Select(row => ToRow(zoneId, history, row.Index)),
 			],
+			Pager.For(Links.Zone(zoneId, "/history"), page, history.Length - skip > Pager.Size),
 			Links.Zone(zoneId));
+
+	private static HistoryRow ToRow(long zoneId, ImmutableArray<Snapshot> history, int i) =>
+		new(
+			Form.Text(history[i].Serial),
+			Time(history[i]),
+			history[i].Reason,
+			Links.Snapshot(zoneId, history[i].Id),
+			i == 0 ? M.None : Links.Snapshot(zoneId, history[i].Id, "/restore"),
+			i + 1 < history.Length ? Links.Changes(zoneId, history[i + 1].Id, history[i].Id) : M.None);
 
 	/// <summary>
 	/// Return the zone file that a snapshot published.

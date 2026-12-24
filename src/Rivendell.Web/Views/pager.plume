@@ -1,0 +1,13 @@
+{~@ if pager.Show ~}
+<div class="card-footer d-flex align-items-center">
+    <span class="text-secondary">Page {~ pager.Page ~}</span>
+    <div class="btn-list ms-auto">
+        {~@ if pager.PreviousUrl is Some previousUrl ~}
+        <a class="btn" href="{~ previousUrl ~}">Previous</a>
+        {~@ /if ~}
+        {~@ if pager.NextUrl is Some nextUrl ~}
+        <a class="btn" href="{~ nextUrl ~}">Next</a>
+        {~@ /if ~}
+    </div>
+</div>
+{~@ /if ~}

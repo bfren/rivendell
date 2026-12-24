@@ -89,7 +89,7 @@ public class MigratorTests
 
 		// Act
 		(await Migrator.MigrateAsync(db.ConnectionString, TestDb.Ct)).AssertOk();
-		var latest = (await db.ReadAsync(tx => ActivityStore.LatestAsync(tx, 10, TestDb.Ct))).AssertOk();
+		var latest = (await db.ReadAsync(tx => ActivityStore.LatestAsync(tx, 0, 10, TestDb.Ct))).AssertOk();
 
 		// Assert
 		var name = Domain.Tests.Zones.ExampleCom;

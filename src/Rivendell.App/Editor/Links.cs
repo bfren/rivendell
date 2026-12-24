@@ -3,6 +3,7 @@
 
 using System.Globalization;
 using Rivendell.Domain;
+using Wrap;
 
 namespace Rivendell.App;
 
@@ -120,4 +121,49 @@ public static class Links
 	/// <returns>The address.</returns>
 	public static string Provider(Provider provider) =>
 		string.Create(CultureInfo.InvariantCulture, $"/providers/{provider.Id}");
+}
+
+/// <summary>
+/// The pages before and after one page of a list. Every list that has pages uses this, so they all have the same size.
+/// </summary>
+/// <param name="Page">Which page this is, from 1.</param>
+/// <param name="PreviousUrl">The page before it, or <c>None</c> if it is the first.</param>
+/// <param name="NextUrl">The page after it, or <c>None</c> if it is the last.</param>
+public sealed record Pager(int Page, Maybe<string> PreviousUrl, Maybe<string> NextUrl)
+{
+	/// <summary>
+	/// How many rows a page has at most.
+	/// </summary>
+	public const int Size =
+		50;
+
+	/// <summary>
+	/// Gets a value indicating whether there is another page to go to.
+	/// </summary>
+	public bool Show =>
+		PreviousUrl is Some<string> || NextUrl is Some<string>;
+
+	/// <summary>
+	/// Return how many rows come before a page.
+	/// </summary>
+	/// <param name="page">Which page, from 1. Anything less is the first.</param>
+	/// <returns>The number of rows.</returns>
+	internal static long Skip(int page) =>
+		(Math.Max(page, 1) - 1L) * Size;
+
+	/// <summary>
+	/// Return the pages before and after one.
+	/// </summary>
+	/// <param name="url">The address of the first page.</param>
+	/// <param name="page">Which page, from 1. Anything less is the first.</param>
+	/// <param name="more">Whether there are rows after it.</param>
+	/// <returns>The view model.</returns>
+	internal static Pager For(string url, int page, bool more)
+	{
+		var number = Math.Max(page, 1);
+		return new(number, number > 1 ? Url(number - 1) : M.None, more ? Url(number + 1) : M.None);
+
+		string Url(int to) =>
+			to == 1 ? url : string.Create(CultureInfo.InvariantCulture, $"{url}?page={to}");
+	}
 }

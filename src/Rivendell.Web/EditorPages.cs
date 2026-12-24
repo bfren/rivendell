@@ -21,7 +21,8 @@ namespace Rivendell.Web;
 internal static class EditorPages
 {
 	public static HandlerAsync Zones(EditorDeps deps) => req =>
-		from list in ZoneList.ViewAsync(deps, req.Cancellation)
+		from number in req.QueryOrNone<int>("page")
+		from list in ZoneList.ViewAsync(number.UnwrapOr(1), deps, req.Cancellation)
 		from reply in Reply.Html(Views.Zones(list, Guard.UserName(req)))
 		select reply;
 
@@ -67,7 +68,8 @@ internal static class EditorPages
 
 	public static HandlerAsync History(EditorDeps deps) => req =>
 		from zone in req.Route<long>("zone")
-		from page in HistoryPages.ViewAsync(zone, deps, req.Cancellation)
+		from number in req.QueryOrNone<int>("page")
+		from page in HistoryPages.ViewAsync(zone, number.UnwrapOr(1), deps, req.Cancellation)
 		from reply in Reply.Html(Views.History(page, Guard.UserName(req)))
 		select reply;
 

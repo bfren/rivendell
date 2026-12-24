@@ -31,9 +31,11 @@ public class ActivityStoreTests
 		}
 
 		(await db.WriteAsync(tx => ZoneStore.DeleteAsync(tx, zone.Id, TestDb.Ct))).AssertOk();
-		var latest = (await db.ReadAsync(tx => ActivityStore.LatestAsync(tx, 2, TestDb.Ct))).AssertOk();
+		var latest = (await db.ReadAsync(tx => ActivityStore.LatestAsync(tx, 0, 2, TestDb.Ct))).AssertOk();
+		var older = (await db.ReadAsync(tx => ActivityStore.LatestAsync(tx, 2, 2, TestDb.Ct))).AssertOk();
 
 		// Assert
 		Assert.Equal([entries[2], entries[1]], latest);
+		Assert.Equal([entries[0]], older);
 	}
 }

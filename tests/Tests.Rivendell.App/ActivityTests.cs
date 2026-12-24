@@ -35,11 +35,12 @@ public class ActivityTests
 		var deps = GetStatusTests.FakeDeps("", "") with
 		{
 			Zones = fixture.Deps.Zones,
-			Activity = ct => Db.ReadAsync(fixture.Database, tx => ActivityStore.LatestAsync(tx, 10, ct), ct),
+			Activity = (skip, count, ct) => Db.ReadAsync(
+				fixture.Database, tx => ActivityStore.LatestAsync(tx, skip, count, ct), ct),
 		};
 
 		// Act
-		var page = (await GetActivity.HandleAsync(deps, Ct)).AssertOk();
+		var page = (await GetActivity.HandleAsync(1, deps, Ct)).AssertOk();
 
 		// Assert
 		const string Time = "2026-12-19 12:00:00Z";
@@ -55,6 +56,36 @@ public class ActivityTests
 					"New version with serial 2026121900 (import)"),
 			],
 			page.Rows);
+	}
+
+	[Theory]
+	[InlineData(0, 1, "", "")]
+	[InlineData(50, 1, "", "")]
+	[InlineData(51, 1, "", "/activity?page=2")]
+	[InlineData(51, 2, "/activity", "")]
+	[InlineData(101, 2, "/activity", "/activity?page=3")]
+	[InlineData(51, 0, "", "/activity?page=2")]
+	[InlineData(51, -1, "", "/activity?page=2")]
+	[InlineData(51, 9, "/activity?page=8", "")]
+	[InlineData(51, int.MaxValue, "/activity?page=2147483646", "")]
+	public async Task Entries_Are_In_Pages_Of_50(int count, int page, string previous, string next)
+	{
+		// Arrange
+		var entries = Enumerable.Range(0, count).Select(x => new ActivityEntry(Now, M.None, $"{x}")).ToList();
+		var deps = GetStatusTests.FakeDeps("", "") with
+		{
+			Activity = (skip, take, _) =>
+				R.Wrap(entries.Where((_, i) => i >= skip).Take(take).ToImmutableArray()).AsTask(),
+		};
+
+		// Act
+		var shown = (await GetActivity.HandleAsync(page, deps, Ct)).AssertOk();
+
+		// Assert
+		Assert.Equal((previous, next), (shown.Pager.PreviousUrl.UnwrapOr(""), shown.Pager.NextUrl.UnwrapOr("")));
+		Assert.Equal(
+			entries.Where((_, i) => i / 50 == Math.Max(page, 1) - 1).Select(x => x.What),
+			shown.Rows.Select(x => x.What));
 	}
 
 	[Fact]
