@@ -307,7 +307,7 @@ public static class ProviderSetups
 		SetupStep Step(string who) =>
 			new(
 				$"On the remote, run this in Rivendell's folder. It adds {provider.Name} to SECONDARIES, so that the relay " +
-				"lets it in. Once is enough for every zone.",
+				"lets it in. Do this once only. If you've already done it for another zone, skip it.",
 				[new("Command", $"./rv provider {who}".TrimEnd())]);
 	}
 
