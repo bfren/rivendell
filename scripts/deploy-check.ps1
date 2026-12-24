@@ -10,7 +10,7 @@
       - the setup image makes files that work, and finds a key that is in the wrong place;
       - './rv check' says when it couldn't look at something, and not that it is wrong;
       - './rv upgrade' keeps the settings, also of files that 0.2.0 made, backs up, and changes nothing if it can't work;
-      - the relay stops if a setting is missing or wrong, or its firewall can't be loaded;
+      - the relay stops if a setting is missing or wrong, or its firewall can't be loaded, but starts without alerts;
       - Caddy and bfren/caddy-proxy reach the app, which refuses a user name that a browser sent;
       - a zone added only through the app, with a key that the app made, is copied by a provider, which is told of a
         change;
@@ -21,7 +21,8 @@
       - home is told its own address, which the app asks for, and nobody else can;
       - everything works again after WireGuard's container restarts, and after home does;
       - ntfy is told when home stops answering and when it answers again;
-      - the app tells ntfy when BIND hasn't been told about a change, with the token that './rv alerts' has just set.
+      - the app tells ntfy when BIND hasn't been told about a change, with the token that './rv alerts' has just set;
+      - a test alert can be sent from both machines, and from the remote by the app, which says why if it can't.
 
     Docker must be able to run privileged containers.
 
@@ -148,6 +149,9 @@ $refusals = @($commands.Keys)
 $noFirewall = 'stops before the tunnel if the firewall is not loaded'
 $run = $good.GetEnumerator() | ForEach-Object { '-e', "$($_.Key)=$($_.Value)" }
 $commands[$noFirewall] = @('run', '--rm', '--cap-drop', 'ALL') + $run + $relayImage
+$noAlerts = 'starts with nowhere to send alerts'
+$run = $good.GetEnumerator() | ForEach-Object { '-e', "$($_.Key)=$($_.Key -like 'NTFY_*' ? '' : $_.Value)" }
+$commands[$noAlerts] = @('run', '--rm', '--cap-drop', 'ALL', '--cap-add', 'NET_ADMIN') + $run + $relayImage
 $results = Invoke-Docker $commands
 foreach ($what in $refusals) {
     # it has no tunnel configuration, so it stops in any case: what matters is that it got no further than this
@@ -157,6 +161,9 @@ foreach ($what in $refusals) {
 $log = $results[$noFirewall].Output
 Assert-That $noFirewall `
     ($log -match 'Loading the firewall' -and $log -match 'Terminating container' -and $log -notmatch 'Starting the tunnel') $log
+
+$log = $results[$noAlerts].Output
+Assert-That $noAlerts ($log -match 'Loading the firewall') $log
 
 Write-Host '== Start' -ForegroundColor Cyan
 Remove-All
@@ -373,15 +380,28 @@ sed -i '/^ *Endpoint/d' /data/named/v/wg/wg-rivendell.conf
 sed -i 's|^NTFY_URL=.*|NTFY_URL=http://ntfy.invalid/x|' /data/named/.env
 docker run --rm -v /data/named:/rivendell $setupImage check 2>&1 || true
 "@
-    Assert-That 'home can be set up with nowhere to send alerts' ($found -match 'Home will send no alerts') $found
+    Assert-That 'home can be set up with nowhere to send alerts' ($found -match 'This machine will send no alerts') $found
     Assert-That 'but not with a topic and no token' ($found -match 'PROBLEM: NTFY_TOKEN in .env is empty') $found
     Assert-That 'check finds that the remote has a new address' ($found -match 'but the tunnel goes to 198.51.100.99') $found
     Assert-That 'and a zone that has lost its key' ($found -match 'lost.example has lost the secret of its key lost-key') $found
     Assert-That 'and settings with no address for the remote' ($found -match 'wg-rivendell.conf has no Endpoint') $found
-    Assert-That 'and that there is nowhere to send alerts' ($found -match 'warning: NTFY_URL in .env is empty') $found
+    Assert-That 'and says that there are no alerts, but not as a warning' ($found -match '(?m)^note:    no alerts are set up') $found
     # 0.2.0's could be read by anyone, and now it has a token in it (#123)
     Assert-That 'and nobody else can read the settings' ($found -match 'mode 600') $found
     Assert-That 'home takes the new address' ($found -match 'REMOTE_IP=198.51.100.99') $found
+    $found = Invoke-In 'check-remote' @"
+cp -a /data/rivendell /data/quiet
+sed -i 's/^NTFY_\([A-Z]*\)=.*/NTFY_\1=/' /data/quiet/.env
+quiet="docker run --rm --network host -v /data/quiet:/rivendell $setupImage"
+`$quiet remote 2>&1
+`$quiet check 2>&1
+sed -i 's/^NTFY_TOKEN=/NTFY_TOKEN=x/' /data/quiet/.env
+`$quiet check 2>&1
+"@
+    Assert-That 'the remote can be set up with nowhere to send alerts either' `
+        ($found -match 'This machine will send no alerts' -and $found -match 'ok:      the files are right' -and
+        $found -match '(?m)^note:    no alerts are set up' -and $found -notmatch 'warning:') $found
+    Assert-That 'but not with a token and no topic' ($found -match 'PROBLEM: NTFY_URL in .env is empty') $found
     $axfr = "dig +tries=1 +time=3 @$remote AXFR example.com -y hmac-sha256"
     # the key of another zone
     $unusedName = "example.org.$remote"
@@ -419,6 +439,7 @@ END
 named -u named -L /tmp/named.log
 cat > /www/cgi-bin/ntfy <<'END'
 #!/bin/sh
+case "`$HTTP_AUTHORIZATION" in *wrong*) printf 'Status: 403 Forbidden\r\n\r\n'; exit ;; esac
 echo "`$HTTP_AUTHORIZATION `$(cat)" >> /tmp/ntfy
 printf 'Content-Type: text/plain\r\n\r\n'
 END
@@ -486,6 +507,53 @@ httpd -p 80 -h /www
     Assert-That "the remote's host can't ask for it" ((Invoke-In 'check-remote' (& $open 172.30.53.2 8080)) -eq 'closed')
     Assert-That 'and nor can a stranger' ((Invoke-In 'check-stranger' (& $open $remote 8080)) -eq 'closed')
 
+    Write-Host '== Test alerts' -ForegroundColor Cyan
+    $test = 'cd /data/rivendell; ./rv alerts test 2>&1 || true'
+    foreach ($name in 'home', 'remote') {
+        $told = Invoke-In "check-$name" $test
+        Assert-That "a test alert is sent from $name" ($told -match 'Sent. Check that it arrived') $told
+    }
+    $testRemote = { [Net.WebUtility]::HtmlDecode((Send-Form '/status/test-remote' @{})) }
+    $page = [Net.WebUtility]::HtmlDecode((Send-Form '/status/test-home' @{}))
+    Assert-That 'and from the status page' ($page -match 'Sent. Check that it arrived') $page
+    $page = & $testRemote
+    Assert-That 'and from the remote by the status page' ($page -match 'Sent. Check that it arrived') $page
+    $page = & $testRemote
+    Assert-That 'but not twice in a minute' ($page -match 'only one test a minute') $page
+    $sent = Invoke-In 'check-provider' 'cat /tmp/ntfy'
+    Assert-That 'and ntfy got each of them, which says where it is from' `
+        ([regex]::Matches($sent, 'Bearer check-token Test alert from home').Count -eq 2 -and
+        [regex]::Matches($sent, 'Bearer check-token Test alert from the remote').Count -eq 2) $sent
+    $told = Invoke-In 'check-home' "$inApp wget -T 3 -qO- http://10.18.7.1:8080/cgi-bin/test-alert 2>&1 || true"
+    Assert-That 'only a POST can ask for one' ($told -match ' 405 ') $told
+    # as in a version from before the relay could do this
+    Invoke-In 'check-remote' "$relay mv /srv/address/cgi-bin/test-alert /srv/test-alert" | Out-Null
+    $page = & $testRemote
+    Invoke-In 'check-remote' "$relay mv /srv/test-alert /srv/address/cgi-bin/test-alert" | Out-Null
+    Assert-That 'the page says if the remote is too old' ($page -match "The remote's version is too old") $page
+    # the container has the settings that it started with
+    $told = Invoke-In 'check-remote' "cd /data/rivendell; ./rv alerts --ntfy-url '' 2>&1; $test"
+    Assert-That 'with no topic, nothing is sent' ($told -match 'No alerts are set up on this machine') $told
+    $told = Invoke-In 'check-remote' @"
+cd /data/rivendell
+sed -i -e 's|^NTFY_URL=.*|NTFY_URL=http://$provider/cgi-bin/ntfy|' -e 's/^NTFY_TOKEN=.*/NTFY_TOKEN=wrong-token/' .env
+$test
+"@
+    Assert-That 'and it says if the settings have changed since the start' ($told -match "hasn't started again") $told
+    $told = Invoke-In 'check-remote' "cd /data/rivendell; docker compose up -d --no-build --wait 2>&1; $test"
+    Assert-That 'a wrong token is found' ($told -match "couldn't be sent: ntfy answered 403" -and $told -notmatch 'wrong-token') $told
+    Wait-For 'the tunnel is up again' 'check-home' "$inApp wget -T 3 -qO- http://10.18.7.1:8080 2>&1" "$([regex]::Escape($homeIp)):" 180
+    $page = & $testRemote
+    Assert-That 'and by the status page' ($page -match 'On the remote, ntfy answered 403') $page
+    Invoke-In 'check-remote' @"
+cd /data/rivendell
+./rv alerts --ntfy-url http://$provider/cgi-bin/ntfy --ntfy-token check-token 2>&1
+"@ | Out-Null
+    Wait-For 'the tunnel is up after the right token is back' 'check-home' "$inApp wget -T 3 -qO- http://10.18.7.1:8080 2>&1" "$([regex]::Escape($homeIp)):" 180
+    # the relay has just started, so the limit doesn't apply. Nothing answers at that address
+    $told = Invoke-In 'check-home' "$inApp wget -T 20 -qO- --header 'Proxy: http://127.0.0.1:1' --post-data '' http://10.18.7.1:8080/cgi-bin/test-alert"
+    Assert-That "home can't choose where the remote sends it" ($told -eq 'sent') $told
+
     Write-Host '== Upgrading' -ForegroundColor Cyan
     $running = 'docker ps --quiet --no-trunc | sort | md5sum'
     $told = Invoke-In 'check-home' "cd /data/rivendell; $running; ./rv upgrade 0.0.0 2>&1 || true; $running"
@@ -547,7 +615,9 @@ nohup ./rv check > /tmp/waited 2>&1 < /dev/null &
     Invoke-In 'check-remote' 'docker stop rivendell-relay-relay-1' | Out-Null
     Invoke-In 'check-home' 'cd /data/rivendell && docker compose restart wg' | Out-Null
     $told = Invoke-In 'check-home' $check
+    $page = & $testRemote
     Invoke-In 'check-remote' 'docker start rivendell-relay-relay-1' | Out-Null
+    Assert-That 'and the status page says to test its alerts from there' ($page -match 'run ./rv alerts test there') $page
     Assert-That 'check says that the remote is not answering' ($told -match "The remote isn't answering") $told
     Wait-For 'the provider gets answers after WireGuard restarts' 'check-provider' $soa 'ns1.example.net'
     Wait-For 'and so does the app' 'check-home' 'wget -S -qO- http://127.0.0.1/ 2>&1' '401'

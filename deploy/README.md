@@ -31,8 +31,9 @@ If your user isn't in the `docker` group, put `sudo` before `docker` and `./rv`.
   Open them in the **cloud provider's** firewall. If the machine is behind NAT, as in Azure, forward all three to its
   private address too. ufw makes no difference, because Docker opens its ports ahead of it. Nothing needs opening or
   forwarding at home.
-- **Alerts:** an [ntfy](https://ntfy.sh) topic that refuses anyone without a token, and a token for it. Both machines
-  ask for them, and can use the same ones. Home can do without. [Alerts](#alerts) says what is sent.
+- **Alerts, if you want them:** an [ntfy](https://ntfy.sh) topic that refuses anyone without a token, and a token for
+  it. Both machines ask for them, and can use the same ones. To have none, press Enter. [Alerts](#alerts) says what is
+  sent.
 - **A domain to start with.** Use a spare one. If it is in use, leave its nameservers alone at the registrar until a
   step in Rivendell says to change them (step 6).
 
@@ -74,6 +75,12 @@ docker compose up -d --wait
 
 It must say `the tunnel is up`. If it doesn't, nothing after this will work, so do what it says first. This also made
 the Docker network `rivendell`, which the next step needs.
+
+If you set up alerts, test them on **both** machines, because each sends its own:
+
+```sh
+./rv alerts test
+```
 
 ## Step 4: connect the proxy to Rivendell
 
@@ -312,7 +319,12 @@ Each is sent once, and another says when it is right again.
 If a provider or BIND doesn't answer home, that doesn't show whether it is out of date, so nothing is sent. Restarting
 Rivendell starts the times again, and can repeat an alert.
 
-To change where a machine sends them, run `./rv alerts` there. At home, give no topic to send none.
+To change where a machine sends them, run `./rv alerts` there. Give no topic to send none. Without alerts on the remote,
+nobody is told when home stops answering. The providers go on serving their copies until those expire, so you might not
+notice for days.
+
+To test them, run `./rv alerts test` on each machine, or use the buttons on the status page. ntfy accepting an alert
+doesn't mean that it reached your phone, so check that it arrived. The page can ask the remote for one test a minute.
 
 ## Backups
 

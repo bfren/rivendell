@@ -1,6 +1,7 @@
 #!/usr/bin/nu
 
 use bf
+use rivendell.nu
 bf env load
 
 # Check that home answers, and send an alert to ntfy after 3 failures in a row, and when it answers again.
@@ -11,6 +12,7 @@ def main [
     bf env x_set --override run $name
     let every = bf env --no-prefix CHECK_EVERY | into duration
     bf write $"Checking home every ($every)."
+    if not (rivendell alerts are-set) { bf write "No alerts will be sent, because NTFY_URL is not set." }
 
     mut state = {failures: 0, alerted: false}
     loop {
@@ -40,15 +42,11 @@ def home_answers []: nothing -> bool {
     $result.exit_code == 0 and ($result.stdout | str trim | is-not-empty)
 }
 
-# Returns whether ntfy accepted it
+# Returns whether there is nothing more to do: ntfy accepted it, or there is nowhere to send it
 def alert [text: string]: nothing -> bool {
-    let headers = {Authorization: $"Bearer (bf env --no-prefix NTFY_TOKEN)", Title: "Rivendell"}
-    try {
-        http post --max-time 10sec --headers $headers (bf env --no-prefix NTFY_URL) $text | ignore
-        bf write $"Sent: ($text)"
-        true
-    } catch {|e|
-        bf write notok $"Could not send '($text)': ($e.msg)"
-        false
+    match (rivendell alerts send $text) {
+        "sent" => { bf write $"Sent: ($text)"; true }
+        "unset" => true
+        $why => { bf write notok $"Could not send '($text)': ($why)."; false }
     }
 }

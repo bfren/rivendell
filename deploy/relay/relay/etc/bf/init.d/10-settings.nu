@@ -5,8 +5,9 @@ const octet = '(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)'
 
 # Check the settings, then write those that the firewall uses to a file that it includes
 def main [] {
-    # a missing setting is an error here, and not when home first goes down
-    for key in [NTFY_URL NTFY_TOKEN] { bf env --no-prefix $key | ignore }
+    # both empty is a choice to have no alerts, but only one is a mistake: say so here, and not when home first goes down
+    let set = [NTFY_URL NTFY_TOKEN] | where {|x| bf env --no-prefix --safe $x | is-not-empty }
+    if ($set | length) == 1 { bf write error "NTFY_URL and NTFY_TOKEN must both be set, or neither." }
 
     let secondaries = bf env --no-prefix SECONDARIES | split row "," | str trim
     let home = bf env --no-prefix HOME_TUNNEL_IP

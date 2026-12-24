@@ -14,6 +14,14 @@ Db.Init();
 
 var app = new App(args);
 var settings = Config.ReadSettings(app.Builder.Configuration);
+
+// for './rv alerts test', in the container that is already running, so before anything that a second app must not touch
+if (args is [TestAlert.Argument])
+{
+	Console.WriteLine(await TestAlert.CommandAsync(Deps.ForTestAlert(settings), CancellationToken.None));
+	return;
+}
+
 Site.Configure(app, new(settings));
 
 Db.Protect(settings.ConnectionString)

@@ -1,0 +1,14 @@
+<tr>
+    <th>{~ row.Name ~}</th>
+    <td>
+        {~@ if row.TestUrl is Some url ~}
+        <form method="post" action="{~ url ~}" hx-post="{~ url ~}" hx-target="#main" hx-select="#main" data-busy="Sending…">
+            <button class="btn btn-sm" type="submit" id="test-{~ row.Name ~}">Test from {~ row.Place ~}</button>
+        </form>
+        {~@ /if ~}
+    </td>
+    <td class="w-50 text-break">
+        {~@ if row.Pill is Some pill ~}{~ Pill(pill) ~}{~@ /if ~}
+        {~@ each line in row.Details ~}<div>{~ line ~}</div>{~@ /each ~}
+    </td>
+</tr>

@@ -1,0 +1,18 @@
+#!/bin/sh
+# Send a test alert when home asks, and answer with what /etc/rivendell/test-alert prints, or 'wait'. It is the only
+# thing that home can make this machine do, so it reads nothing from the request, and sends at most one a minute (#147)
+answer() { printf 'Content-Type: text/plain\r\n\r\n%s\n' "$1"; exit; }
+
+if [ "$REQUEST_METHOD" != POST ]; then
+    printf 'Status: 405 Method Not Allowed\r\nAllow: POST\r\n\r\n'
+    exit
+fi
+
+last=/run/alert-tested
+exec 9> /run/alert-test.lock
+flock -n 9 || answer wait
+[ ! -e $last ] || [ $(($(date +%s) - $(stat -c %Y $last))) -ge 60 ] || answer wait
+unset HTTP_PROXY # httpd makes this from a 'Proxy' header, and nu would send the alert and its token there
+result=$(/etc/rivendell/test-alert 9>&-)
+[ "$result" = unset ] || touch $last
+answer "$result"

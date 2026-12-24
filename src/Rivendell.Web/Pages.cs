@@ -7,6 +7,7 @@ using Merlin.Domain;
 using Merlin.Replies;
 using Rivendell.App;
 using Rivendell.Domain;
+using Wrap;
 using Wrap.Linq;
 
 namespace Rivendell.Web;
@@ -16,10 +17,14 @@ namespace Rivendell.Web;
 /// </summary>
 internal static class Pages
 {
-	public static HandlerAsync Status(StatusDeps deps) => req =>
-		from status in GetStatus.HandleAsync(deps, req.Cancellation)
-		from reply in Reply.Html(Views.Status(status, Guard.UserName(req)))
-		select reply;
+	public static HandlerAsync Status(StatusDeps deps) =>
+		StatusPage(deps, GetStatus.HandleAsync);
+
+	public static HandlerAsync TestHome(StatusDeps deps) =>
+		StatusPage(deps, TestAlert.HomeAsync);
+
+	public static HandlerAsync TestRemote(StatusDeps deps) =>
+		StatusPage(deps, TestAlert.RemoteAsync);
 
 	/// <summary>
 	/// Plain-text summary for the scripted AOT check.
@@ -37,5 +42,12 @@ internal static class Pages
 		from current in req.Query<uint>("current")
 		let next = Serial.Next(current, DateOnly.FromDateTime(now().UtcDateTime))
 		from reply in Reply.Text(next.ToString(CultureInfo.InvariantCulture))
+		select reply;
+
+	private static HandlerAsync StatusPage(
+		StatusDeps deps,
+		Func<StatusDeps, CancellationToken, Task<Result<StatusModel>>> handle) => req =>
+		from status in handle(deps, req.Cancellation)
+		from reply in Reply.Html(Views.Status(status, Guard.UserName(req)))
 		select reply;
 }

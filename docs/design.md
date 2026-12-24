@@ -74,7 +74,7 @@ The providers believe that their primary is the remote. Every packet they send t
 
 | Failure | What happens | What to do |
 |---|---|---|
-| Home is down | No changes or DDNS. The providers go on serving for up to 28 days (SOA expire). | The relay sends an alert |
+| Home is down | No changes or DDNS. The providers go on serving for up to 28 days (SOA expire). | The relay sends an alert, if it has been told where to |
 | Home's address changes | The tunnel starts again from home, and DDNS publishes the new address. The providers notice nothing. | Nothing |
 | The remote is down | As for home being down | It holds no state, so set it up again |
 | The remote is taken over | Updates can be stopped, and the address of DDNS records chosen. Nothing else (see above). | Set it up again with new WireGuard keys, and check the DDNS records |

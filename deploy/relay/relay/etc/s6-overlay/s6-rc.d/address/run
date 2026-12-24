@@ -4,7 +4,8 @@ use bf
 use bf-s6
 bf env load
 
-# Tell home its current address. The firewall lets only home ask, and only through the tunnel
+# Tell home its current address, and send a test alert when it asks. The firewall lets only home ask, and only through
+# the tunnel
 def main [
     name: string    # The service name, passed by s6-supervise
 ] {
