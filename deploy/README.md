@@ -393,14 +393,17 @@ On each machine, `./rv upgrade` gets the new images first, so if that fails, not
 Rivendell, backs up, replaces the files, starts the new version and checks it. Home stops before changing anything if the
 remote needs upgrading first.
 
+It writes one line for each step, and all that Docker said if a step fails. `./rv upgrade VERSION --verbose` always
+shows that, and what is different in the files.
+
 ### What it replaces
 
 - **`.env`** has the versions, which it changes, and your settings, which it keeps. It makes the file private,
   because the ntfy token is in it. Don't change a version there yourself,
   because each needs its own version of the other files.
 - **`docker-compose.yml`, `named.conf`, `rivendell.nft` and `rv`** are Rivendell's. The remote has only the first and
-  the last. It replaces those that the release changes, shows what is different in all but `rv`, and leaves the old one
-  beside it as `*.old`.
+  the last. It replaces those that the release changes, and leaves the old one beside it as `*.old`. With
+  `--verbose`, it shows what is different in all but `rv`.
 - **`v/wg/wg-rivendell.conf`**, at home, is the tunnel's settings. It keeps the keys and the remote's address in it, and
   replaces the rest in the same way if the release changes it. It doesn't show what is different, because of the keys.
 - **`docker-compose.override.yml`** is for changes of your own to `docker-compose.yml`, which Docker Compose
