@@ -407,20 +407,6 @@ public sealed class SiteTests : IAsyncLifetime
 		Assert.Contains("run ./rv alerts test there", await remote.Content.ReadAsStringAsync(Ct));
 	}
 
-	// scripts/aot-check.ps1 reads this
-	[Fact]
-	public async Task The_Aot_Check_Has_A_Line_For_Each_Detail()
-	{
-		// Arrange
-		using var client = await StartAsync();
-
-		// Act
-		var text = await client.GetStringAsync("/aot", Ct);
-
-		// Assert
-		Assert.Matches("^aot=(yes|no)\nsqlite=[0-9.]+\ndig=[^\n]+\nruntime=\\.NET [^\n]+\n$", text);
-	}
-
 	// The browser shows its own progress for a page that it loads itself. Only htmx asks before deleting, so without it
 	// the form would delete at once (#68).
 	[Fact]

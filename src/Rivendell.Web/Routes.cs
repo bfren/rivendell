@@ -66,10 +66,6 @@ internal static class Routes
 				.Post<StatusDeps>(Pages.TestHome)
 			.Map(Links.TestRemote)
 				.Post<StatusDeps>(Pages.TestRemote)
-			.Map("/aot")
-				.Get<StatusDeps>(Pages.AotText)
-			.Map("/serial/next")
-				.Get<StatusDeps>(x => Pages.NextSerial(x.Now))
 			.Map(Guard.HealthPath)
 				.Get(_ => Reply.Text("ok"));
 }

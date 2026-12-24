@@ -7,10 +7,10 @@
     Passes only if:
       - all tests pass;
       - the AOT publish produces no warnings (any warning fails the build);
-      - the running app reports Native AOT, loads the SQLite native library, and can run dig;
+      - the running app's status page reports Native AOT, the SQLite native library's version, and dig's;
       - the image has the certificates that sending an alert needs, and the app can be run to send a test alert;
       - the app runs as www, which can open the folder that rndc's key is mounted in, and the health check passes;
-      - the status page (a Merlin template in its layout) and typed query parsing respond;
+      - the status page (a Merlin template in its layout) renders, and an ID in a path is read as a whole number;
       - a request without the proxy's header is refused, and so is a form sent by another site, but not by our own page;
       - a zone can be added, checked and imported, which runs named-checkzone and named-compilezone;
       - BIND, running as named in www's group, can sign a zone, and the app can then remove it and BIND's files;
@@ -57,11 +57,14 @@ try {
     }
     if (-not $ready) { docker logs $name; throw 'App did not start.' }
 
-    $aot = (Invoke-WebRequest "$base/aot" -Headers $user).Content
-    Write-Host $aot
-    if ($aot -notmatch 'aot=yes') { throw 'App is not running as Native AOT.' }
-    if ($aot -match 'sqlite=unavailable') { throw 'SQLite native library did not load.' }
-    if ($aot -match 'dig=unavailable') { throw 'dig could not be run.' }
+    # the status page, a Merlin template in its layout, says what the app is built with under Technical details
+    $page = (Invoke-WebRequest "$base/status" -Headers $user).Content
+    if ($page -notmatch '<title>Rivendell</title>') { throw 'Status page did not render with its layout.' }
+    [regex]::Matches($page, '<th>(Runtime|Native AOT|SQLite|dig)</th><td>([^<]*)</td>') |
+        ForEach-Object { Write-Host "$($_.Groups[1].Value): $($_.Groups[2].Value)" }
+    if ($page -notmatch '<th>Native AOT</th><td>yes</td>') { throw 'App is not running as Native AOT.' }
+    if ($page -notmatch '<th>SQLite</th><td>[0-9.]+</td>') { throw 'SQLite native library did not load.' }
+    if ($page -notmatch '<th>dig</th><td>DiG [0-9.]+') { throw 'dig could not be run.' }
 
     docker exec $name pgrep -u www Rivendell.Web
     if ($LASTEXITCODE -ne 0) { throw 'The app is not running as www.' }
@@ -94,14 +97,12 @@ try {
     docker exec $name test ! -e /app/Rivendell.Web.dbg
     if ($LASTEXITCODE -ne 0) { throw 'The debug symbols are in the image.' }
 
-    $next = (Invoke-WebRequest "$base/serial/next?current=2026121901" -Headers $user).Content
-    Write-Host "next serial after 2026121901: $next"
-
-    $page = Invoke-WebRequest "$base/status" -Headers $user
-    if ($page.Content -notmatch '<title>Rivendell</title>') { throw 'Status page did not render with its layout.' }
-
-    $bad = Invoke-WebRequest "$base/serial/next?current=nope" -Headers $user -SkipHttpErrorCheck
-    if ($bad.StatusCode -ne 400) { throw "Expected 400 for invalid input, got $($bad.StatusCode)." }
+    # an ID is read from the path as a whole number: the app looks for zone 7, and anything else matches no route
+    $browser = $user + @{ Accept = 'text/html' } # so the reason is in a page, as text
+    $missing = Invoke-WebRequest "$base/zones/7" -Headers $browser -SkipHttpErrorCheck
+    if ($missing.StatusCode -ne 404 -or $missing.Content -notmatch 'There is no zone with ID 7') { throw "Expected a 404 that names zone 7, got $($missing.StatusCode)." }
+    $bad = Invoke-WebRequest "$base/zones/nope" -Headers $browser -SkipHttpErrorCheck
+    if ($bad.StatusCode -ne 404 -or $bad.Content -match 'There is no zone') { throw "Expected a 404 from no route for an ID that isn't a number, got $($bad.StatusCode)." }
 
     $stranger = Invoke-WebRequest "$base/" -SkipHttpErrorCheck
     if ($stranger.StatusCode -ne 401) { throw "Expected 401 without the proxy's header, got $($stranger.StatusCode)." }
