@@ -333,11 +333,17 @@ public class ProviderSetupTests
 
 	// nothing else could ever let it in, and the relay and home have only IPv4. A known one can lose its addresses too
 	[Theory]
-	[InlineData("Other", "", true)]
-	[InlineData("Other", "2001:db8::1", true)]
-	[InlineData("Other", "192.0.2.53", false)]
-	[InlineData("NineteenEightyFour", "", true)]
-	public async Task A_Provider_Without_TSIG_Must_Have_An_IPv4_Address(string kind, string address, bool refused)
+	[InlineData("Other", "", "", "ns-addresses")]
+	[InlineData("Other", "2001:db8::1", "", "ns-addresses")]
+	[InlineData("Other", "192.0.2.53", "", "")]
+	[InlineData("Other", "", "192.0.2.53", "")]
+	[InlineData("Other", "192.0.2.53", "2001:db8::1", "transfer-ips")] // the nameservers' are not used then
+	[InlineData("NineteenEightyFour", "", "", "ns-addresses")]
+	public async Task A_Provider_Without_TSIG_Must_Have_An_IPv4_Address(
+		string kind,
+		string nameserver,
+		string transfer,
+		string wrong)
 	{
 		// Arrange
 		using var fixture = await PublishFixture.CreateAsync();
@@ -345,17 +351,15 @@ public class ProviderSetupTests
 			Values(("kind", kind), ("name", "Mine"), ("nameservers", "ns.example.net")), fixture.Editor);
 		var provider = Assert.Single((await fixture.Editor.Providers(Ct)).AssertOk());
 		var values = Values(
-			("tsig-asked", "yes"), ("name", "Mine"), ("nameservers", "ns.example.net"), ("ns-addresses", address));
+			("tsig-asked", "yes"), ("name", "Mine"), ("nameservers", "ns.example.net"), ("ns-addresses", nameserver),
+			("transfer-ips", transfer));
 
 		// Act
 		var result = (await ProviderPages.SaveAsync(provider.Id, values, fixture.Editor, Ct)).AssertOk();
 
 		// Assert
-		Assert.Equal(refused, result is Again<FormModel>);
-		if (result is Again<FormModel>(var form))
-		{
-			Assert.Contains("IPv4", Assert.Single(form.Fields.Single(x => x.Key == "ns-addresses").Problems));
-		}
+		var problems = result is Again<FormModel>(var form) ? form.Fields.Where(x => !x.Problems.IsEmpty) : [];
+		Assert.Equal(wrong.Length > 0 ? [wrong] : [], problems.Select(x => x.Key));
 	}
 
 	// a key is more to set up, so it is worth knowing before one is chosen

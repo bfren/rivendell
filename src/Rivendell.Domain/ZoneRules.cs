@@ -112,8 +112,8 @@ public static class ZoneRules
 		{
 			yield return new(
 				M.None,
-				ProblemField.NsAddresses,
-				$"{provider.Name} doesn't support TSIG, so it needs an IPv4 address here or in its transfer addresses");
+				provider.TransferIps.IsEmpty ? ProblemField.NsAddresses : ProblemField.TransferIps,
+				$"{provider.Name} doesn't support TSIG, so it needs an IPv4 address to transfer from");
 		}
 	}
 

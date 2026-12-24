@@ -69,6 +69,9 @@ public static class ProblemField
 	/// <summary>The addresses of a provider's nameservers.</summary>
 	public const string NsAddresses = "ns-addresses";
 
+	/// <summary>The addresses that a provider transfers from.</summary>
+	public const string TransferIps = "transfer-ips";
+
 	/// <summary>The name of the TSIG key of a zone at a provider.</summary>
 	public const string TsigKey = "tsig-key";
 }

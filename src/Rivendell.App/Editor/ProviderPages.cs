@@ -34,9 +34,6 @@ public static class ProviderPages
 	private const string Kind =
 		"kind";
 
-	private const string TransferIps =
-		"transfer-ips";
-
 	private const string NotifyIps =
 		"notify-ips";
 
@@ -250,7 +247,7 @@ public static class ProviderPages
 					FieldKind.Lines,
 					"One on each line. For checking that they are up to date."),
 				Field(
-					TransferIps,
+					ProblemField.TransferIps,
 					"Transfer addresses",
 					FieldKind.Lines,
 					"One on each line. Where it copies zones from. The relay must let these in, as a zone's settings say how " +
@@ -273,7 +270,7 @@ public static class ProviderPages
 			.Add(ProblemField.Name, provider.Name)
 			.Add(ProblemField.Nameservers, Lines(provider.NsNames))
 			.Add(ProblemField.NsAddresses, Lines(provider.NsAddresses))
-			.Add(TransferIps, Lines(provider.TransferIps))
+			.Add(ProblemField.TransferIps, Lines(provider.TransferIps))
 			.Add(NotifyIps, Lines(provider.NotifyIps))
 			.Add(TsigAsked, Form.Ticked)
 			.Add(SupportsTsig, provider.SupportsTsig ? Form.Ticked : ""));
@@ -295,7 +292,7 @@ public static class ProviderPages
 		var name = values.Required(ProblemField.Name);
 		var nsNames = List(ProblemField.Nameservers, DomainName.Parse);
 		var nsAddresses = List(ProblemField.NsAddresses, Address);
-		var transferIps = List(TransferIps, Address);
+		var transferIps = List(ProblemField.TransferIps, Address);
 		var notifyIps = List(NotifyIps, Address);
 
 		return
@@ -304,7 +301,7 @@ public static class ProviderPages
 					.. Form.Check(ProblemField.Name, name),
 					.. Form.Check(ProblemField.Nameservers, nsNames),
 					.. Form.Check(ProblemField.NsAddresses, nsAddresses),
-					.. Form.Check(TransferIps, transferIps),
+					.. Form.Check(ProblemField.TransferIps, transferIps),
 					.. Form.Check(NotifyIps, notifyIps),
 				],
 				() =>
