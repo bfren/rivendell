@@ -20,7 +20,8 @@ in Rivendell's folder on each machine, the remote first, with that version in pl
 
    At the end, its check waits for home for up to three minutes. Go on to the next step meanwhile, even if it says that
    the tunnel is down.
-2. **Home, terminal:** the same command. It ends with a check, which must say `Everything here works`.
+2. **Home, terminal:** the same command. If it asks whether you have already upgraded the remote, say yes. It ends with a
+   check, which must say `Everything here works`.
 
    From 0.6.0 or earlier, Rivendell then says "You're not logged in" until you have
    [given your proxy its secret](deploy/README.md#the-proxys-secret).
