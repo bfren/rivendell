@@ -323,14 +323,17 @@ Without the right one, Rivendell says "You're not logged in".
 `docker compose exec proxy proxy-regenerate`, unless a later step does.
 
 ```sh
-secret=$(sed -n 's/^PROXY_SECRET=//p' /data/rivendell/.env)
+secret=$(sudo sed -n 's/^PROXY_SECRET=//p' /data/rivendell/.env)
 file=sites/rivendell.example.com.d/20-secret.json
 sudo install -d -o 1000 -g 1000 sites/rivendell.example.com.d
-docker run --rm --entrypoint cat quay.io/bfren/rivendell-setup:0.6.0 /setup/proxy/caddy-proxy-secret.json \
-    | sed "s/<secret>/$secret/" | sudo tee "$file" > /dev/null
-sudo chown 1000:1000 "$file"
-sudo chmod 600 "$file"
+sudo install -m 600 -o 1000 -g 1000 /dev/null "$file"
+[ -n "$secret" ] || echo 'No PROXY_SECRET in .env: run ./rv home first'
+[ -n "$secret" ] && docker run --rm --entrypoint cat quay.io/bfren/rivendell-setup:0.6.0 \
+    /setup/proxy/caddy-proxy-secret.json | sed "s/<secret>/$secret/" | sudo tee "$file" > /dev/null
 ```
+
+`.env` is only its owner's to read, so the first line uses `sudo`, and the file is made before the secret goes into it,
+so that nobody else can read it.
 
 **With Caddy itself:** in your Caddyfile, put the secret in place of `<secret>`, in the line that the examples in
 [`proxy/`](proxy) have inside `reverse_proxy`, and reload Caddy. Let nobody else read the file.
