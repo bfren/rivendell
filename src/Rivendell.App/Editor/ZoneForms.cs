@@ -199,7 +199,10 @@ public static class ZoneForms
 	/// <param name="values">What the form holds.</param>
 	/// <returns>The field.</returns>
 	internal static FormField NameField(FormValues values) =>
-		new(ProblemField.Name, "Name", FieldKind.Text, values[ProblemField.Name]) { Hint = "Such as example.com." };
+		new(ProblemField.Name, "Domain name", FieldKind.Text, values[ProblemField.Name])
+		{
+			Hint = "Such as example.com.",
+		};
 
 	/// <summary>
 	/// Return what to know before adding a zone.
