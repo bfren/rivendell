@@ -335,9 +335,11 @@ else
 fi
 ```
 
-`.env` is only its owner's to read, so the first line uses `sudo`. The file is made before the secret goes into it, so
-that nobody else can read it, and only once there is a secret to write, so that a file you already have is never
-emptied.
+`.env` is only its owner's to read, so the first line uses `sudo`. The file is made only once there is a secret to
+write, so that a file you already have is never emptied. It is made for its owner alone to read, but bfren/caddy-proxy
+2.1 lets everyone on that machine read it again whenever it regenerates
+([#163](https://github.com/bfren/rivendell/issues/163)), so until that changes, let nobody you don't trust log in
+there.
 
 **With Caddy itself:** in your Caddyfile, put the secret in place of `<secret>`, in the line that the examples in
 [`proxy/`](proxy) have inside `reverse_proxy`, and reload Caddy. Let nobody else read the file.
