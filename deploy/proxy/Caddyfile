@@ -1,6 +1,6 @@
 # For Caddy itself. bfren/caddy-proxy needs only a few lines in its conf.json (deploy/README.md, step 5).
-# Caddy must join the Docker network 'rivendell'. Change the host name, the user name and the password's hash, which
-# 'caddy hash-password' makes.
+# Caddy must join the Docker network 'rivendell'. Change the host name, the user name, the password's hash, which
+# 'caddy hash-password' makes, and <secret> to PROXY_SECRET from .env in Rivendell's folder.
 
 rivendell.example.com {
 	basic_auth {
@@ -11,5 +11,7 @@ rivendell.example.com {
 		# the app trusts this header, so always replace one that a browser sent
 		# never use this without basic_auth above: Caddy would send the text '{http.auth.user.id}', which lets anyone in
 		header_up X-Authentik-Username {http.auth.user.id}
+		# and believes it only with this, which nothing else on the network knows
+		header_up X-Rivendell-Secret <secret>
 	}
 }

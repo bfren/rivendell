@@ -15,7 +15,7 @@
     <main id="main">
         {~ Logo() ~}
         <h1>You're not logged in</h1>
-        <p>Rivendell didn't get a user name from the proxy. Open it through the proxy's address, or check the proxy's login settings.</p>
+        <p>Rivendell didn't get a user name from the proxy. Open it through the proxy's address, or check the proxy's login settings, and that it sends Rivendell's secret.</p>
     </main>
 </body>
 </html>

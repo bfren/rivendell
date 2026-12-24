@@ -46,10 +46,11 @@ if ($LASTEXITCODE -ne 0) { throw 'AOT publish failed - check the build output fo
 
 Write-Host '== Smoke test' -ForegroundColor Cyan
 $name = 'rivendell-aot-check'
-docker run -d --rm --platform $Platform --name $name -p "127.0.0.1:${Port}:8080" $tag | Out-Null
+$secret = 'aot-check-' * 4 # what the proxy sends, which the app doesn't start without
+docker run -d --rm --platform $Platform --name $name -p "127.0.0.1:${Port}:8080" -e "Rivendell__ProxySecret=$secret" $tag | Out-Null
 try {
     $base = "http://127.0.0.1:$Port"
-    $user = @{ 'X-authentik-username' = 'aot-check' } # what the proxy adds
+    $user = @{ 'X-authentik-username' = 'aot-check'; 'X-Rivendell-Secret' = $secret } # what the proxy adds
     $ready = $false
     foreach ($i in 1..20) {
         try { Invoke-WebRequest "$base/healthz" | Out-Null; $ready = $true; break } catch { Start-Sleep -Milliseconds 500 }
@@ -104,6 +105,8 @@ try {
 
     $stranger = Invoke-WebRequest "$base/" -SkipHttpErrorCheck
     if ($stranger.StatusCode -ne 401) { throw "Expected 401 without the proxy's header, got $($stranger.StatusCode)." }
+    $forged = Invoke-WebRequest "$base/" -Headers @{ 'X-authentik-username' = 'forged' } -SkipHttpErrorCheck
+    if ($forged.StatusCode -ne 401) { throw "Expected 401 without the proxy's secret, got $($forged.StatusCode)." }
 
     # a browser says which site a form was sent from
     $headers = $user + @{ 'Sec-Fetch-Site' = 'same-origin' }

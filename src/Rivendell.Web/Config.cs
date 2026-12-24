@@ -13,6 +13,10 @@ namespace Rivendell.Web;
 
 internal static class Config
 {
+	// long enough that it can't be guessed, if it is random
+	private const int MinSecretLength =
+		32;
+
 	/// <summary>
 	/// Reads settings by key (the configuration indexer is AOT-safe; binding to objects is not).
 	/// Environment: <c>Rivendell__Database=/data/rivendell.db</c>,
@@ -33,13 +37,27 @@ internal static class Config
 			ReadBindAlertAfter(ReadIfSet(config, "Rivendell:BindAlertAfter")));
 
 	/// <summary>
-	/// Reads who can use the app. <c>Rivendell__UserHeader</c> is the proxy's header. <c>Rivendell__DevUser</c> lets
-	/// requests without it in, but only in the Development environment, so it can't open up a real one.
+	/// Reads who can use the app. <c>Rivendell__UserHeader</c> is the proxy's header, and
+	/// <c>Rivendell__ProxySecret</c> is what the proxy sends to show that a request came through it.
+	/// <c>Rivendell__DevUser</c> lets requests without them in, but only in the Development environment, so it can't
+	/// open up a real one.
 	/// </summary>
+	/// <exception cref="InvalidOperationException">
+	/// The secret is shorter than <see cref="MinSecretLength"/>, unless there is none in the Development environment.
+	/// </exception>
 	public static Access ReadAccess(IConfiguration config, IHostEnvironment environment) =>
 		new(
 			config["Rivendell:UserHeader"] ?? "X-authentik-username",
+			ReadProxySecret(config["Rivendell:ProxySecret"] ?? "", environment.IsDevelopment()),
 			environment.IsDevelopment() ? config["Rivendell:DevUser"] ?? "" : "");
+
+	// the stand-in user needs no proxy, so only Development can do without. The value is left out of the message, which
+	// is logged (#150)
+	private static string ReadProxySecret(string text, bool development) =>
+		text.Length >= MinSecretLength || (development && text.Length == 0)
+			? text
+			: throw new InvalidOperationException(
+				$"Rivendell__ProxySecret must have at least {MinSecretLength} characters. './rv home' makes one.");
 
 	private static IPEndPoint ReadHomeServer(string text) =>
 		IPEndPoint.TryParse(text, out var server) && server.Port > 0

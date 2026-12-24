@@ -35,6 +35,7 @@ services:
         restart: true # its network is new each time, and the others would be left in the old one
     environment:
       - Rivendell__PrimaryAddress=${REMOTE_IP:?set it in .env}
+      - Rivendell__ProxySecret=${PROXY_SECRET:?set it in .env} # the app believes no user name without it (#150)
       - Rivendell__NtfyUrl=${NTFY_URL:-} # without these, it sends no alerts
       - Rivendell__NtfyToken=${NTFY_TOKEN:-}
     volumes:

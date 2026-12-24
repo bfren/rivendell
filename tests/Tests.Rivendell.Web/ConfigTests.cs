@@ -2,6 +2,7 @@
 // Copyright (c) bfren - licensed under https://mit.bfren.dev/2026
 
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Hosting.Internal;
 using Rivendell.Bind;
 using Wrap.Extensions;
 
@@ -93,6 +94,35 @@ public class ConfigTests
 	[InlineData("-00:00:01")]
 	public void A_Time_That_Can_Not_Be_Read_Stops_The_App(string value) =>
 		Assert.Throws<InvalidOperationException>(() => Config.ReadSettings(With(value, "BindAlertAfter")));
+
+	// without it, anything that can reach the app could send a user name (#150)
+	[Theory]
+	[InlineData("Production", null)]
+	[InlineData("Production", "")]
+	[InlineData("Production", "0123456789abcdef0123456789abcde")] // too short to be hard to guess
+	[InlineData("Development", "short")]
+	public void A_Proxy_Secret_That_Is_Missing_Or_Short_Stops_The_App_And_Is_Not_Shown(string environment, string? value)
+	{
+		// Act
+		var thrown = Assert.Throws<InvalidOperationException>(() => Access(environment, value));
+
+		// Assert
+		Assert.Contains("Rivendell__ProxySecret", thrown.Message);
+		Assert.DoesNotContain("short", thrown.Message);
+	}
+
+	[Theory]
+	[InlineData("Production", "0123456789abcdef0123456789abcdef")]
+	[InlineData("Development", "0123456789abcdef0123456789abcdef")]
+	[InlineData("Development", null)] // the stand-in user needs no proxy
+	[InlineData("Development", "")]
+	public void The_Proxy_Secret_Is_Read_And_Only_Development_Can_Do_Without(string environment, string? value) =>
+		Assert.Equal(value ?? "", Access(environment, value).Secret);
+
+	private static Access Access(string environment, string? secret) =>
+		Config.ReadAccess(
+			With(secret, "ProxySecret"),
+			new HostingEnvironment { EnvironmentName = environment });
 
 	private static Maybe<NtfyTopic> Ntfy(string? url, string? token) =>
 		Config.ReadSettings(new ConfigurationBuilder()
