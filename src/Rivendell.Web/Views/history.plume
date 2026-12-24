@@ -4,7 +4,7 @@
         <div class="card-actions"><a class="btn" href="{~ page.BackUrl ~}">Back</a></div>
     </div>
     <div class="table-responsive">
-        <table class="table card-table">
+        <table class="table table-hover card-table">
             <thead><tr><th>Serial</th><th>Published (UTC)</th><th>Reason</th><th></th></tr></thead>
             <tbody>
                 {~@ each version in page.Versions ~}
