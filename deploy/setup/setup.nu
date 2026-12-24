@@ -73,7 +73,6 @@ def "main home" [
     let address = remote_address
     write_env REMOTE_IP $address
     set_ntfy $ntfy_url $ntfy_token
-    print $"\nThe proxy's secret, for its settings:  (read_env (settings) PROXY_SECRET)"
     print "\nHome's files are ready."
 }
 
@@ -227,8 +226,9 @@ def "main upgrade" [
     if $role == "home" { write_env REMOTE_IP $address }
     # 0.6.0 and earlier had none, and the app believed a user name from anything that could reach it (#150)
     if $role == "home" and (make_secret) {
-        print $"Rivendell now lets nobody in until your proxy sends this secret:  (read_env (settings) PROXY_SECRET)"
-        print "How to add it: https://github.com/bfren/rivendell/blob/main/deploy/README.md#the-proxys-secret"
+        # not the secret itself, which would stay in the terminal's history: the steps read it from .env (#187)
+        print "Rivendell now lets nobody in until your proxy has its new secret. Do this now:"
+        print "https://github.com/bfren/rivendell/blob/main/deploy/README.md#the-proxys-secret"
     }
 
     let mine = $files | get $role
@@ -568,7 +568,8 @@ def settings []: nothing -> string {
     if ($env_file | path exists) { open --raw $env_file | into string } else { "" }
 }
 
-# Make .env, or add what isn't in it yet, each with the lines that say what it is. What is there stays as it is
+# Make .env, or add what isn't in it yet, each with the lines that say what it is, and after the setting that it follows
+# in the example, so that those for one thing stay together (#187). What is there stays as it is
 # Only the folder's owner can read it, because it has the ntfy token in it. Until 0.5.0 anyone could at home (#123)
 def add_settings [role: string] {
     let from = $"($files | get $role | get from)/.env.example"
@@ -577,12 +578,23 @@ def add_settings [role: string] {
     ^chmod 600 $env_file
     let text = settings
     let mine = env_keys $text
-    let new = open --raw $"/setup/($from)"
+    let example = open --raw $"/setup/($from)"
+    let order = env_keys $example
+    let new = $example
         | parse --regex '(?m)(?<it>(?:^#.*\n)*^(?<key>[A-Z_]+)=.*)$'
         | where key not-in $mine
     if ($new | is-empty) { return }
-    let end = if $text == "" or ($text | str ends-with "\n") { "" } else { "\n" }
-    $"($text)($end)\n($new | get it | str join "\n\n")\n" | save --force --raw $env_file
+    $new
+    | reduce --fold ($text | lines) {|setting, all|
+        let earlier = $order | take while {|x| $x != $setting.key }
+        let found = if ($earlier | is-empty) { [] } else {
+            $all | enumerate | where {|x| $x.item | str starts-with $"($earlier | last)=" } | get index
+        }
+        let at = if ($found | is-empty) { $all | length } else { ($found | last) + 1 }
+        let gap = if ($setting.it | str starts-with "#") { [""] } else { [] }
+        ($all | first $at) ++ $gap ++ ($setting.it | lines) ++ ($all | skip $at)
+    }
+    | str join "\n" | $in + "\n" | save --force --raw $env_file
     print $"Added ($new | get key | str join ', ') to .env."
 }
 

@@ -407,7 +407,7 @@ PATH=/tmp/blind:$PATH ./rv check 2>&1 || true
 cp -a /data/rivendell /data/named
 sed -i 's/^\( *Endpoint *= *\)[0-9.]*:/\1remote.example.com:/' /data/named/v/wg/wg-rivendell.conf
 sed -i -e 's/`${RIVENDELL_VERSION[^}]*}/0.2.0/' -e 's/`${BF_BIND_VERSION[^}]*}/1.1/' -e 's/`${REMOTE_IP[^}]*}/$remote/' /data/named/docker-compose.yml
-printf 'MINE=1\nRIVENDELL_VERSION=0.0.1' > /data/named/.env
+printf 'MINE=1\nNTFY_URL=\nNTFY_TOKEN=\nRIVENDELL_VERSION=0.0.1' > /data/named/.env
 docker run --rm -v /data/named:/rivendell $setupImage upgrade 2>&1
 grep -h '=\|^ *Endpoint' /data/named/.env /data/named/v/wg/wg-rivendell.conf | grep -v Key
 cd /data/named && docker compose config --quiet && echo 'settings are complete'
@@ -417,8 +417,9 @@ cd /data/named && docker compose config --quiet && echo 'settings are complete'
     Assert-That 'and puts the versions in .env, and leaves the rest of it alone' `
         ($kept -match 'MINE=1' -and $kept -match 'RIVENDELL_ROLE=home' -and $kept -match "RIVENDELL_VERSION=$([regex]::Escape($version))\s" -and
         $kept -notmatch '0\.0\.1' -and $kept -match 'settings are complete') $kept
+    Assert-That 'and puts a new setting beside those that it belongs with' ($kept -match 'NTFY_TOKEN=\s+NTFY_ALLOW_HTTP=false') $kept
     Assert-That "and makes the proxy's secret, and says that the proxy needs it" `
-        ($kept -match 'PROXY_SECRET=[0-9A-F]{64}\s' -and $kept -match 'until your proxy sends this secret:  [0-9A-F]{64}\s') $kept
+        ($kept -match 'PROXY_SECRET=[0-9A-F]{64}\s' -and $kept -match 'until your proxy has its new secret') $kept
     $found = Invoke-In 'check-home' @"
 sed -i 's/^\( *Endpoint *= *\).*:/\1198.51.100.99:/' /data/named/v/wg/wg-rivendell.conf
 echo '// lost.example has no secret for its key lost-key' >> /data/named/v/bind/zones.conf
