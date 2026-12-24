@@ -274,7 +274,8 @@ step() {
     printf '%s... ' "$doing"
     timer=
     if [ -t 1 ]; then count "$doing" & timer=$!; fi
-    output=$("$@" 2>&1)
+    # with nothing to read, Compose takes the answer to a question as no, and doesn't wait for one that nobody can see
+    output=$("$@" 2>&1 < /dev/null)
     code=$?
     if [ -n "$timer" ]; then
         kill $timer

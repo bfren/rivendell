@@ -565,6 +565,19 @@ cd /data/rivendell
         $told = Invoke-In "check-$name" 'cd /data/rivendell; ./rv upgrade 0.0.0 2>&1 || true'
         Assert-That "and $name shows why" ($told -match '(?m)^Downloading rivendell-setup 0\.0\.0\.\.\. failed\n.*\S.*\nThere is no version') $told
     }
+    # a question from Compose would be hidden, and the upgrade would wait for an answer with Rivendell stopped (#145)
+    $told = Invoke-In 'check-remote' @'
+mkdir -p /tmp/asks
+cat > /tmp/asks/docker <<'END'
+#!/bin/sh
+case "$1" in pull) read -r answer; echo "answer: [$answer]"; exit 1 ;; esac
+exec /usr/local/bin/docker "$@"
+END
+chmod +x /tmp/asks/docker
+cd /data/rivendell
+echo yes | PATH=/tmp/asks:$PATH ./rv upgrade 0.0.0 2>&1 || true
+'@
+    Assert-That 'an upgrade never waits for an answer to what it hides' ($told -match 'answer: \[\]') $told
     # Compose warns that 'version' is obsolete, which must not hide the remote's answer
     $told = Invoke-In 'check-home' @"
 cd /data/rivendell
