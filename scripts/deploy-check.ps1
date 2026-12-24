@@ -610,6 +610,13 @@ rm docker-compose.override.yml
     $told = Invoke-In 'check-home' "cd /data/rivendell; ./rv upgrade $version 2>&1 || true"
     Invoke-In 'check-remote' "$relay mv /srv/version /srv/address/version" | Out-Null
     Assert-That 'nor if the remote is too old to say its version' ($told -match 'upgrade the remote first. It has a version that is too old') $told
+    # as from a remote that has been taken over: the old check let through anything with a digit and two dots (#152)
+    Invoke-In 'check-remote' "$relay sh -c 'cp /srv/address/version /srv/version; printf ""0.0.1\033[2J"" > /srv/address/version'" | Out-Null
+    $told = Invoke-In 'check-home' 'cd /data/rivendell; ./rv upgrade 99.0.0 2>&1 || true'
+    Invoke-In 'check-remote' "$relay mv /srv/version /srv/address/version" | Out-Null
+    Assert-That 'and an answer that is not a version is never printed' `
+        ($told -notmatch "`e" -and $told -notmatch '0\.0\.1' -and $told -match "the remote didn't say which version it has" -and
+        $told -match 'There is no version 99\.0\.0') $told
     # the tunnel can be down just after the remote is upgraded, so home must go on. It stops at the version, which isn't there
     Invoke-In 'check-remote' 'cd /data/rivendell && docker compose stop' | Out-Null
     $told = Invoke-In 'check-home' 'cd /data/rivendell; ./rv upgrade 0.0.0 2>&1 || true'
