@@ -179,8 +179,8 @@ One provider is enough to try Rivendell, but use two for a domain that matters, 
 2. Under **Zones**, add your domain, and tick the providers for it. If the domain is in use, use **Import a zone**
    instead, to bring in its records.
 3. On the zone's page, open **Settings**. Under the settings are steps for each provider, with what to paste at its
-   website and a button to copy each value. Do them in order. Rivendell has already made a key for this zone at that
-   provider, and told BIND.
+   website and a button to copy each value. Do them in order. Rivendell has already told BIND, and made a key
+   for this zone at that provider if it supports TSIG.
 
 If you use Hurricane Electric for a domain that is in use, set up another provider first, and do step 7 for it.
 Hurricane Electric refuses a zone until its nameservers are listed at your registrar, and they can't answer until it has
@@ -469,8 +469,9 @@ account:
 
 ## Adding a zone or a provider
 
-Do steps 6 and 7 again. Each zone has a key of its own at each provider, which Rivendell makes when you tick the
-provider. If you untick it, or remove the zone, the key is deleted at once, and ticking it again makes a new one.
+Do steps 6 and 7 again. Each zone has a key of its own at each provider that supports TSIG, which Rivendell makes when
+you tick the provider. If you untick it, or remove the zone, the key is deleted at once, and ticking it again makes a
+new one.
 
 ## The BIND image
 
