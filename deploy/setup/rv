@@ -16,8 +16,11 @@ role=$(get RIVENDELL_ROLE)
 
 setup() {
     # the host's network, so that it can see the machine's own address
-    docker run --rm $tty --network host -v "$PWD:/rivendell" "$image" "$@"
+    # not a flag: an image that didn't know it would fail, once an upgrade has already stopped Rivendell (#145)
+    docker run --rm $tty --network host -e RIVENDELL_VERBOSE="$verbose" -v "$PWD:/rivendell" "$image" "$@"
 }
+
+verbose=
 
 # So that it can ask questions. What 'check' writes is read here, so that never has a terminal
 tty=
@@ -218,30 +221,80 @@ END
 # Get the images before anything is changed or stopped, so that a wrong version or a broken download does no harm. A
 # newer version than this one runs these, so its image must go on having 'images', 'backup' and 'upgrade'.
 upgrade() {
-    [ -n "$1" ] || stop "Say which version, such as: ./rv upgrade 0.3.0
+    to=
+    for each in "$@"; do
+        case "$each" in
+            --verbose) verbose=1 ;;
+            -*) stop "There is no option $each. Nothing has been changed." ;;
+            *) to=${each#v} ;;
+        esac
+    done
+    [ -n "$to" ] || stop "Say which version, such as: ./rv upgrade 0.3.0
 They are listed here: https://github.com/bfren/rivendell/releases"
-    [ "$role" = remote ] || remote_first "${1#v}"
-    image=quay.io/bfren/rivendell-setup:${1#v}
-    fetch "$image" || stop "There is no version ${1#v}, or it couldn't be downloaded. Nothing has been changed."
+    [ "$role" = remote ] || remote_first "$to"
+    image=quay.io/bfren/rivendell-setup:$to
+    fetch "$image" || stop "There is no version $to, or it couldn't be downloaded. Nothing has been changed."
     images=$(docker run --rm "$image" images "$role") ||
-        stop "Version ${1#v} is too old for this command. Nothing has been changed."
+        stop "Version $to is too old for this command. Nothing has been changed."
     for each in $images; do
         fetch "$each" || stop "$each couldn't be downloaded. Nothing has been changed."
     done
 
     # the database must not change while it is copied. The providers answer for home while it is stopped
-    docker compose stop || stop "Rivendell couldn't be stopped. No files have been changed."
-    if ! setup backup; then
-        docker compose up -d --wait
+    step "Stopping Rivendell" docker compose stop || stop "Rivendell couldn't be stopped. No files have been changed."
+    if ! step "Backing up" setup backup; then
+        step "Starting Rivendell again" docker compose up -d --wait
         stop "The backup failed, so nothing has been changed."
     fi
     back="To go back to the old version: https://github.com/bfren/rivendell/blob/main/deploy/README.md#going-back"
-    setup upgrade --from-rv || stop "The files couldn't be replaced, and Rivendell is stopped.
+    said
+    step "Replacing the files" setup upgrade --from-rv ||
+        stop "The files couldn't be replaced, and Rivendell is stopped.
 $back"
-    docker compose up -d --wait || stop "The new version didn't start. To see why: docker compose logs --tail 30
+    said
+    step "Starting $to" docker compose up -d --wait ||
+        stop "The new version didn't start. To see why: docker compose logs --tail 30
 $back"
     echo
     exec ./rv check # the new one
+}
+
+# Run one step of an upgrade: what to call it, then the command. Unless everything is to be shown, one line says how it
+# is going, and what the command wrote is shown only if it fails, or by 'said'. The command runs in front and the timer
+# behind, so that Ctrl+C stops the command (#145)
+step() {
+    doing=$1
+    shift
+    output=
+    if [ -n "$verbose" ]; then
+        echo "$doing..."
+        "$@"
+        return
+    fi
+    printf '%s... ' "$doing"
+    timer=
+    if [ -t 1 ]; then count "$doing" & timer=$!; fi
+    output=$("$@" 2>&1)
+    code=$?
+    if [ -n "$timer" ]; then
+        kill $timer
+        wait $timer 2> /dev/null
+        printf '\r\033[K%s... ' "$doing"
+    fi
+    if [ $code = 0 ]; then echo "done"; else echo "failed"; said; fi
+    return $code
+}
+
+# What the last step wrote, if it hasn't been shown already
+said() { [ -z "$output" ] || printf '%s\n' "$output"; }
+
+# Show the seconds until it is stopped, or this script is, which Ctrl+C does without stopping what runs behind it
+count() {
+    seconds=0
+    while sleep 1 && kill -0 $$ 2> /dev/null; do
+        seconds=$((seconds + 1))
+        printf '\r\033[K%s... %ss' "$1" $seconds
+    done
 }
 
 # Home connects as soon as it starts, so upgrading it last leaves nothing to wait for (#116). Just after the remote's
@@ -289,7 +342,10 @@ offer_test() {
     case "$answer" in [Nn]*) ;; *) test_alerts ;; esac
 }
 
-fetch() { docker image inspect "$1" > /dev/null 2>&1 || docker pull "$1"; }
+fetch() {
+    name=${1##*/}
+    docker image inspect "$1" > /dev/null 2>&1 || step "Downloading ${name%:*} ${name##*:}" docker pull "$1"
+}
 
 main() {
     if [ -z "$version" ] || { [ "$role" != home ] && [ "$role" != remote ]; }; then
@@ -309,7 +365,7 @@ If .env has gone, copy it back from the newest folder in 'backups'."
                 setup "$@" && docker compose up -d --wait && offer_test
             fi ;;
         check) check "$2" ;;
-        upgrade) upgrade "$2" ;;
+        upgrade) shift; upgrade "$@" ;;
         *) setup ;;
     esac
 }
