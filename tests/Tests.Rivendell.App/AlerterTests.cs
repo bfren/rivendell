@@ -23,6 +23,21 @@ public class AlerterTests
 	private const string NotLoaded =
 		"example.com: BIND still hasn't loaded the latest zone file after 10 minutes. Its log says why.";
 
+	private const string Silent =
+		"Hetzner 192.0.2.53 still hasn't answered after 4 hours.";
+
+	private const string Answering =
+		"Hetzner 192.0.2.53 is answering again.";
+
+	private const string OtherSilent =
+		"Hetzner 192.0.2.54 still hasn't answered after 4 hours.";
+
+	private const string HomeOffline =
+		"None of the providers' nameservers has answered for 4 hours. Home may be offline.";
+
+	private const string HomeOnline =
+		"A provider's nameserver is answering again, so home is online.";
+
 	private static readonly IPAddress Address =
 		IPAddress.Parse("192.0.2.53");
 
@@ -38,8 +53,21 @@ public class AlerterTests
 	private static readonly Result<Maybe<uint>> NotServed =
 		R.Wrap<Maybe<uint>>(M.None);
 
+	// what was sent about zones. What was sent about nameservers that don't answer is kept apart in answers, so that
+	// the tests of the one can't be passed or failed by the other (#173)
 	private readonly List<string> sent =
 		[];
+
+	private readonly List<string> answers =
+		[];
+
+	// every message as it was sent
+	private readonly List<string> messages =
+		[];
+
+	private readonly Func<long, Maybe<Observation>> seenByAll;
+
+	private Func<long, Maybe<Observation>> seen;
 
 	private DateTimeOffset now =
 		Now;
@@ -62,26 +90,43 @@ public class AlerterTests
 	private Result<bool> accepted =
 		R.True;
 
-	private readonly Alerter alerter;
+	private Alerter alerter;
 
-	public AlerterTests() =>
-		alerter = new(new(
+	public AlerterTests()
+	{
+		seenByAll = _ => Seen(theirs, others);
+		seen = seenByAll;
+		alerter = Start();
+	}
+
+	private Alerter Start() =>
+		new(new(
 			Zones: _ => zones.AsTask(),
 			Pending: _ => pending.AsTask(),
 			Loaded: (_, _) => loaded.AsTask(),
-			Seen: id => new Observation(
-				Example.Serial,
-				Serial(Example.Serial),
-				ImmutableDictionary<IPAddress, Result<Maybe<uint>>>.Empty.Add(Address, theirs).Add(Other, others),
-				R.Fail("not asked"),
-				now),
+			Seen: id => seen(id),
 			Send: (text, _) =>
 			{
-				sent.Add(text);
+				messages.Add(text);
+				var lines = text.Split('\n').ToLookup(x => x.Contains("answer", StringComparison.Ordinal));
+				answers.AddRange(lines[true]);
+				if (lines[false].Any())
+				{
+					sent.Add(string.Join('\n', lines[false]));
+				}
+
 				return accepted.AsTask();
 			},
 			Now: () => now,
 			BindLimit: Alerter.DefaultBindLimit));
+
+	private Observation Seen(Result<Maybe<uint>> address, Result<Maybe<uint>> other) =>
+		new(
+			Example.Serial,
+			Serial(Example.Serial),
+			ImmutableDictionary<IPAddress, Result<Maybe<uint>>>.Empty.Add(Address, address).Add(Other, other),
+			R.Fail("not asked"),
+			now);
 
 	[Fact]
 	public async Task Nothing_Is_Sent_When_Nothing_Is_Wrong()
@@ -380,6 +425,439 @@ public class AlerterTests
 		// Assert
 		Assert.Equal(3, loads);
 		Assert.Equal(2, log.Count);
+	}
+
+	[Fact]
+	public async Task A_Nameserver_That_Does_Not_Answer_Is_Sent_Once_And_So_Is_Its_Answering_Again()
+	{
+		// Arrange
+		theirs = NoAnswer;
+
+		// Act and assert
+		await CheckAfterAsync(TimeSpan.Zero);
+		await CheckAfterAsync(TimeSpan.FromMinutes(239));
+		Assert.Empty(answers);
+
+		await CheckAfterAsync(TimeSpan.FromMinutes(1));
+		await CheckAfterAsync(TimeSpan.FromDays(1));
+		Assert.Equal([Silent], answers);
+
+		theirs = Serial(Example.Serial - 1); // any answer will do, even an old serial
+		await CheckAfterAsync(TimeSpan.FromMinutes(1));
+		await CheckAfterAsync(TimeSpan.FromMinutes(1));
+		Assert.Equal([Silent, Answering], answers);
+		Assert.Empty(sent);
+	}
+
+	[Fact]
+	public async Task A_Nameserver_That_Answers_Without_The_Zone_Is_Answering()
+	{
+		// Arrange
+		theirs = NotServed;
+
+		// Act
+		await CheckAfterAsync(TimeSpan.Zero);
+		await CheckAfterAsync(TimeSpan.FromDays(1));
+
+		// Assert
+		Assert.Empty(answers);
+	}
+
+	[Fact]
+	public async Task The_Time_Of_A_Nameserver_Starts_Again_After_An_Answer()
+	{
+		// Act
+		foreach (var _ in Enumerable.Range(0, 3))
+		{
+			theirs = NoAnswer;
+			await CheckAfterAsync(TimeSpan.FromHours(3));
+			theirs = Serial(Example.Serial);
+			await CheckAfterAsync(TimeSpan.FromHours(3));
+		}
+
+		// Assert
+		Assert.Empty(answers);
+	}
+
+	// the mark is unknown in each of these, but the nameserver answered or was never asked
+	[Theory]
+	[InlineData("not checked")]
+	[InlineData("changed since the check")]
+	[InlineData("home's serial not read")]
+	[InlineData("not asked")]
+	public async Task An_Unknown_Mark_With_Another_Cause_Is_Not_A_Nameserver_That_Does_Not_Answer(string cause)
+	{
+		// Arrange
+		var answered = Seen(Serial(Example.Serial), Serial(Example.Serial));
+		seen = _ => cause switch
+		{
+			"not checked" => M.None,
+			"changed since the check" => answered with { Serial = Example.Serial - 1 },
+			"home's serial not read" => answered with { Home = R.Fail("no answer") },
+			_ => answered with { Nameservers = answered.Nameservers.Remove(Address) },
+		};
+
+		// Act
+		await CheckAfterAsync(TimeSpan.Zero);
+		await CheckAfterAsync(TimeSpan.FromDays(1));
+
+		// Assert
+		Assert.Empty(messages);
+	}
+
+	[Fact]
+	public async Task A_Nameserver_That_Does_Not_Answer_Is_Sent_Whatever_Its_Mark_Would_Be()
+	{
+		// Arrange
+		seen = _ => Seen(NoAnswer, Serial(Example.Serial)) with { Serial = Example.Serial - 1, Home = NoAnswer };
+
+		// Act
+		await CheckAfterAsync(TimeSpan.Zero);
+		await CheckAfterAsync(Alerter.SilentLimit);
+
+		// Assert
+		Assert.Equal([Silent], messages);
+	}
+
+	[Fact]
+	public async Task A_Nameserver_That_Fails_One_Zone_But_Answers_Another_Is_Answering()
+	{
+		// Arrange
+		zones = R.Wrap<ImmutableArray<Zone>>([Example, Example with { Id = 2, Name = Name("example.net") }]);
+		seen = id => Seen(id == 2 ? NoAnswer : Serial(Example.Serial), Serial(Example.Serial));
+
+		// Act
+		await CheckAfterAsync(TimeSpan.Zero);
+		await CheckAfterAsync(TimeSpan.FromDays(1));
+
+		// Assert
+		Assert.Empty(messages);
+	}
+
+	[Fact]
+	public async Task A_Nameserver_That_Fails_Every_Zone_Is_Sent_Once_And_Not_For_Each_Zone()
+	{
+		// Arrange
+		zones = R.Wrap(Enumerable.Range(1, 3)
+			.Select(x => Example with { Id = x, Name = Name($"zone{x}.example") })
+			.ToImmutableArray());
+		theirs = NoAnswer;
+
+		// Act
+		await CheckAfterAsync(TimeSpan.Zero);
+		await CheckAfterAsync(Alerter.SilentLimit);
+		theirs = Serial(Example.Serial);
+		await CheckAfterAsync(TimeSpan.FromMinutes(1));
+
+		// Assert
+		Assert.Equal([Silent, Answering], messages);
+	}
+
+	// nothing is known until the first check, so the time starts then and not when the app did
+	[Fact]
+	public async Task The_Time_Starts_When_A_Nameserver_Is_First_Seen_Not_To_Answer()
+	{
+		// Arrange
+		theirs = NoAnswer;
+		seen = _ => M.None;
+		await CheckAfterAsync(TimeSpan.Zero);
+		await CheckAfterAsync(TimeSpan.FromHours(5));
+
+		// Act and assert
+		seen = seenByAll;
+		await CheckAfterAsync(TimeSpan.FromMinutes(1));
+		await CheckAfterAsync(TimeSpan.FromMinutes(239));
+		Assert.Empty(answers);
+
+		await CheckAfterAsync(TimeSpan.FromMinutes(1));
+		Assert.Equal([Silent], answers);
+	}
+
+	// what the alerter holds is not saved, as for the other alerts: the time starts again, and an alert can be repeated
+	[Fact]
+	public async Task A_Restart_Starts_The_Time_Again()
+	{
+		// Arrange
+		theirs = NoAnswer;
+		await CheckAfterAsync(TimeSpan.Zero);
+		await CheckAfterAsync(TimeSpan.FromHours(3));
+
+		// Act and assert
+		alerter = Start();
+		await CheckAfterAsync(TimeSpan.FromHours(3));
+		Assert.Empty(answers);
+
+		await CheckAfterAsync(TimeSpan.FromHours(4));
+		Assert.Equal([Silent], answers);
+
+		alerter = Start();
+		await CheckAfterAsync(TimeSpan.Zero);
+		await CheckAfterAsync(Alerter.SilentLimit);
+		Assert.Equal([Silent, Silent], answers);
+	}
+
+	[Theory]
+	[InlineData(false, false)]
+	[InlineData(false, true)]
+	[InlineData(true, false)]
+	[InlineData(true, true)]
+	public async Task A_Nameserver_That_Is_No_Longer_Used_Is_Forgotten(bool alerted, bool wholeProvider)
+	{
+		// Arrange
+		ImmutableArray<Zone> without =
+		[
+			Example with
+			{
+				Providers = [Use((wholeProvider ? FreeDns : Hetzner) with { NsAddresses = [Other] })],
+			},
+		];
+		theirs = NoAnswer;
+		await CheckAfterAsync(TimeSpan.Zero);
+		await CheckAfterAsync(alerted ? Alerter.SilentLimit : TimeSpan.FromHours(3));
+		var before = answers.ToArray();
+
+		// Act and assert
+		zones = R.Wrap(without);
+		await CheckAfterAsync(TimeSpan.FromHours(3));
+		await CheckAfterAsync(TimeSpan.FromDays(1));
+		Assert.Equal(alerted ? [Silent] : [], before);
+		Assert.Equal(before, answers);
+
+		// used again, it is new
+		zones = R.Wrap<ImmutableArray<Zone>>([Example]);
+		await CheckAfterAsync(TimeSpan.FromMinutes(1));
+		await CheckAfterAsync(TimeSpan.FromMinutes(239));
+		Assert.Equal(before, answers);
+
+		await CheckAfterAsync(TimeSpan.FromMinutes(1));
+		Assert.Equal([.. before, Silent], answers);
+	}
+
+	[Fact]
+	public async Task When_No_Nameserver_Answers_One_Alert_Says_Home_May_Be_Offline_And_One_That_It_Is_Not()
+	{
+		// Arrange
+		theirs = NoAnswer;
+		others = NoAnswer;
+
+		// Act and assert
+		await CheckAfterAsync(TimeSpan.Zero);
+		await CheckAfterAsync(TimeSpan.FromMinutes(239));
+		Assert.Empty(messages);
+
+		await CheckAfterAsync(TimeSpan.FromMinutes(1));
+		await CheckAfterAsync(TimeSpan.FromDays(1));
+		Assert.Equal([HomeOffline], messages);
+
+		theirs = Serial(Example.Serial);
+		others = Serial(Example.Serial);
+		await CheckAfterAsync(TimeSpan.FromMinutes(1));
+		await CheckAfterAsync(TimeSpan.FromDays(1));
+		Assert.Equal([HomeOffline, HomeOnline], messages);
+	}
+
+	// the ones that are still silent were not known to be silent on their own until now
+	[Theory]
+	[InlineData(3)] // before the alert about home
+	[InlineData(5)] // after it
+	public async Task When_Some_Answer_Again_The_Rest_Start_Their_Own_Time_Then(int hours)
+	{
+		// Arrange
+		theirs = NoAnswer;
+		others = NoAnswer;
+		await CheckAfterAsync(TimeSpan.Zero);
+		await CheckAfterAsync(TimeSpan.FromHours(hours));
+		string[] about = hours < 4 ? [] : [HomeOffline, HomeOnline];
+
+		// Act and assert
+		others = Serial(Example.Serial);
+		await CheckAfterAsync(TimeSpan.FromMinutes(1));
+		await CheckAfterAsync(TimeSpan.FromMinutes(239));
+		Assert.Equal(about, messages);
+
+		await CheckAfterAsync(TimeSpan.FromMinutes(1));
+		await CheckAfterAsync(TimeSpan.FromDays(1));
+		Assert.Equal([.. about, Silent], messages);
+	}
+
+	// while none answers, nothing says that this one would have gone on being silent
+	[Fact]
+	public async Task A_Time_That_Had_Started_Starts_Again_When_Others_Answer_After_None_Did()
+	{
+		// Arrange
+		theirs = NoAnswer;
+		await CheckAfterAsync(TimeSpan.Zero);
+		await CheckAfterAsync(TimeSpan.FromHours(3));
+		others = NoAnswer;
+		await CheckAfterAsync(TimeSpan.FromHours(2));
+
+		// Act and assert
+		others = Serial(Example.Serial);
+		await CheckAfterAsync(TimeSpan.FromMinutes(1));
+		await CheckAfterAsync(TimeSpan.FromMinutes(239));
+		Assert.Empty(messages);
+
+		await CheckAfterAsync(TimeSpan.FromMinutes(1));
+		Assert.Equal([Silent], messages);
+	}
+
+	[Fact]
+	public async Task A_Nameserver_Already_Sent_Is_Neither_Repeated_Nor_Ended_While_None_Answers()
+	{
+		// Arrange
+		theirs = NoAnswer;
+		await CheckAfterAsync(TimeSpan.Zero);
+		await CheckAfterAsync(Alerter.SilentLimit);
+
+		// Act and assert
+		others = NoAnswer;
+		await CheckAfterAsync(TimeSpan.FromMinutes(1));
+		await CheckAfterAsync(TimeSpan.FromMinutes(239));
+		Assert.Equal([Silent], messages);
+
+		await CheckAfterAsync(TimeSpan.FromMinutes(1));
+		await CheckAfterAsync(TimeSpan.FromDays(1));
+		Assert.Equal([Silent, HomeOffline], messages);
+
+		others = Serial(Example.Serial);
+		await CheckAfterAsync(TimeSpan.FromMinutes(1));
+		await CheckAfterAsync(TimeSpan.FromDays(1));
+		Assert.Equal([Silent, HomeOffline, HomeOnline], messages);
+
+		theirs = Serial(Example.Serial);
+		await CheckAfterAsync(TimeSpan.FromMinutes(1));
+		await CheckAfterAsync(TimeSpan.FromDays(1));
+		Assert.Equal([Silent, HomeOffline, HomeOnline, Answering], messages);
+	}
+
+	[Fact]
+	public async Task When_All_Answer_Again_Home_And_A_Nameserver_Already_Sent_Are_Ended_In_One_Message()
+	{
+		// Arrange
+		theirs = NoAnswer;
+		await CheckAfterAsync(TimeSpan.Zero);
+		await CheckAfterAsync(Alerter.SilentLimit);
+		others = NoAnswer;
+		await CheckAfterAsync(TimeSpan.FromMinutes(1));
+		await CheckAfterAsync(Alerter.SilentLimit);
+
+		// Act
+		theirs = Serial(Example.Serial);
+		others = Serial(Example.Serial);
+		await CheckAfterAsync(TimeSpan.FromMinutes(1));
+		await CheckAfterAsync(TimeSpan.FromDays(1));
+
+		// Assert
+		Assert.Equal([Silent, HomeOffline, $"{HomeOnline}\n{Answering}"], messages);
+	}
+
+	// nothing can tell the two causes apart, so there is one alert, and it is the one about home
+	[Fact]
+	public async Task With_Only_One_Nameserver_The_Alert_Is_The_One_About_Home()
+	{
+		// Arrange
+		zones = R.Wrap<ImmutableArray<Zone>>(
+			[Example with { Providers = [Use(Hetzner with { NsAddresses = [Address] })] }]);
+		theirs = NoAnswer;
+
+		// Act
+		await CheckAfterAsync(TimeSpan.Zero);
+		await CheckAfterAsync(Alerter.SilentLimit);
+		await CheckAfterAsync(TimeSpan.FromDays(1));
+		theirs = Serial(Example.Serial);
+		await CheckAfterAsync(TimeSpan.FromMinutes(1));
+		await CheckAfterAsync(TimeSpan.FromDays(1));
+
+		// Assert
+		Assert.Equal([HomeOffline, HomeOnline], messages);
+	}
+
+	// a nameserver with no result yet is not one that answers, so it doesn't end the time
+	[Fact]
+	public async Task A_Nameserver_That_Has_Not_Been_Asked_Does_Not_Show_That_Home_Is_Online()
+	{
+		// Arrange
+		var all = Seen(NoAnswer, NoAnswer);
+		seen = _ => all with { Nameservers = all.Nameservers.Remove(Other) };
+
+		// Act
+		await CheckAfterAsync(TimeSpan.Zero);
+		await CheckAfterAsync(Alerter.SilentLimit);
+
+		// Assert
+		Assert.Equal([HomeOffline], messages);
+	}
+
+	[Fact]
+	public async Task With_No_Zones_Or_No_Nameservers_Nothing_Is_Sent_And_Home_Is_Forgotten()
+	{
+		// Arrange
+		theirs = NoAnswer;
+		others = NoAnswer;
+		await CheckAfterAsync(TimeSpan.Zero);
+		await CheckAfterAsync(Alerter.SilentLimit);
+
+		// Act and assert
+		zones = R.Wrap(ImmutableArray<Zone>.Empty);
+		await CheckAfterAsync(TimeSpan.FromDays(1));
+		zones = R.Wrap<ImmutableArray<Zone>>([Example with { Providers = [Use(Hetzner)] }]);
+		await CheckAfterAsync(TimeSpan.FromDays(1));
+		Assert.Equal([HomeOffline], messages);
+
+		// with nameservers again, it is new: no alert that home is online, and the time starts again
+		theirs = Serial(Example.Serial);
+		zones = R.Wrap<ImmutableArray<Zone>>([Example]);
+		await CheckAfterAsync(TimeSpan.FromMinutes(1));
+		Assert.Equal([HomeOffline], messages);
+	}
+
+	[Fact]
+	public async Task An_Alert_About_A_Nameserver_That_Is_Not_Accepted_Is_Sent_Again()
+	{
+		// Arrange
+		theirs = NoAnswer;
+		accepted = R.Fail("ntfy is down");
+		await CheckAfterAsync(TimeSpan.Zero);
+		now += Alerter.SilentLimit;
+
+		// Act
+		(await alerter.CheckAsync(Ct)).AssertFailure();
+		accepted = R.True;
+		await CheckAfterAsync(TimeSpan.FromMinutes(1));
+		await CheckAfterAsync(TimeSpan.FromMinutes(1));
+
+		// Assert
+		Assert.Equal([Silent, Silent], messages);
+	}
+
+	// a message can be cut short, and what is wrong everywhere matters more than what is wrong with one zone
+	[Fact]
+	public async Task Nameservers_That_Do_Not_Answer_Come_First_In_The_Message_With_The_Zones()
+	{
+		// Arrange
+		theirs = Serial(Example.Serial - 1);
+		others = NoAnswer;
+
+		// Act
+		await CheckAfterAsync(TimeSpan.Zero);
+		await CheckAfterAsync(Alerter.SilentLimit);
+
+		// Assert
+		Assert.Equal([$"{OtherSilent}\n{OutOfDate}"], messages);
+	}
+
+	// with nowhere to send alerts nothing looks, so nothing is counted either
+	[Fact]
+	public async Task Without_A_Topic_There_Is_No_Alerter()
+	{
+		// Arrange
+		using var fixture = await CreateAsync();
+
+		// Act
+		var result = new Composition(fixture.Settings).Alerter;
+
+		// Assert
+		result.AssertNone();
 	}
 
 	private async Task CheckAfterAsync(TimeSpan time)
