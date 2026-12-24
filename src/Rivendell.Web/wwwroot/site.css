@@ -114,6 +114,18 @@ h1.card-title {
   background-color: transparent;
 }
 
+/* Delete and Remove look like any other button but for their red text (#137), and go red when they are pointed at or
+   pressed, as Tabler's ghost buttons do. Not text-danger, which would keep the text red on the red (#169) */
+.btn-red-on-hover {
+  --tblr-btn-color: var(--tblr-danger-text);
+  --tblr-btn-hover-color: var(--tblr-danger-fg);
+  --tblr-btn-hover-bg: var(--tblr-danger);
+  --tblr-btn-hover-border-color: var(--tblr-danger);
+  --tblr-btn-active-color: var(--tblr-danger-fg);
+  --tblr-btn-active-bg: var(--tblr-danger);
+  --tblr-btn-active-border-color: var(--tblr-danger);
+}
+
 /* They grow to fit what is in them (#83), but a zone file can be longer than the screen */
 textarea {
   max-height: 60vh;
