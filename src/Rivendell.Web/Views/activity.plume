@@ -1,0 +1,26 @@
+<div class="card">
+    <div class="card-header">
+        <h1 class="card-title">Activity</h1>
+        <div class="card-actions text-secondary">The latest {~ page.Limit ~} at most</div>
+    </div>
+    <div class="table-responsive">
+        <table class="table card-table">
+            <thead><tr><th>When (UTC)</th><th>Zone</th><th class="w-50">What</th></tr></thead>
+            <tbody>
+                {~@ each row in page.Rows ~}
+                <tr>
+                    <td>{~ row.Time ~}</td>
+                    <td>
+                        {~@ if row.ZoneUrl is Some zoneUrl ~}
+                        <a href="{~ zoneUrl ~}">{~ row.Zone ~}</a>
+                        {~@ else ~}
+                        {~ row.Zone ~}
+                        {~@ /if ~}
+                    </td>
+                    <td class="text-break">{~ row.What ~}</td>
+                </tr>
+                {~@ /each ~}
+            </tbody>
+        </table>
+    </div>
+</div>

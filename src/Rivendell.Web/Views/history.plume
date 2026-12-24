@@ -21,6 +21,9 @@
                         {~@ if version.RestoreUrl is Some restoreUrl ~}
                         <a class="btn btn-sm" href="{~ restoreUrl ~}">Restore</a>
                         {~@ /if ~}
+                        {~@ if version.ChangesUrl is Some changesUrl ~}
+                        <a class="btn btn-sm" href="{~ changesUrl ~}">Changes</a>
+                        {~@ /if ~}
                         <a class="btn btn-sm" href="{~ version.FileUrl ~}">AXFR</a>
                     </td>
                 </tr>

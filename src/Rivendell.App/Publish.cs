@@ -333,6 +333,7 @@ public static class Publish
 			RemoveZone remove =>
 				from zone in ZoneStore.LoadAsync(tx, remove.ZoneId, ct)
 				from deleted in ZoneStore.DeleteAsync(tx, zone.Id, ct)
+				from logged in ActivityStore.AddAsync(tx, new(deps.Now(), zone.Name, "Removed"), ct)
 				from marked in PendingStore.MarkAsync(tx, zone.Name, ct)
 				from newConf in PutConfAsync(tx, deps, swaps, ct)
 				select new Saved([zone], [], Removed: true, newConf, ToFinish: [zone.Name], ToReconfigure: []),
@@ -445,7 +446,7 @@ public static class Publish
 			return
 				from saved in ZoneStore.SaveAsync(tx, zone, now, ct)
 				from kept in reason == PublishReason.Restore // or the comments that it replaces would be lost (#136)
-					? SnapshotStore.AddAsync(tx, saved, ZoneFile.Render(saved), reason, now, ct).MapAsync(_ => true)
+					? AddVersionAsync(tx, saved, ZoneFile.Render(saved), reason, now, ct)
 					: SnapshotStore.SetLatestRecordsAsync(tx, saved, ct)
 				select (saved, (Maybe<string>)M.None, validation.Warnings);
 		}
@@ -455,10 +456,22 @@ public static class Publish
 
 		return
 			from saved in ZoneStore.SaveAsync(tx, next, now, ct)
-			from snapshot in SnapshotStore.AddAsync(tx, saved, text, reason, now, ct)
+			from added in AddVersionAsync(tx, saved, text, reason, now, ct)
 			from marked in PendingStore.MarkAsync(tx, saved.Name, ct)
 			select (saved, M.Wrap(text), validation.Warnings);
 	}
+
+	// every version is in the activity too, which keeps it once the zone has gone (#181)
+	private static Task<Result<bool>> AddVersionAsync(
+		SqliteTransaction tx,
+		Zone saved,
+		string text,
+		string reason,
+		DateTimeOffset now,
+		CancellationToken ct) =>
+		from snapshot in SnapshotStore.AddAsync(tx, saved, text, reason, now, ct)
+		from logged in ActivityStore.AddAsync(tx, GetActivity.NewVersion(saved, reason, now), ct)
+		select logged;
 
 	// a needless serial makes every provider copy the zone again (#136). A new key is only in zones.conf, but without a
 	// new serial, a provider that still has the old one would look up to date until the next change failed to reach it

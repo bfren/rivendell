@@ -25,6 +25,9 @@ internal static class Site
 		services.AddHostedService(x => new SystemCheckerService(
 			composition.SystemChecker,
 			x.GetRequiredService<ILogger<SystemCheckerService>>()));
+		services.AddHostedService(x => new StatusLogService(
+			composition.StatusLog,
+			x.GetRequiredService<ILogger<StatusLogService>>()));
 		services.AddHostedService(x => new DdnsService(
 			composition.DdnsDeps,
 			x.GetRequiredService<ILogger<DdnsService>>()));

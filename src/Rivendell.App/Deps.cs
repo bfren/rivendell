@@ -1,6 +1,7 @@
 // Rivendell: DNS Zone Manager for BIND
 // Copyright (c) bfren - licensed under https://mit.bfren.dev/2026
 
+using System.Collections.Immutable;
 using System.Security.Cryptography;
 using Rivendell.Bind;
 using Rivendell.Data;
@@ -36,10 +37,26 @@ public static class Deps
 			Zones: ct => Db.ReadAsync(settings.ConnectionString, tx => ZoneStore.AllAsync(tx, ct), ct),
 			Pending: ct => Db.ReadAsync(settings.ConnectionString, tx => PendingStore.AllAsync(tx, ct), ct),
 			Seen: checker.Find,
+			Activity: ct => Db.ReadAsync(
+				settings.ConnectionString,
+				tx => ActivityStore.LatestAsync(tx, GetActivity.Limit, ct),
+				ct),
 			Started: DateTimeOffset.UtcNow,
 			Now: () => DateTimeOffset.UtcNow,
 			TestHome: ForTestAlert(settings),
 			TestRemote: ct => Relay.TestAlertAsync(settings.Relay, ct));
+
+	/// <summary>
+	/// Return what <see cref="StatusLog"/> saves its entries with: the real database.
+	/// </summary>
+	/// <param name="settings">App settings.</param>
+	/// <returns>A function that saves entries when called, all or none.</returns>
+	public static Func<ImmutableArray<ActivityEntry>, CancellationToken, Task<Result<bool>>> ForStatusLog(
+		Settings settings) =>
+		(entries, ct) => Db.WriteAsync(
+			settings.ConnectionString,
+			tx => entries.Select(x => ActivityStore.AddAsync(tx, x, ct)).CollectAsync().MapAsync(_ => true),
+			ct);
 
 	/// <summary>
 	/// Return what sends a test alert from home.

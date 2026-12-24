@@ -11,6 +11,13 @@ using Wrap.Extensions;
 namespace Rivendell.App;
 
 /// <summary>
+/// A link beside a form's buttons, to something worth reading before it is sent.
+/// </summary>
+/// <param name="Text">What the link says.</param>
+/// <param name="Url">Where it goes.</param>
+public sealed record FormLink(string Text, string Url);
+
+/// <summary>
 /// A form, ready to show. One view shows them all.
 /// </summary>
 /// <param name="Title">What the form does.</param>
@@ -42,6 +49,11 @@ public sealed record FormModel(
 	/// <c>None</c> if the form is a page of its own.
 	/// </summary>
 	public Maybe<string> Place { get; init; }
+
+	/// <summary>
+	/// Gets a link to show beside the buttons, if there is one.
+	/// </summary>
+	public Maybe<FormLink> More { get; init; }
 
 	/// <summary>
 	/// Return the form with the cursor in the first field that has a problem, or in the first of all if none has.
