@@ -71,6 +71,36 @@ public class MigratorTests
 			(await db.LoadAsync(1)).Providers.Select(x => (x.Provider.Kind, x.Key)));
 	}
 
+	// or the activity would say nothing about the time before it was added (#181)
+	[Fact]
+	public async Task The_Versions_That_Are_There_Already_Are_Copied_Into_The_Activity()
+	{
+		// Arrange: a database from before there was any activity
+		using var db = new TestDb();
+		(await Migrator.MigrateAsync(db.ConnectionString, Migrations.All[..3], TestDb.Ct)).AssertOk();
+		await db.ExecuteAsync("""
+			INSERT INTO zone (id, name, serial, default_ttl, soa_rname, soa_refresh, soa_retry, soa_expire, soa_minimum,
+			                  dnssec, created_at, updated_at)
+			VALUES (1, 'example.com.', 2, 3600, 'hostmaster.example.com.', 3600, 600, 2419200, 300, 'off', '', '');
+			INSERT INTO snapshot (zone_id, serial, created_at, reason, records_json, zone_text) VALUES
+			    (1, 1, '2026-12-19T12:00:00.0000000+00:00', 'import', '[]', ''),
+			    (1, 2, '2026-12-20T12:00:00.0000000+00:00', 'ddns', '[]', '');
+			""");
+
+		// Act
+		(await Migrator.MigrateAsync(db.ConnectionString, TestDb.Ct)).AssertOk();
+		var latest = (await db.ReadAsync(tx => ActivityStore.LatestAsync(tx, 10, TestDb.Ct))).AssertOk();
+
+		// Assert
+		var name = Domain.Tests.Zones.ExampleCom;
+		Assert.Equal(
+			[
+				new(new(2026, 12, 20, 12, 0, 0, TimeSpan.Zero), name, "New version with serial 2 (ddns)"),
+				new ActivityEntry(new(2026, 12, 19, 12, 0, 0, TimeSpan.Zero), name, "New version with serial 1 (import)"),
+			],
+			latest);
+	}
+
 	[Fact]
 	public async Task Runs_Only_The_New_Migrations()
 	{
