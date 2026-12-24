@@ -23,7 +23,8 @@ internal static class Config
 	/// <c>Rivendell__BindDirectory=/var/lib/rivendell/bind</c>, <c>Rivendell__HomeServer=10.18.7.2:5353</c>,
 	/// <c>Rivendell__Relay=http://10.18.7.1:8080</c>, <c>Rivendell__PrimaryAddress=192.0.2.1</c>,
 	/// <c>Rivendell__KeysDirectory=/etc/bind/keys</c>, <c>Rivendell__NtfyUrl=https://ntfy.sh/my-topic</c>,
-	/// <c>Rivendell__NtfyToken=tk_…</c>, <c>Rivendell__BindAlertAfter=00:10:00</c>.
+	/// <c>Rivendell__NtfyToken=tk_…</c>, <c>Rivendell__NtfyAllowHttp=true</c>,
+	/// <c>Rivendell__BindAlertAfter=00:10:00</c>.
 	/// </summary>
 	public static Settings ReadSettings(IConfiguration config) =>
 		new(
@@ -33,7 +34,10 @@ internal static class Config
 			ReadRelay(config["Rivendell:Relay"] ?? "http://10.18.7.1:8080"),
 			ReadPrimaryAddress(ReadIfSet(config, "Rivendell:PrimaryAddress")),
 			config["Rivendell:KeysDirectory"] ?? "/etc/bind/keys",
-			ReadNtfy(ReadIfSet(config, "Rivendell:NtfyUrl"), ReadIfSet(config, "Rivendell:NtfyToken")),
+			ReadNtfy(
+				ReadIfSet(config, "Rivendell:NtfyUrl"),
+				ReadIfSet(config, "Rivendell:NtfyToken"),
+				config["Rivendell:NtfyAllowHttp"] == "true"),
 			ReadBindAlertAfter(ReadIfSet(config, "Rivendell:BindAlertAfter")));
 
 	/// <summary>
@@ -79,21 +83,23 @@ internal static class Config
 				$"Rivendell__PrimaryAddress is '{x}', but must be the remote's public IPv4 address."));
 
 	// the values are left out of the messages, which are logged
-	private static Maybe<NtfyTopic> ReadNtfy(Maybe<string> url, Maybe<string> token) =>
+	private static Maybe<NtfyTopic> ReadNtfy(Maybe<string> url, Maybe<string> token, bool allowHttp) =>
 		(url, token) switch
 		{
-			(Some<string>(var address), Some<string>(var secret)) => new NtfyTopic(ReadTopic(address), secret),
+			(Some<string>(var address), Some<string>(var secret)) => new NtfyTopic(ReadTopic(address, allowHttp), secret),
 			(None, None) => M.None,
 			_ => throw new InvalidOperationException(
 				"Rivendell__NtfyUrl and Rivendell__NtfyToken must both be set, or neither."),
 		};
 
-	private static Uri ReadTopic(string text) =>
+	// over plain http the token goes unencrypted with every alert, so that has to be asked for (#153)
+	private static Uri ReadTopic(string text, bool allowHttp) =>
 		Uri.TryCreate(text, UriKind.Absolute, out var topic)
-			&& (topic.Scheme == Uri.UriSchemeHttps || topic.Scheme == Uri.UriSchemeHttp)
+			&& (topic.Scheme == Uri.UriSchemeHttps || (allowHttp && topic.Scheme == Uri.UriSchemeHttp))
 				? topic
 				: throw new InvalidOperationException(
-					"Rivendell__NtfyUrl must be a topic's address, such as https://ntfy.sh/my-topic.");
+					"Rivendell__NtfyUrl must be a topic's https address, such as https://ntfy.sh/my-topic. For plain "
+					+ "http, to an ntfy on your own network, set Rivendell__NtfyAllowHttp=true (NTFY_ALLOW_HTTP in .env).");
 
 	private static TimeSpan ReadBindAlertAfter(Maybe<string> text) =>
 		text.Match(
