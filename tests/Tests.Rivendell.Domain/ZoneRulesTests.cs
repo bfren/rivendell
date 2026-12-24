@@ -172,6 +172,29 @@ public class ZoneRulesTests
 		AssertErrors(With() with { Name = DomainName.Root }, (0, ProblemField.Name));
 	}
 
+	// BIND's tools would read the name as their options (#156)
+	[Theory]
+	[InlineData("-example.com")]
+	[InlineData("-EXAMPLE.com.")]
+	[InlineData("--example.com")]
+	[InlineData("-a-.example.com")]
+	[InlineData("-")]
+	public void Zone_Name_Cannot_Start_With_A_Hyphen(string name)
+	{
+		AssertErrors(With() with { Name = Name(name) }, (0, ProblemField.Name));
+	}
+
+	[Theory]
+	[InlineData("ex-ample.com")]
+	[InlineData("example-.com")]
+	[InlineData("example.-com")]
+	[InlineData("a.-b.example.com")]
+	[InlineData("_example.com")]
+	public void Zone_Name_Can_Have_A_Hyphen_Anywhere_But_The_Start(string name)
+	{
+		AssertErrors(With() with { Name = Name(name) });
+	}
+
 	[Theory]
 	[InlineData(300u, 300u, 60u)]
 	[InlineData(3600u, 600u, 86400u)]

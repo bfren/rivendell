@@ -607,6 +607,7 @@ public class EditorTests
 		[InlineData("")]
 		[InlineData("a b")]
 		[InlineData("example.com")] // in use
+		[InlineData("-example.org")] // BIND's tools would read it as their options (#156)
 		public async Task A_Name_That_Can_Not_Be_Added_Is_Reported_Beside_Its_Field(string name)
 		{
 			// Arrange
