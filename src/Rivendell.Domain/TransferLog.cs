@@ -132,8 +132,10 @@ public static partial class TransferLog
 		bool IsNamed(TransferEntry entry) =>
 			entry.Zone.IsSomeAnd(x => x == zone);
 
+		// as BIND compares names. With no key, only the address says who asked
 		bool IsOurs(TransferEntry entry) =>
-			entry.Key.Equals(key.Name, StringComparison.OrdinalIgnoreCase); // as BIND compares them
+			entry.Key.Equals(key.Name, StringComparison.OrdinalIgnoreCase)
+			&& (provider.SupportsTsig || provider.TransfersFrom.Contains(entry.From));
 
 		bool IsTheirs(TransferEntry entry) =>
 			provider.TransfersFrom.Contains(entry.From) || provider.Notifies.Contains(entry.From);

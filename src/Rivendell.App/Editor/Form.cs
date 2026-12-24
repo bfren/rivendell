@@ -328,6 +328,14 @@ internal static class Form
 		};
 
 	/// <summary>
+	/// Return a provider's name for a list of them, which says whether it needs a key, because that is more to set up.
+	/// </summary>
+	/// <param name="provider">The provider.</param>
+	/// <returns>The name, with <c>(TSIG)</c> after it if the provider supports that.</returns>
+	internal static string Label(Provider provider) =>
+		provider.SupportsTsig ? $"{provider.Name} (TSIG)" : provider.Name;
+
+	/// <summary>
 	/// Return a field to choose providers in.
 	/// </summary>
 	/// <param name="providers">Every provider.</param>
@@ -338,8 +346,12 @@ internal static class Form
 		var selected = values.Items(ProblemField.Providers);
 		return new(ProblemField.Providers, "Providers", FieldKind.Ticks, string.Empty)
 		{
-			Choices = [.. providers.Select(x => new Choice(Text(x.Id), x.Name, selected.Contains(Text(x.Id))))],
-			Hint = "The first one's first nameserver is named in the SOA record. Those added later go last.",
+			Choices =
+			[
+				.. providers.Select(x => new Choice(Text(x.Id), Label(x), selected.Contains(Text(x.Id)))),
+			],
+			Hint = "The first one's first nameserver is named in the SOA record. Those added later go last. Those " +
+				"marked TSIG need a key as well, which the zone's settings show how to enter there.",
 		};
 	}
 

@@ -24,17 +24,19 @@ namespace Rivendell.App;
 /// Whether every nameserver of the provider is green, nothing is wrong with its key, and the registrar isn't known to
 /// leave any of them out.
 /// </param>
+/// <param name="Warning">What is less safe about the provider, if anything is.</param>
 /// <param name="Refusal">Why home BIND last refused the provider, and what to do about it.</param>
 /// <param name="Steps">What to do, in the order that works.</param>
-/// <param name="KeyUrl">The form that makes a new key.</param>
+/// <param name="KeyUrl">The form that makes a new key, or <c>None</c> if the provider doesn't support TSIG.</param>
 public sealed record ProviderSetup(
 	string Id,
 	string Provider,
 	Maybe<string> Notice,
 	bool UpToDate,
+	Maybe<string> Warning,
 	Maybe<string> Refusal,
 	ImmutableArray<SetupStep> Steps,
-	PageLink KeyUrl)
+	Maybe<PageLink> KeyUrl)
 {
 	/// <summary>
 	/// Gets a value indicating whether to show the steps at once.
@@ -63,13 +65,23 @@ public sealed record SetupValue(string Label, string Value);
 public static class ProviderSetups
 {
 	/// <summary>
+	/// The warning about a provider that doesn't support TSIG (#215).
+	/// </summary>
+	internal const string NoTsig =
+		"Without TSIG, this provider is let in by its address alone, and it can't tell whether a zone really came " +
+		"from home. Anyone who takes over the remote could copy its zones, or send it false ones and so change any " +
+		"record. Choose a provider that supports TSIG if you can.";
+
+	/// <summary>
 	/// Return the form that replaces a zone's key at a provider, such as after a leak.
 	/// </summary>
 	/// <param name="zoneId">The zone's ID.</param>
 	/// <param name="providerId">The provider's ID.</param>
 	/// <param name="deps">Effects to call.</param>
 	/// <param name="ct">Cancellation token.</param>
-	/// <returns>The form, or a failure if there is no such zone, it doesn't use the provider or it can't be read.</returns>
+	/// <returns>
+	/// The form, or a failure if there is no such zone, it has no key at the provider or it can't be read.
+	/// </returns>
 	public static Task<Result<FormModel>> KeyAsync(
 		long zoneId,
 		long providerId,
@@ -89,8 +101,8 @@ public static class ProviderSetups
 	/// <param name="deps">Effects to call.</param>
 	/// <param name="ct">Cancellation token.</param>
 	/// <returns>
-	/// The zone's settings to go to, or the form again if it was refused, or a failure if there is no such zone, it doesn't
-	/// use the provider or it can't be read.
+	/// The zone's settings to go to, or the form again if it was refused, or a failure if there is no such zone, it has
+	/// no key at the provider or it can't be read.
 	/// </returns>
 	public static Task<Result<Submitted<FormModel>>> SaveKeyAsync(
 		long zoneId,
@@ -159,6 +171,7 @@ public static class ProviderSetups
 			provider.Name,
 			notice,
 			UpToDate: notice is None && StatusView.IsUpToDate(zone, provider, seen),
+			Warning: provider.SupportsTsig ? M.None : NoTsig,
 			// a problem with the key here is why it was refused, and says what to do
 			Refusal: problem is Some<string>
 				? M.None
@@ -168,13 +181,19 @@ public static class ProviderSetups
 			problem.Match(
 				fNone: () => Steps(zone, provider, key.Name, key.Secret.UnwrapOr(""), primary),
 				fSome: text => [new(text, [])]),
-			new PageLink("Make a new key", Links.ZoneKey(zone.Id, provider.Id)));
+			provider.SupportsTsig ? new PageLink("Make a new key", Links.ZoneKey(zone.Id, provider.Id)) : M.None);
 	}
 
 	private static string Explain(TransferEntry refused, Provider provider, bool shared)
 	{
 		var why = refused.Outcome switch
 		{
+			TransferOutcome.Denied when !provider.SupportsTsig =>
+				$"it asked for this zone from {refused.From}, which isn't one of its transfer addresses. If that " +
+				"address is the provider's, add it to them under Providers.",
+			TransferOutcome.UnknownKey when !provider.SupportsTsig =>
+				$"it used the key {refused.Key}, but it is let in without one. Remove the key there, or say under " +
+				"Providers that it supports TSIG.",
 			TransferOutcome.Denied when refused.Key.Length == 0 =>
 				"it asked for this zone without a key. Enter the TSIG key's name, algorithm and secret there, as below.",
 			TransferOutcome.Denied =>
@@ -186,7 +205,7 @@ public static class ProviderSetups
 					ProviderKind.Hetzner =>
 						"Hetzner makes the name from the zone and the primary (master), so check both there.",
 					ProviderKind.HurricaneElectric => "Use the name below there.",
-					ProviderKind.Other =>
+					ProviderKind.Other or ProviderKind.NineteenEightyFour or ProviderKind.Afraid =>
 						"Use the name below there. If the provider chose the name itself, make a new key with that name.",
 					_ => throw new InvalidOperationException($"{provider.Kind} is not a kind of provider."), // open
 				},
@@ -204,6 +223,11 @@ public static class ProviderSetups
 	private static Maybe<string> KeyProblem(Zone zone, ZoneProvider chosen, Maybe<IPAddress> primary)
 	{
 		var (provider, key) = chosen;
+		if (!provider.SupportsTsig)
+		{
+			return M.None;
+		}
+
 		if (key.Secret is None)
 		{
 			return $"Rivendell doesn't have the secret of the key {key.Name}, so BIND lets nobody copy the zone with it. " +
@@ -237,9 +261,11 @@ public static class ProviderSetups
 		// in the order of the provider's own form, and with its words (#191)
 		ImmutableArray<SetupValue> key = provider.Kind switch
 		{
+			_ when !provider.SupportsTsig => [],
 			ProviderKind.Hetzner => [new("TSIG key", secret), algorithm, keyNamed],
 			ProviderKind.HurricaneElectric => [algorithm, keyNamed, new("TSIG secret", secret)],
-			ProviderKind.Other => [keyNamed, algorithm, new("TSIG secret", secret)],
+			ProviderKind.Other or ProviderKind.NineteenEightyFour or ProviderKind.Afraid =>
+				[keyNamed, algorithm, new("TSIG secret", secret)],
 			_ => throw new InvalidOperationException($"{provider.Kind} is not a kind of provider."), // an enum is open
 		};
 		return
@@ -258,7 +284,8 @@ public static class ProviderSetups
 					.. primary.Map(x => new SetupValue(
 						provider.Kind == ProviderKind.Hetzner ? "Primary" : "Primary (master)",
 						x.ToString())),
-					new("Port", "53"),
+					// 1984's form has only the two above
+					.. provider.Kind == ProviderKind.NineteenEightyFour ? [] : new[] { new SetupValue("Port", "53") },
 					.. key,
 				]),
 			new(
@@ -304,7 +331,8 @@ public static class ProviderSetups
 			_ when addresses.Except(known).Any() => [Step(string.Join(',', addresses))],
 			ProviderKind.Hetzner => [],
 			ProviderKind.HurricaneElectric => [Step("hurricane")],
-			ProviderKind.Other => [Step(string.Join(',', addresses))],
+			ProviderKind.Other or ProviderKind.NineteenEightyFour or ProviderKind.Afraid =>
+				[Step(string.Join(',', addresses))],
 			_ => throw new InvalidOperationException($"{provider.Kind} is not a kind of provider."), // an enum is open
 		};
 
@@ -342,9 +370,9 @@ public static class ProviderSetups
 			.IsSomeAnd(found => ZoneStatus.Nameserver(found, x.Home) == Mark.Same)));
 
 	private static Result<ZoneProvider> Find(Zone zone, long providerId) =>
-		zone.Providers.FirstOrNone(x => x.Provider.Id == providerId)
+		zone.Providers.FirstOrNone(x => x.Provider.Id == providerId && x.Provider.SupportsTsig)
 			.ToResult(() => R
-				.Fail("The zone {Zone} does not use a provider with ID {Id}", zone.Name.Value, providerId)
+				.Fail("The zone {Zone} has no key at a provider with ID {Id}", zone.Name.Value, providerId)
 				.WithKind(FailureKind.NotFound));
 
 	// zones never share a key, and BIND would refuse two with one name

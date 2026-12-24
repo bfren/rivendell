@@ -190,8 +190,14 @@ check_home() {
             state[key($0)] = / ended/ ? "copied" : "started"; time[key($0)] = substr($2, 1, 5)
             if (/ ended/) delete refused[asked($0)]
         }
+        # a provider that does not support TSIG, so only its address says who it is (#215)
+        /[AI]XFR (started|ended)/ && !/\/key / {
+            open[asked($0)] = / ended/ ? "opened" : "opening"
+            if (/ ended/) delete refused[asked($0)]
+        }
         END {
             for (name in state) print state[name], name, time[name]
+            for (who in open) print open[who], "-", who
             for (who in refused) print refused[who], who
         }')
     [ -n "$found" ] || { echo "note:    no provider has asked for a zone in the last 30 minutes"; return; }
@@ -202,8 +208,12 @@ check_home() {
             copied) good "a provider copied a zone with the key $name" ;;
             started) bad "A provider began to copy a zone with the key $name, but hasn't finished. Run this again in a
          minute. If it still says so, the copy is being cut off on the way." ;;
+            opened) good "a provider at $from copied $zone without a key" ;;
+            opening) bad "A provider at $from began to copy $zone without a key, but hasn't finished. Run this again in a
+         minute. If it still says so, the copy is being cut off on the way." ;;
             keyless) bad "A provider at $from asked for $zone without a key. At the provider, enter the TSIG key's name,
-         algorithm and secret that the zone's settings in Rivendell show." ;;
+         algorithm and secret that the zone's settings in Rivendell show. If it doesn't support TSIG, check under
+         Providers in Rivendell that the box for that isn't ticked, and that $from is one of its transfer addresses." ;;
             unknown) bad "A provider uses the key name $name, which home doesn't have. $seen
          At the provider, use the name that the zone's settings in Rivendell show. If the provider chose the name
          itself, make a new key with that name on that page instead." ;;

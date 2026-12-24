@@ -345,7 +345,8 @@ public static class Publish
 				from provider in edit.Apply(old).AsTask()
 				from all in ZoneStore.AllAsync(tx, ct) // loaded before the save, so they have the old details
 				from stored in ProviderStore.SaveAsync(tx, provider with { Id = old.Id }, ct)
-				from saved in PutAsync(tx, Using(all, stored), PublishReason.Provider, deps, swaps, ct)
+				from changed in Using(all, stored, deps).AsTask()
+				from saved in PutAsync(tx, changed, PublishReason.Provider, deps, swaps, ct)
 				select saved,
 		};
 
@@ -368,26 +369,36 @@ public static class Publish
 			from providers in zone.Providers.Select(WithStoredAsync).CollectAsync()
 			select zone with { Providers = [.. providers] };
 
-		// a provider that has just been chosen has no key yet
 		Task<Result<ZoneProvider>> WithStoredAsync(ZoneProvider chosen) =>
 			from provider in ProviderStore.LoadAsync(tx, chosen.Provider.Id, ct)
-			from key in (chosen.Key == TsigKey.NotMade ? deps.MakeKey(provider.Kind, zone.Name) : chosen.Key).AsTask()
-			select new ZoneProvider(provider, key);
+			from updated in WithProvider(chosen, provider, zone.Name, deps).AsTask()
+			select updated;
 	}
 
+	// a provider that has just been chosen, or that didn't support TSIG until now, has no key yet
+	private static Result<ZoneProvider> WithProvider(
+		ZoneProvider chosen,
+		Provider provider,
+		DomainName zone,
+		PublishDeps deps) =>
+		(!provider.SupportsTsig ? TsigKey.NotMade
+			: chosen.Key == TsigKey.NotMade ? deps.MakeKey(provider.Kind, zone)
+			: chosen.Key)
+		.Map(key => new ZoneProvider(provider, key));
+
 	// each zone that uses the provider, as it was and with the provider's new details
-	private static ImmutableArray<(Maybe<Zone> Old, Zone New)> Using(ImmutableArray<Zone> zones, Provider provider) =>
-		[
-			.. zones
-				.Where(zone => zone.Providers.Any(x => x.Provider.Id == provider.Id))
-				.Select(zone => (M.Wrap(zone), zone with
-				{
-					Providers =
-					[
-						.. zone.Providers.Select(x => x.Provider.Id == provider.Id ? x with { Provider = provider } : x),
-					],
-				})),
-		];
+	private static Result<ImmutableArray<(Maybe<Zone> Old, Zone New)>> Using(
+		ImmutableArray<Zone> zones,
+		Provider provider,
+		PublishDeps deps) =>
+		zones
+			.Where(zone => zone.Providers.Any(x => x.Provider.Id == provider.Id))
+			.Select(zone => zone.Providers
+				.Select(x => x.Provider.Id == provider.Id ? WithProvider(x, provider, zone.Name, deps) : x)
+				.Collect()
+				.Map(providers => (Old: M.Wrap(zone), New: zone with { Providers = [.. providers] })))
+			.Collect()
+			.Map(x => x.ToImmutableArray());
 
 	// every zone is saved before any file is touched, so only the commit can fail once the files are in place
 	private static Task<Result<Saved>> PutAsync(
@@ -474,10 +485,13 @@ public static class Publish
 		select logged;
 
 	// a needless serial makes every provider copy the zone again (#136). A new key is only in zones.conf, but without a
-	// new serial, a provider that still has the old one would look up to date until the next change failed to reach it
+	// new serial, a provider that still has the old one would look up to date until the next change failed to reach it.
+	// The provider is compared too, because all those that don't support TSIG have the same empty key
 	private static bool MustPublish(Zone old, Zone zone) =>
 		ZoneFile.Render(old) != ZoneFile.Render(zone)
-		|| zone.Providers.Select(x => x.Key).Except(old.Providers.Select(x => x.Key)).Any();
+		|| zone.Providers.Select(x => (x.Provider.Id, x.Key))
+			.Except(old.Providers.Select(x => (x.Provider.Id, x.Key)))
+			.Any();
 
 	private static Task<Result<bool>> PutConfAsync(
 		SqliteTransaction tx,

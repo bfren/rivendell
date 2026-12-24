@@ -20,7 +20,7 @@ public sealed record ProviderListModel(ImmutableArray<ProviderRow> Providers, Ma
 /// <summary>
 /// One provider in the list.
 /// </summary>
-/// <param name="Name">The name.</param>
+/// <param name="Name">The name, and whether it needs a key.</param>
 /// <param name="Url">The form that edits it.</param>
 /// <param name="Nameservers">The names of its nameservers.</param>
 /// <param name="Zones">How many zones use it.</param>
@@ -43,6 +43,12 @@ public static class ProviderPages
 	private const string NotifyIps =
 		"notify-ips";
 
+	private const string SupportsTsig =
+		"supports-tsig";
+
+	private const string TsigAsked =
+		"tsig-asked";
+
 	/// <summary>
 	/// What to show when there are no providers.
 	/// </summary>
@@ -64,7 +70,7 @@ public static class ProviderPages
 		select new ProviderListModel(
 			[
 				.. providers.Select(x => new ProviderRow(
-					x.Name,
+					Form.Label(x),
 					Links.Provider(x),
 					string.Join(", ", x.NsNames.Select(ZonePages.Display)),
 					zones.Count(z => z.Providers.Any(p => p.Provider.Id == x.Id)))),
@@ -92,12 +98,17 @@ public static class ProviderPages
 	/// Return the form that edits a provider.
 	/// </summary>
 	/// <param name="providerId">The provider's ID.</param>
+	/// <param name="values">What has been typed so far, if the form is loaded again, or nothing the first time.</param>
 	/// <param name="deps">Effects to call.</param>
 	/// <param name="ct">Cancellation token.</param>
 	/// <returns>The form, or a failure if there is no such provider or the database can't be read.</returns>
-	public static Task<Result<FormModel>> EditAsync(long providerId, EditorDeps deps, CancellationToken ct) =>
+	public static Task<Result<FormModel>> EditAsync(
+		long providerId,
+		FormValues values,
+		EditorDeps deps,
+		CancellationToken ct) =>
 		from provider in FindAsync(providerId, deps, ct)
-		select EditForm(provider, Values(provider));
+		select EditForm(provider, values.Values.IsEmpty ? Values(provider) : values);
 
 	/// <summary>
 	/// Change a provider, and publish every zone whose file that changes.
@@ -118,7 +129,11 @@ public static class ProviderPages
 		from provider in FindAsync(providerId, deps, ct)
 		from submitted in SubmitAsync(
 			Read(values),
-			x => deps.Publish(new EditProvider(providerId, old => x with { Kind = old.Kind })),
+			x => deps.Publish(new EditProvider(providerId, old => x with
+			{
+				Kind = old.Kind,
+				SupportsTsig = old.Kind == ProviderKind.Other ? x.SupportsTsig : old.SupportsTsig,
+			})),
 			EditForm(provider, values))
 		select submitted;
 
@@ -148,6 +163,8 @@ public static class ProviderPages
 	private static FormModel NewForm(FormValues values)
 	{
 		var kind = values[Kind] is { Length: > 0 } chosen ? chosen : Text(KnownProviders.All[0].Kind);
+		var known = KnownProviders.All.FirstOrNone(x => Text(x.Kind) == kind);
+		var keyless = known.Match(fNone: () => IsKeyless(values), fSome: x => !x.SupportsTsig);
 		var form = Build("Add a provider", Links.NewProvider, values);
 		var choice = Form.Select(
 			Kind,
@@ -158,20 +175,63 @@ public static class ProviderPages
 				(Text(ProviderKind.Other), "Other"),
 			]) with
 		{
-			Hint = "Add each provider once. Rivendell makes a key for every zone that you choose it for.",
+			Hint = "Add each provider once." +
+				(keyless ? "" : " Rivendell makes a key for every zone that you choose it for."),
 			ReloadUrl = Links.NewProvider,
 		};
-		return form with { Fields = [choice, .. kind == Text(ProviderKind.Other) ? form.Fields : []] };
+		return form with
+		{
+			Fields =
+			[
+				choice,
+				.. kind == Text(ProviderKind.Other) ? WithTsig(form.Fields, Links.NewProvider, values) : [],
+			],
+			Warning = keyless ? ProviderSetups.NoTsig : "",
+		};
 	}
 
 	private static string Text(ProviderKind kind) =>
 		kind.ToString();
 
-	private static FormModel EditForm(Provider provider, FormValues values) =>
-		Build($"Edit {provider.Name}", Links.Provider(provider), values) with
+	private static FormModel EditForm(Provider provider, FormValues values)
+	{
+		var url = Links.Provider(provider);
+		var canChange = provider.Kind == ProviderKind.Other;
+		var keyless = canChange ? IsKeyless(values) : !provider.SupportsTsig;
+		var form = Build($"Edit {provider.Name}", url, values);
+		return form with
 		{
-			Warning = "Saving new nameservers publishes every zone that uses the provider.",
+			Fields = canChange ? WithTsig(form.Fields, url, values) : form.Fields,
+			Warning = "Saving new nameservers publishes every zone that uses the provider." +
+				(canChange
+					? " So does changing whether it supports TSIG, which also removes its keys or makes new ones."
+					: "") +
+				(keyless ? " " + ProviderSetups.NoTsig : ""),
 		};
+	}
+
+	// beside the name, which is the first field
+	private static ImmutableArray<FormField> WithTsig(ImmutableArray<FormField> fields, string url, FormValues values)
+	{
+		var ticked = new FormValues(values.Values.SetItem(SupportsTsig, IsKeyless(values) ? "" : Form.Ticked));
+		return
+		[
+			fields[0] with { Width = 6 },
+			new(TsigAsked, string.Empty, FieldKind.Hidden, Form.Ticked),
+			Form.Tick(SupportsTsig, "Provider supports TSIG", ticked) with
+			{
+				Hint = "Untick this only if the provider has nowhere to enter a TSIG key.",
+				ReloadUrl = url,
+				Width = 6,
+			},
+			.. fields[1..],
+		];
+	}
+
+	// a browser leaves out a box that isn't ticked, so without the hidden field, a form that never had the box would
+	// let a provider in without a key
+	private static bool IsKeyless(FormValues values) =>
+		values[TsigAsked] == Form.Ticked && values[SupportsTsig] != Form.Ticked;
 
 	private static FormModel Build(string title, string url, FormValues values)
 	{
@@ -217,7 +277,9 @@ public static class ProviderPages
 			.Add(ProblemField.Nameservers, Lines(provider.NsNames))
 			.Add(NsAddresses, Lines(provider.NsAddresses))
 			.Add(TransferIps, Lines(provider.TransferIps))
-			.Add(NotifyIps, Lines(provider.NotifyIps)));
+			.Add(NotifyIps, Lines(provider.NotifyIps))
+			.Add(TsigAsked, Form.Ticked)
+			.Add(SupportsTsig, provider.SupportsTsig ? Form.Ticked : ""));
 
 		static string Lines<T>(ImmutableArray<T> items) =>
 			string.Join('\n', items);
@@ -261,7 +323,8 @@ public static class ProviderPages
 						names,
 						addresses,
 						transfers,
-						notifies))
+						notifies,
+						SupportsTsig: !IsKeyless(values)))
 			from valid in Form.All(ZoneRules.ValidateProvider(provider), () => R.Wrap(provider))
 			select valid;
 

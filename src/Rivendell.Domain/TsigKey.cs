@@ -17,7 +17,8 @@ namespace Rivendell.Domain;
 public sealed record TsigKey(string Name, Maybe<string> Secret)
 {
 	/// <summary>
-	/// The key of a provider that has just been chosen for a zone. Publishing the zone makes the real one.
+	/// The key of a provider that has just been chosen for a zone, until publishing the zone makes the real one, or of
+	/// one that doesn't support TSIG.
 	/// </summary>
 	public static readonly TsigKey NotMade =
 		new(string.Empty, M.None);
@@ -41,7 +42,10 @@ public sealed record TsigKey(string Name, Maybe<string> Secret)
 						"Set Rivendell__PrimaryAddress in docker-compose.yml.")
 					.WithKind(FailureKind.Invalid))
 				.Map(x => $"{zone.Value}{x}"),
-			ProviderKind.HurricaneElectric or ProviderKind.Other => $"{id:D}.{zone.Value.TrimEnd('.')}",
+			ProviderKind.HurricaneElectric
+				or ProviderKind.NineteenEightyFour
+				or ProviderKind.Afraid
+				or ProviderKind.Other => $"{id:D}.{zone.Value.TrimEnd('.')}",
 			_ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Not a kind of provider"), // an enum is open
 		};
 }
