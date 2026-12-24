@@ -88,20 +88,8 @@ public sealed class Alerter(AlertDeps deps)
 	/// <param name="log">Called when the zones can't be loaded or an alert can't be sent. Both are tried again.</param>
 	/// <param name="ct">Cancellation token.</param>
 	/// <returns>A task that ends when cancelled.</returns>
-	public async Task RunAsync(TimeSpan interval, Action<Failure> log, CancellationToken ct)
-	{
-		while (!ct.IsCancellationRequested)
-		{
-			// catches anything thrown, because an exception here would stop the whole app
-			var result = await R.TryAsync(() => CheckAsync(ct)).BindAsync(x => x);
-			if (!ct.IsCancellationRequested)
-			{
-				result.InspectFailure(log);
-			}
-
-			await Task.WhenAny(Task.Delay(interval, ct)); // WhenAny, so that stopping doesn't throw
-		}
-	}
+	public Task RunAsync(TimeSpan interval, Action<Failure> log, CancellationToken ct) =>
+		Loop.RunAsync(CheckAsync, interval, log, ct);
 
 	/// <summary>
 	/// Look once, and send one alert with everything there is to say.

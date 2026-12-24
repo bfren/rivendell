@@ -44,6 +44,7 @@ public sealed record TechnicalDetails(string Runtime, bool IsAot, string Sqlite,
 /// <param name="Zones">Loads every zone.</param>
 /// <param name="Pending">Lists the zones BIND has not been told about.</param>
 /// <param name="Seen">Returns what the last status check found about a zone, given its ID.</param>
+/// <param name="Activity">Lists the latest of what happened, newest first.</param>
 /// <param name="Started">When the app started.</param>
 /// <param name="Now">The time.</param>
 /// <param name="TestHome">Sends a test alert from home, or <c>None</c> if there is nowhere to send alerts.</param>
@@ -56,6 +57,7 @@ public sealed record StatusDeps(
 	Func<CancellationToken, Task<Result<ImmutableArray<Zone>>>> Zones,
 	Func<CancellationToken, Task<Result<ImmutableArray<DomainName>>>> Pending,
 	Func<long, Maybe<Observation>> Seen,
+	Func<CancellationToken, Task<Result<ImmutableArray<ActivityEntry>>>> Activity,
 	DateTimeOffset Started,
 	Func<DateTimeOffset> Now,
 	Maybe<Func<CancellationToken, Task<Result<bool>>>> TestHome,

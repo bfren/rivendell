@@ -59,6 +59,7 @@ public class GetStatusTests
 			Zones: _ => R.Wrap(ImmutableArray<Zone>.Empty).AsTask(),
 			Pending: _ => R.Wrap(ImmutableArray<DomainName>.Empty).AsTask(),
 			Seen: _ => M.None,
+			Activity: _ => R.Wrap(ImmutableArray<ActivityEntry>.Empty).AsTask(),
 			Started: Now,
 			Now: () => Now,
 			TestHome: M.None,

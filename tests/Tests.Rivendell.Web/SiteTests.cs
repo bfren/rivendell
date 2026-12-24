@@ -389,6 +389,7 @@ public sealed class SiteTests : IAsyncLifetime
 			$"/zones/{zone.Id}/records/{zone.Records[0].Id}", "/providers", "/providers/new",
 			$"/providers/{zone.Providers[0].Provider.Id}", "/status", "/providers/new?kind=Other",
 			$"/zones/{zone.Id}/providers/{zone.Providers[0].Provider.Id}/key",
+			$"/zones/{zone.Id}/history/1/changes/1", $"/zones/{zone.Id}/history/2/changes/1", "/activity",
 		];
 
 		// Act
@@ -411,6 +412,11 @@ public sealed class SiteTests : IAsyncLifetime
 		Assert.DoesNotContain("Set up at", shown[$"/zones/{zone.Id}"]); // it has a link to them instead (#94)
 		Assert.Contains($"set up yet, see <a class=\"alert-link\" href=\"/zones/{zone.Id}/settings\"", shown[$"/zones/{zone.Id}"]);
 		Assert.Contains("the old file", shown[$"/zones/{zone.Id}/history/1"]);
+		Assert.Contains("Nothing differs but the serial", shown[$"/zones/{zone.Id}/history/1/changes/1"]);
+		Assert.Contains("added: </span>the new file", shown[$"/zones/{zone.Id}/history/2/changes/1"]);
+		Assert.Contains($"href=\"/zones/{zone.Id}/history/2/changes/1\"", shown[$"/zones/{zone.Id}/history"]);
+		Assert.Contains($"href=\"/zones/{zone.Id}/history/1/changes/2\"", shown[$"/zones/{zone.Id}/history/1/restore"]);
+		Assert.Contains("<h1 class=\"card-title\">Activity</h1>", shown["/activity"]);
 		Assert.Contains("BIND not told yet", shown["/"]);
 		Assert.Contains("BIND has not been told yet", shown[$"/zones/{zone.Id}"]);
 		Assert.Contains("BIND has not been told yet", shown[$"/zones/{zone.Id}/settings"]); // saving goes there (#94)
@@ -758,6 +764,7 @@ public sealed class SiteTests : IAsyncLifetime
 	[InlineData("/zones/1/providers/1/key")]
 	[InlineData("/zones/1/history")]
 	[InlineData("/zones/1/history/1")]
+	[InlineData("/zones/1/history/1/changes/1")]
 	[InlineData("/providers/1")]
 	public async Task A_Page_About_Something_That_Does_Not_Exist_Is_Not_Found(string path)
 	{

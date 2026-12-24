@@ -14,6 +14,12 @@ namespace Rivendell.Web;
 /// </summary>
 internal static partial class Views
 {
+	public static Html Activity(ActivityPage page, string user) =>
+		Layout(ActivityBody(page), user);
+
+	public static Html Changes(ChangesPage page, string user) =>
+		Layout(ChangesBody(page), user);
+
 	public static Html Error(int status, string message, string user) =>
 		Layout(ErrorBody(status, message), user);
 
@@ -60,8 +66,14 @@ internal static partial class Views
 	[Template("layout")]
 	private static partial Html Layout(Html body, string user);
 
+	[Template("activity")]
+	private static partial Html ActivityBody(ActivityPage page);
+
 	[Template("alert-row")]
 	private static partial Html AlertRow(AlertRow row);
+
+	[Template("changes")]
+	private static partial Html ChangesBody(ChangesPage page);
 
 	[Template("copy")]
 	private static partial Html Copy(string value, string label, string icon);

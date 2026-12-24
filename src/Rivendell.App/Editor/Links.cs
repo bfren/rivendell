@@ -31,6 +31,10 @@ public static class Links
 	public const string NewProvider =
 		"/providers/new";
 
+	/// <summary>What happened across all zones.</summary>
+	public const string Activity =
+		"/activity";
+
 	/// <summary>The status page.</summary>
 	public const string Status =
 		"/status";
@@ -89,6 +93,16 @@ public static class Links
 	/// <returns>The address.</returns>
 	public static string Snapshot(long zoneId, long snapshotId, string page = "") =>
 		Zone(zoneId, string.Create(CultureInfo.InvariantCulture, $"/history/{snapshotId}{page}"));
+
+	/// <summary>
+	/// Return the address of what differs between two snapshots of a zone.
+	/// </summary>
+	/// <param name="zoneId">The zone's ID.</param>
+	/// <param name="fromId">The ID of the snapshot to start from.</param>
+	/// <param name="toId">The ID of the snapshot to compare with it.</param>
+	/// <returns>The address.</returns>
+	public static string Changes(long zoneId, long fromId, long toId) =>
+		Snapshot(zoneId, toId, string.Create(CultureInfo.InvariantCulture, $"/changes/{fromId}"));
 
 	/// <summary>
 	/// Return the address of a provider's form.

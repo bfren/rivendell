@@ -761,13 +761,20 @@ public class EditorTests
 			Assert.Equal("example.com", page.Name);
 			Assert.Equal(
 				[
-					new("2026121901", Time, "edit", $"/zones/{zone.Id}/history/{ids[0]}", M.None),
+					new(
+						"2026121901",
+						Time,
+						"edit",
+						$"/zones/{zone.Id}/history/{ids[0]}",
+						M.None,
+						$"/zones/{zone.Id}/history/{ids[0]}/changes/{ids[1]}"),
 					new(
 						"2026121900",
 						Time,
 						"import",
 						$"/zones/{zone.Id}/history/{ids[1]}",
-						$"/zones/{zone.Id}/history/{ids[1]}/restore"),
+						$"/zones/{zone.Id}/history/{ids[1]}/restore",
+						M.None),
 				],
 				page.Versions);
 		}
@@ -789,6 +796,48 @@ public class EditorTests
 			Assert.Equal(published, file.Text);
 			Assert.NotEqual(fixture.ZoneText(), file.Text);
 			Assert.Equal($"/zones/{zone.Id}/history", file.BackUrl);
+		}
+
+		[Fact]
+		public async Task The_Changes_Are_The_Lines_That_Differ_Between_Two_Versions()
+		{
+			// Arrange
+			using var fixture = await PublishFixture.CreateAsync();
+			var zone = await fixture.AddAsync();
+			(await fixture.PublishAsync(SetAddress(zone, "192.0.2.2"))).AssertOk();
+			var ids = (await fixture.HistoryAsync(zone.Id)).Select(x => x.Id).ToList();
+
+			// Act
+			var page = (await HistoryPages.ChangesAsync(zone.Id, ids[1], ids[0], fixture.Editor, Ct)).AssertOk();
+			var same = (await HistoryPages.ChangesAsync(zone.Id, ids[0], ids[0], fixture.Editor, Ct)).AssertOk();
+
+			// Assert
+			Assert.Equal(
+				"Changes to example.com from serial 2026121900 (2026-12-19 12:00:00Z) "
+				+ "to serial 2026121901 (2026-12-19 12:00:00Z)",
+				page.Title);
+			Assert.Equal(
+				[("-", "removed", "www 3600 IN A 192.0.2.1"), ("+", "added", "www 3600 IN A 192.0.2.2")],
+				page.Lines.Select(x => (x.Sign, x.Meaning, x.Text)));
+			Assert.Equal($"/zones/{zone.Id}/history", page.BackUrl);
+			Assert.Empty(same.Lines);
+		}
+
+		// what restoring would change is what choosing a version to restore depends on (#124)
+		[Fact]
+		public async Task The_Form_That_Restores_A_Version_Links_To_How_It_Differs_From_The_Current_One()
+		{
+			// Arrange
+			using var fixture = await PublishFixture.CreateAsync();
+			var zone = await fixture.AddAsync();
+			(await fixture.PublishAsync(SetAddress(zone, "192.0.2.2"))).AssertOk();
+			var ids = (await fixture.HistoryAsync(zone.Id)).Select(x => x.Id).ToList();
+
+			// Act
+			var form = (await HistoryPages.RestorationAsync(zone.Id, ids[1], fixture.Editor, Ct)).AssertOk();
+
+			// Assert
+			Assert.Equal($"/zones/{zone.Id}/history/{ids[1]}/changes/{ids[0]}", form.More.AssertSome().Url);
 		}
 
 		// the zone file is the same, so nothing is published, but the comments written since would be lost (#136)
@@ -920,8 +969,11 @@ public class EditorTests
 			var file = await HistoryPages.FileAsync(zone.Id, id, fixture.Editor, Ct);
 			var form = await HistoryPages.RestorationAsync(zone.Id, id, fixture.Editor, Ct);
 			var restored = await HistoryPages.RestoreAsync(zone.Id, id, fixture.Editor, Ct);
+			var changes = await HistoryPages.ChangesAsync(
+				zone.Id, await FirstAsync(fixture, zone), id, fixture.Editor, Ct);
 
 			// Assert
+			changes.AssertFailure().AssertKind(FailureKind.NotFound);
 			file.AssertFailure().AssertKind(FailureKind.NotFound);
 			form.AssertFailure().AssertKind(FailureKind.NotFound);
 			restored.AssertFailure().AssertKind(FailureKind.NotFound);

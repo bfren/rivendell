@@ -22,4 +22,7 @@
     {~@ else ~}
     <a class="btn" href="{~ form.CancelUrl ~}">Cancel</a>
     {~@ /if ~}
+    {~@ if form.More is Some more ~}
+    <a class="btn btn-link" href="{~ more.Url ~}">{~ more.Text ~}</a>
+    {~@ /if ~}
 </form>

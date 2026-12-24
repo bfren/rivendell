@@ -26,7 +26,31 @@ public sealed record HistoryPage(string Name, ImmutableArray<HistoryRow> Version
 /// <param name="Reason">Why, one of <see cref="PublishReason"/>.</param>
 /// <param name="FileUrl">The zone file that was published.</param>
 /// <param name="RestoreUrl">The form that restores it, or <c>None</c> if it is the current version.</param>
-public sealed record HistoryRow(string Serial, string Time, string Reason, string FileUrl, Maybe<string> RestoreUrl);
+/// <param name="ChangesUrl">What changed since the version before it, or <c>None</c> if it is the first.</param>
+public sealed record HistoryRow(
+	string Serial,
+	string Time,
+	string Reason,
+	string FileUrl,
+	Maybe<string> RestoreUrl,
+	Maybe<string> ChangesUrl);
+
+/// <summary>
+/// View model for what differs between two versions of a zone.
+/// </summary>
+/// <param name="Title">Which versions they are.</param>
+/// <param name="Lines">The lines that differ: those that were removed, then those that were added.</param>
+/// <param name="BackUrl">The zone's history.</param>
+public sealed record ChangesPage(string Title, ImmutableArray<ChangeLine> Lines, string BackUrl);
+
+/// <summary>
+/// One line that differs between two versions.
+/// </summary>
+/// <param name="Sign">Either <c>-</c> or <c>+</c>.</param>
+/// <param name="Meaning">What the sign means, for those who can't see it or don't know it.</param>
+/// <param name="Css">The class that colours it.</param>
+/// <param name="Text">The line.</param>
+public sealed record ChangeLine(string Sign, string Meaning, string Css, string Text);
 
 /// <summary>
 /// The pages that show a zone's earlier versions and restore one.
@@ -52,7 +76,8 @@ public static class HistoryPages
 					Time(x),
 					x.Reason,
 					Links.Snapshot(zoneId, x.Id),
-					i == 0 ? M.None : Links.Snapshot(zoneId, x.Id, "/restore"))),
+					i == 0 ? M.None : Links.Snapshot(zoneId, x.Id, "/restore"),
+					i + 1 < history.Length ? Links.Changes(zoneId, history[i + 1].Id, x.Id) : M.None)),
 			],
 			Links.Zone(zoneId));
 
@@ -78,6 +103,33 @@ public static class HistoryPages
 			Links.Zone(zoneId, "/history"));
 
 	/// <summary>
+	/// Return what differs between two snapshots of a zone.
+	/// </summary>
+	/// <param name="zoneId">The zone's ID.</param>
+	/// <param name="fromId">The ID of the snapshot to start from.</param>
+	/// <param name="toId">The ID of the snapshot to compare with it.</param>
+	/// <param name="deps">Effects to call.</param>
+	/// <param name="ct">Cancellation token.</param>
+	/// <returns>The view model, or a failure if the zone doesn't have both snapshots or one can't be read.</returns>
+	public static Task<Result<ChangesPage>> ChangesAsync(
+		long zoneId,
+		long fromId,
+		long toId,
+		EditorDeps deps,
+		CancellationToken ct) =>
+		from zone in deps.Zone(zoneId, ct)
+		from before in deps.Snapshot(zoneId, fromId, ct)
+		from after in deps.Snapshot(zoneId, toId, ct)
+		let changes = ZoneDiff.Compare((before.ZoneText, before.Records), (after.ZoneText, after.Records))
+		select new ChangesPage(
+			$"Changes to {ZonePages.Display(zone.Name)} from {Version(before.Snapshot)} to {Version(after.Snapshot)}",
+			[
+				.. changes.Removed.Select(x => new ChangeLine("-", "removed", "text-red", x)),
+				.. changes.Added.Select(x => new ChangeLine("+", "added", "text-green", x)),
+			],
+			Links.Zone(zoneId, "/history"));
+
+	/// <summary>
 	/// Return the form that asks before restoring a snapshot.
 	/// </summary>
 	/// <param name="zoneId">The zone's ID.</param>
@@ -92,7 +144,14 @@ public static class HistoryPages
 		CancellationToken ct) =>
 		from zone in deps.Zone(zoneId, ct)
 		from content in deps.Snapshot(zoneId, snapshotId, ct)
-		select RestoreForm(zone, content.Snapshot);
+		from history in deps.History(zoneId, ct)
+		select RestoreForm(zone, content.Snapshot) with
+		{
+			// the newest is the current one. It shows more than restoring changes, which the warning says
+			More = history.FirstOrNone().Map(x => new FormLink(
+				"Compare with the current version",
+				Links.Changes(zoneId, x.Id, snapshotId))),
+		};
 
 	/// <summary>
 	/// Replace a zone's records with those of a snapshot, and publish it with a new serial if that changes its file.
@@ -129,8 +188,9 @@ public static class HistoryPages
 		{
 			Warning =
 				$"This replaces all the zone's records with those published {Time(snapshot)}. Only the records come " +
-				"back: the SOA settings, default TTL and providers stay as they are now. The serial goes " +
-				"up only if that changes the zone file. The current version stays in the history.",
+				"back: the SOA settings, default TTL and providers stay as they are now, even where the comparison " +
+				"shows that they differ. The serial goes up only if that changes the zone file. The current " +
+				"version stays in the history.",
 		};
 
 	// the form doesn't show the records, so each problem has to say which one it is about
@@ -144,6 +204,9 @@ public static class HistoryPages
 			.Bind(id => records.FirstOrNone(x => x.Id == id))
 			.Map(x => $"{x.Name} {RDataText.TypeOf(x.Data)} {RDataText.Render(x.Data)}: ")
 			.UnwrapOr(string.Empty);
+
+	private static string Version(Snapshot snapshot) =>
+		$"serial {Form.Text(snapshot.Serial)} ({Time(snapshot)})";
 
 	private static string Time(Snapshot snapshot) =>
 		snapshot.CreatedAt.ToString("u", F.DisplayCulture);

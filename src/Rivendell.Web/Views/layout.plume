@@ -20,6 +20,7 @@
                     <nav class="navbar-nav">
                         <a class="nav-link" href="{~ Links.Zones ~}">Zones</a>
                         <a class="nav-link" href="{~ Links.Providers ~}">Providers</a>
+                        <a class="nav-link" href="{~ Links.Activity ~}">Activity</a>
                         <a class="nav-link" href="{~ Links.Status ~}">Status</a>
                     </nav>
                     {~# a nav-link only to line up with the links ~}

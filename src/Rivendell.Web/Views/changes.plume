@@ -1,0 +1,13 @@
+<div class="card">
+    <div class="card-header">
+        <h1 class="card-title">{~ page.Title ~}</h1>
+        <div class="card-actions"><a class="btn" href="{~ page.BackUrl ~}">Back</a></div>
+    </div>
+    <div class="card-body">
+        {~@ if page.Lines.IsEmpty ~}
+        <div class="alert alert-info" role="alert">Nothing differs but the serial: a new key, or no change to the records.</div>
+        {~@ else ~}
+        <pre>{~@ each line in page.Lines ~}<div class="{~ line.Css ~}"><span aria-hidden="true">{~ line.Sign ~} </span><span class="visually-hidden">{~ line.Meaning ~}: </span>{~ line.Text ~}</div>{~@ /each ~}</pre>
+        {~@ /if ~}
+    </div>
+</div>

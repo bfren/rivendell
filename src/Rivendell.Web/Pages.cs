@@ -14,6 +14,11 @@ namespace Rivendell.Web;
 /// </summary>
 internal static class Pages
 {
+	public static HandlerAsync Activity(StatusDeps deps) => req =>
+		from page in GetActivity.HandleAsync(deps, req.Cancellation)
+		from reply in Reply.Html(Views.Activity(page, Guard.UserName(req)))
+		select reply;
+
 	public static HandlerAsync Status(StatusDeps deps) =>
 		StatusPage(deps, GetStatus.HandleAsync);
 
