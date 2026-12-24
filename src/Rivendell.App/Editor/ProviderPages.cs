@@ -245,7 +245,8 @@ public static class ProviderPages
 					ProblemField.NsAddresses,
 					"Nameserver addresses",
 					FieldKind.Lines,
-					"One on each line. For checking that they are up to date."),
+					"One on each line. For checking that they are up to date, and for transfers and notifies if you leave " +
+					"those addresses empty."),
 				Field(
 					ProblemField.TransferIps,
 					"Transfer addresses",
