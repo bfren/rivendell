@@ -113,14 +113,19 @@ public class ActivityTests
 	// a provider with no addresses has a row with only its name, which can be that of another row. Two rows with one
 	// name once stopped every later look, for every zone
 	[Fact]
-	public async Task Two_Rows_Of_A_Zone_With_The_Same_Name_Do_Not_Stop_The_Log()
+	public async Task Of_Two_Rows_Of_A_Zone_With_The_Same_Name_The_One_That_Is_Known_Counts()
 	{
 		// Arrange
 		var zone = Example with { Providers = [Use(Hetzner with { Name = "Registrar", NsAddresses = [] })] };
 		var seen = Seen(Example.Serial) with { Registrar = R.Wrap(Hetzner.NsNames) };
+		var saved = new List<ActivityEntry>();
 		var log = new StatusLog(
 			Deps(() => SystemFound.Nothing, () => seen) with { Zones = _ => R.Wrap<ImmutableArray<Zone>>([zone]).AsTask() },
-			(_, _) => R.True.AsTask());
+			(entries, _) =>
+			{
+				saved.AddRange(entries);
+				return R.True.AsTask();
+			});
 
 		// Act
 		(await log.CheckAsync(Ct)).AssertOk();
@@ -129,6 +134,7 @@ public class ActivityTests
 
 		// Assert
 		result.AssertOk();
+		Assert.Equal("Registrar: different, was up to date", Assert.Single(saved).What);
 	}
 
 	[Fact]
