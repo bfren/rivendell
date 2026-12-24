@@ -63,6 +63,10 @@ internal static partial class Views
 			? H.Of($" hx-post=\"{form.Url}\" hx-target=\"#main\" hx-select=\"#main\" hx-replace-url=\"true\"")
 			: Html.Empty;
 
+	// for a page that has the form's title in its header
+	private static FormModel Untitled(FormModel form) =>
+		form with { Title = "" };
+
 	[Template("layout")]
 	private static partial Html Layout(Html body, string user);
 

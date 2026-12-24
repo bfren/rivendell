@@ -2,8 +2,12 @@
 {~ NotTold() ~}
 {~@ /if ~}
 <div class="card mb-3">
+    <div class="card-header">
+        <h1 class="card-title">{~ page.Form.Title ~}</h1>
+        <div class="card-actions"><a class="btn" href="{~ page.Form.CancelUrl ~}">Back</a></div>
+    </div>
     <div class="card-body">
-        {~ FormBody(page.Form) ~}
+        {~ FormBody(Untitled(page.Form)) ~}
     </div>
 </div>
 {~@ each setup in page.Setups ~}

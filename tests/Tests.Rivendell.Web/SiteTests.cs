@@ -409,6 +409,11 @@ public sealed class SiteTests : IAsyncLifetime
 		Assert.Contains("name=\"tsig-key\"", shown[$"/zones/{zone.Id}/providers/{zone.Providers[0].Provider.Id}/key"]);
 		Assert.Matches("data-copy=\"a(\\+|&#43;|&#x2B;)b/c=\"", shown[$"/zones/{zone.Id}/settings"]);
 		Assert.Contains("Set up at Hetzner", shown[$"/zones/{zone.Id}/settings"]);
+		Assert.All(
+			["/settings", "/history", "/file"],
+			x => Assert.Contains(
+				$"<a class=\"btn\" href=\"/zones/{zone.Id}\">Back</a>", shown[$"/zones/{zone.Id}{x}"]));
+		Assert.Single(Regex.Matches(shown[$"/zones/{zone.Id}/settings"], "Settings of example.com"));
 		Assert.DoesNotContain("Set up at", shown[$"/zones/{zone.Id}"]); // it has a link to them instead (#94)
 		var steps = Regex.Match(
 			shown[$"/zones/{zone.Id}"],
