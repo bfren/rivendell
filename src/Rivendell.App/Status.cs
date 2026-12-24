@@ -86,12 +86,12 @@ public static class GetStatus
 		return new StatusModel(
 			StatusView.CheckedAt(found.At),
 			[
-				SystemView.Tunnel(found, home),
-				SystemView.HomeAddress(found, home, now),
+				SystemView.Rivendell(AppVersion.Current, deps.Started, now),
 				SystemView.Remote(found, AppVersion.Current),
 				SystemView.Bind(found),
+				SystemView.Tunnel(found, home),
+				SystemView.HomeAddress(found, home, now),
 				SystemView.Zones(zones, pending, deps.Seen),
-				SystemView.Rivendell(AppVersion.Current, deps.Started, now),
 			],
 			TestAlert.Rows(deps),
 			await TechnicalAsync(deps, ct));
