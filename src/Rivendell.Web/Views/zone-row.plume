@@ -35,7 +35,7 @@
         {~@ if row.Actions is Some actions ~}
         {~ OpenLink("btn btn-sm", actions.EditUrl, "Edit", actions.Place) ~}
         <form class="d-inline" method="post" action="{~ actions.DeleteUrl ~}" hx-post="{~ actions.DeleteUrl ~}" hx-target="#main" hx-select="#main" hx-replace-url="true" hx-confirm="{~ actions.Confirm ~}" data-busy="Deleting…" data-confirm-detail="{~ row.Data ~}">
-            <button class="btn btn-sm text-danger" type="submit">Delete</button>
+            <button class="btn btn-sm btn-red-on-hover" type="submit">Delete</button>
         </form>
         {~@ /if ~}
     </td>

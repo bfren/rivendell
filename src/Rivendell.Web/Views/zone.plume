@@ -3,7 +3,7 @@
         <h1 class="card-title">{~ page.Name ~}</h1>
         <div class="card-actions btn-list">
             {~@ each link in page.Links ~}
-            <a class="btn{~ link.Danger ? " text-danger" : "" ~}" href="{~ link.Url ~}">{~ link.Label ~}</a>
+            <a class="btn{~ link.Danger ? " btn-red-on-hover" : "" ~}" href="{~ link.Url ~}">{~ link.Label ~}</a>
             {~@ /each ~}
         </div>
     </div>
