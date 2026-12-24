@@ -118,6 +118,19 @@ public class RealBindTests(BindContainer bind) : IClassFixture<BindContainer>
 		Assert.Equal(good, await File.ReadAllTextAsync(bind.Paths.ZonePath(zone.Name), Ct));
 	}
 
+	// named-checkzone reads the name as its options, and -h makes it pass without reading the file, which is why
+	// ZoneRules refuses such a name (#156)
+	[Fact]
+	public async Task The_Check_Passes_Anything_For_A_Zone_Name_That_Starts_With_A_Hyphen_And_H()
+	{
+		// Act
+		var check = await ZoneFiles.CheckZoneAsync(
+			bind.Paths, bind.RunAsync, Name("-hyphen.example"), "not a zone file", Ct);
+
+		// Assert
+		Assert.True(check.AssertOk().Passed);
+	}
+
 	// the zones don't exist as files, as named-checkconf only reads the configuration
 	[Fact]
 	public async Task A_Configuration_With_Every_Policy_Passes()
