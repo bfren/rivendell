@@ -117,8 +117,8 @@ to step 6:
 - [Using Authentik](#using-authentik), with bfren/caddy-proxy
 - [Using Caddy directly](#using-caddy-directly), with a password or Authentik
 
-Do this in the folder of bfren/caddy-proxy, which holds its `docker-compose.yml`, `ssl` and `sites`. Replace
-`rivendell.example.com` with the address that you want to open Rivendell at, and `me` with the user name that you want.
+Replace `rivendell.example.com` with the address that you want to open Rivendell at, and `me` with the user name that
+you want. `conf.json` is in the folder that your proxy's `docker-compose.yml` mounts at `/ssl`.
 
 1. Make your user. Type a long password, which you use for nothing else, when it asks:
 
@@ -128,7 +128,7 @@ Do this in the folder of bfren/caddy-proxy, which holds its `docker-compose.yml`
    ```
 
 2. Give the proxy [Rivendell's secret](#the-proxys-secret).
-3. Edit `ssl/conf.json` with `sudo`, and add this to `domains`. `auth` asks for the password, and `userHeader` tells
+3. Edit `conf.json` with `sudo`, and add this to `domains`. `auth` asks for the password, and `userHeader` tells
    Rivendell who you are:
 
    ```json
@@ -155,7 +155,7 @@ Do this in the folder of bfren/caddy-proxy, which holds its `docker-compose.yml`
    curl -s -o /dev/null -w '%{http_code}\n' -H 'X-Authentik-Username: forged' https://rivendell.example.com/
    ```
 
-   If it prints `200`, anyone can get in. Remove Rivendell from `ssl/conf.json` and load the settings again, then look
+   If it prints `200`, anyone can get in. Remove Rivendell from `conf.json` and load the settings again, then look
    for what is missing.
 6. **In your browser:** open the address. It asks for the user name and password, and then Rivendell opens. If Rivendell
    says "You're not logged in" instead, `userHeader` or the secret is missing or wrong, or bfren/caddy-proxy is older
@@ -265,25 +265,28 @@ all of it, replace `rivendell.example.com` with the address that you want to ope
 
 ### Set up bfren/caddy-proxy
 
-Do this in the folder of bfren/caddy-proxy.
+Do this in the folder of bfren/caddy-proxy. `conf.json` is in the folder that its `docker-compose.yml` mounts at `/ssl`.
 
 1. Add the routes that ask Authentik. Do this first, because without them Rivendell would believe any user name that a
    browser sent:
 
    ```sh
-   sudo install -d -o 1000 -g 1000 sites/rivendell.example.com.d
+   site=rivendell.example.com
    docker run --rm --entrypoint cat quay.io/bfren/rivendell-setup:0.7.0 /setup/proxy/caddy-proxy-authentik.json \
-       | sudo tee sites/rivendell.example.com.d/10-authentik.json > /dev/null
+       | docker compose exec -T proxy sh -c '
+       mkdir -p "/sites/$0.d"
+       cat > "/sites/$0.d/10-authentik.json"
+       chown -R 1000:1000 "/sites/$0.d"' "$site"
    ```
 
    If the **outpost address** isn't `authentik:9000`, change it in both places in the new file, e.g.:
 
    ```sh
-   sudo sed -i 's/authentik:9000/authentik-proxy:9000/' sites/rivendell.example.com.d/10-authentik.json
+   docker compose exec proxy sed -i 's/authentik:9000/authentik-proxy:9000/' "/sites/$site.d/10-authentik.json"
    ```
 
 2. Give the proxy [Rivendell's secret](#the-proxys-secret).
-3. Edit `ssl/conf.json` with `sudo`, and add this to `domains`:
+3. Edit `conf.json` with `sudo`, and add this to `domains`:
 
    ```json
    {
@@ -307,52 +310,74 @@ Do this in the folder of bfren/caddy-proxy.
    curl -s -o /dev/null -w '%{http_code}\n' -H 'X-Authentik-Username: forged' https://rivendell.example.com/
    ```
 
-   If it prints `200`, anyone can get in. Remove Rivendell from `ssl/conf.json` and load the settings again, then look
+   If it prints `200`, anyone can get in. Remove Rivendell from `conf.json` and load the settings again, then look
    at the routes.
 6. Open the address in a browser. Authentik asks you to log in, and then Rivendell opens.
 
 ## The proxy's secret
 
-Anything on the proxy's Docker network, or on the machine itself, can reach Rivendell and send it a user name. So
-Rivendell believes a user name only when the request also has a secret, in the header `X-Rivendell-Secret`, which only
-your proxy knows. `./rv home` made the secret and printed it, and it is `PROXY_SECRET` in `.env` in Rivendell's folder.
-Without the right one, Rivendell says "You're not logged in".
+Rivendell lets nobody in until your proxy sends it the secret that is in Rivendell's `.env`.
 
-**With bfren/caddy-proxy,** whichever login you use: in the folder of the proxy, run this, with your address in place of
-`rivendell.example.com`, and Rivendell's folder if it isn't `/data/rivendell`. Then run
-`docker compose exec proxy proxy-regenerate`, unless a later step does.
+### With bfren/caddy-proxy
 
-```sh
-secret=$(sudo sed -n 's/^PROXY_SECRET=//p' /data/rivendell/.env)
-json=$(docker run --rm --entrypoint cat quay.io/bfren/rivendell-setup:0.7.0 /setup/proxy/caddy-proxy-secret.json)
-file=sites/rivendell.example.com.d/20-secret.json
-if [ -n "$secret" ] && [ -n "$json" ]; then
-    sudo install -d -o 1000 -g 1000 sites/rivendell.example.com.d
-    sudo install -m 600 -o 1000 -g 1000 /dev/null "$file"
-    printf '%s\n' "$json" | sed "s/<secret>/$secret/" | sudo tee "$file" > /dev/null
-else
-    echo 'Nothing written: no PROXY_SECRET in .env, or the image could not be read'
-fi
-```
+**Home, terminal,** in the folder of your proxy:
 
-`.env` is only its owner's to read, so the first line uses `sudo`. The file is made only once there is a secret to
-write, so that a file you already have is never emptied. It is made for its owner alone to read, and bfren/caddy-proxy
-keeps it so from 2.1.3: an earlier one lets everyone on that machine read it whenever it regenerates.
+1. Update the proxy:
 
-**With Caddy itself:** in your Caddyfile, put the secret in place of `<secret>`, in the line that the examples in
-[`proxy/`](proxy) have inside `reverse_proxy`, and reload Caddy. Let nobody else read the file.
+   ```sh
+   docker compose pull
+   docker compose up -d
+   ```
 
-```
-header_up X-Rivendell-Secret <secret>
-```
+2. Set this to the address that you open Rivendell at:
 
-**After upgrading from 0.6.0 or earlier,** which had no secret: `./rv upgrade` made one and printed it, and nobody can
-use Rivendell until the proxy sends it. Do the part above for your proxy. If that is bfren/caddy-proxy, first upgrade
-it to 2.1.3 or later, with `docker compose pull` and `docker compose up -d` in its folder, so that it keeps the
-secret's file private.
+   ```sh
+   site=rivendell.example.com
+   ```
 
-**To change it,** empty `PROXY_SECRET` in `.env`, run `./rv home` and `docker compose up -d --wait`, and do the part
-above for your proxy again.
+3. Give the proxy the secret. If Rivendell isn't in `/data/rivendell`, change that first:
+
+   ```sh
+   sudo sed -n 's/^PROXY_SECRET=//p' /data/rivendell/.env | docker compose exec -T proxy sh -c '
+       read -r secret && [ -n "$secret" ] || { echo "No secret found, so nothing was changed"; exit 1; }
+       umask 077
+       mkdir -p "/sites/$0.d"
+       echo "{\"handle\":[{\"handler\":\"headers\",\"request\":{\"set\":{\"X-Rivendell-Secret\":[\"$secret\"]}}}]}" \
+           > "/sites/$0.d/20-secret.json"
+       chown -R 1000:1000 "/sites/$0.d"
+       echo "Saved the secret for $0"' "$site"
+   ```
+
+4. Load it:
+
+   ```sh
+   docker compose exec proxy proxy-regenerate
+   ```
+
+If you are upgrading, open Rivendell: it lets you in again. If you are setting it up, go back to the step that you came
+from.
+
+### With Caddy itself
+
+1. In Rivendell's folder, show the secret:
+
+   ```sh
+   sudo grep PROXY_SECRET= .env
+   ```
+
+2. In your Caddyfile, add this inside `reverse_proxy`, as in the [examples](proxy), with the secret in place of
+   `<secret>`:
+
+   ```
+   header_up X-Rivendell-Secret <secret>
+   ```
+
+3. Let nobody else read the Caddyfile, and reload Caddy.
+
+### To change it
+
+1. In Rivendell's folder, empty `PROXY_SECRET` in `.env`, then run `./rv home` and `docker compose up -d --wait`.
+2. Do the steps above for your proxy again.
 
 ## Alerts
 
