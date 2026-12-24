@@ -39,7 +39,7 @@ jobs:
     steps:
     -
       name: Checkout
-      uses: actions/checkout@v7
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
     -
       # A merge often has exactly the files that its pull request's check tested. The tree says so; the commits always
       # differ. If the lookup fails or finds nothing, the check runs (#106)
@@ -79,7 +79,7 @@ jobs:
       # that goes into its image, so that an old app is never tested (#92)
       name: Keep the app's image
       if: steps.earlier.outputs.passed != 'true'
-      uses: actions/cache@v6
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ runner.temp }}/app-image.tar
         key: app-image-${{ hashFiles('src/**', 'overlay/**', 'Dockerfile', '.dockerignore', '.editorconfig', 'Directory.Packages.props', 'Version') }}
@@ -90,7 +90,7 @@ jobs:
     -
       name: Record that these files passed
       if: github.event_name == 'pull_request'
-      uses: actions/upload-artifact@v7
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: deploy-check-passed-${{ steps.earlier.outputs.tree }} # a merge looks for the name
         path: Version # only because an artifact can't be empty
