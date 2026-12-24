@@ -32,6 +32,15 @@ internal static class Site
 			composition.Alerter,
 			x.GetRequiredService<ILogger<AlerterService>>()));
 
+		// no reply can be shown in a frame, where one click the user can't see could save a form that the address
+		// filled in. It is middleware and comes first, to cover what Guard refuses and static files, as hooks can't (#149)
+		app.Use(b => b.Use(next => ctx =>
+		{
+			ctx.Response.Headers.XFrameOptions = "DENY";
+			ctx.Response.Headers.ContentSecurityPolicy = "frame-ancestors 'none'";
+			return next(ctx);
+		}));
+
 		var access = Config.ReadAccess(app.Builder.Configuration, app.Builder.Environment);
 		app.Use(b => b.Use(next => ctx => Guard.RunAsync(ctx, next, access)));
 		app.Use(b => b.UseStaticFiles());
