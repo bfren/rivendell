@@ -68,7 +68,7 @@ The providers believe that their primary is the remote. Every packet they send t
 - **A key belongs to one zone at one provider,** so a secret that leaks affects only that. The app makes the keys, and keeps them in the database, so that one transaction covers a zone and its key ([#69](https://github.com/bfren/rivendell/issues/69)). The rndc, WireGuard and DNSSEC keys are never in it.
 - **The remote decides which address DDNS publishes,** because home asks it, inside the tunnel. It could send visitors elsewhere, but [CAA records](../deploy/README.md#certificates-for-ddns-names) stop it getting certificates for those names.
 
-**The app trusts the user name that the proxy sends.** So the only thing that can reach the app is the proxy, over a Docker network that holds nothing else, and the proxy must replace that header in what a browser sends.
+**The app trusts the user name that the proxy sends, but only with a secret that the two share.** The firewall can't tell the proxy from anything else on its Docker network or on the home host, so a user name alone proves nothing ([#150](https://github.com/bfren/rivendell/issues/150)). The proxy must still replace the user name in what a browser sends, and nothing else should join that network.
 
 ## When something fails
 

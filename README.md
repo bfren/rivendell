@@ -21,6 +21,9 @@ in Rivendell's folder on each machine, the remote first, with that version in pl
    At the end, its check waits for home for up to three minutes. Go on to the next step meanwhile, even if it says that
    the tunnel is down.
 2. **Home, terminal:** the same command. It ends with a check, which must say `Everything here works`.
+
+   From 0.6.0 or earlier, it also prints a secret, and Rivendell says "You're not logged in" until you have
+   [given it to your proxy](deploy/README.md#the-proxys-secret).
 3. **Remote, terminal:** `./rv check example.com`, with one of your domains. It must say
    `home answers for example.com`.
 
@@ -71,9 +74,9 @@ It is a normal build, not Native AOT, so run the [AOT check](#aot-check) before 
 have. Don't run it in WSL from a checkout that Windows also builds: they share `obj/`, and the build
 fails. The app has no HTTPS, so a `launchSettings.json` of your own must have only an `http://` address.
 
-The app refuses every request that doesn't come through the proxy with a user's name in a header. To run it without the
-proxy, set `Rivendell__DevUser` to any name, as the script does. This works only when `ASPNETCORE_ENVIRONMENT` is
-`Development`.
+The app refuses every request that doesn't come through the proxy, with a user's name in one header and the proxy's
+secret in `X-Rivendell-Secret`. To run it without the proxy, set `Rivendell__DevUser` to any name, as the script does.
+This works only when `ASPNETCORE_ENVIRONMENT` is `Development`, which is also the only one that starts without a secret.
 
 | Setting | Default | What it is |
 |---|---|---|
@@ -87,6 +90,7 @@ proxy, set `Rivendell__DevUser` to any name, as the script does. This works only
 | `Rivendell__NtfyToken` | none | The token for that topic, which it needs |
 | `Rivendell__BindAlertAfter` | `00:10:00` | How long BIND can be behind before an alert is sent |
 | `Rivendell__UserHeader` | `X-authentik-username` | The header the proxy puts the user's name in |
+| `Rivendell__ProxySecret` | none | What the proxy sends in `X-Rivendell-Secret`, of at least 32 characters. Without it, no user name is believed |
 
 ## AOT check
 
