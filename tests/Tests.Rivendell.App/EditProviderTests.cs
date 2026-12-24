@@ -259,6 +259,37 @@ public class EditProviderTests
 		Assert.Equal(["example.com."], await fixture.PendingAsync());
 	}
 
+	// in both directions, each zone gets a new serial, so that a provider that wasn't changed to match is out of date
+	[Fact]
+	public async Task Turning_TSIG_Off_Removes_The_Keys_And_Turning_It_On_Makes_New_Ones()
+	{
+		// Arrange: another provider without a key must not hide that this one lost its own
+		using var fixture = await PublishFixture.CreateAsync();
+		var keyless = await SaveAsync(fixture, FreeDns with { SupportsTsig = false });
+		var mine = await SaveAsync(fixture, Hetzner with { Kind = ProviderKind.Other });
+		var com = await AddWithAsync(fixture, "example.com", keyless, mine);
+		var org = await AddWithAsync(fixture, "example.org", mine);
+
+		// Act
+		(await fixture.PublishAsync(new EditProvider(mine.Id, x => x with { SupportsTsig = false }))).AssertOk();
+		Zone[] off = [await fixture.LoadAsync(com.Id), await fixture.LoadAsync(org.Id)];
+		var offText = fixture.ConfText();
+		(await fixture.PublishAsync(new EditProvider(mine.Id, x => x with { SupportsTsig = true }))).AssertOk();
+		Zone[] on = [await fixture.LoadAsync(com.Id), await fixture.LoadAsync(org.Id)];
+
+		// Assert
+		Assert.Equal(TsigKey.NotMade, com.Providers[0].Key);
+		Assert.All(off.SelectMany(x => x.Providers), x => Assert.Equal(TsigKey.NotMade, x.Key));
+		Assert.DoesNotContain("key \"", offText);
+		Assert.Contains("allow-transfer { 213.239.242.238; };", offText);
+		Assert.Equal([com.Serial + 1, org.Serial + 1], off.Select(x => x.Serial));
+		Assert.Equal([com.Serial + 2, org.Serial + 2], on.Select(x => x.Serial));
+		var keys = on.Select(x => x.Providers[^1].Key).ToArray();
+		Assert.All(keys, x => x.Secret.AssertSome());
+		Assert.NotEqual(keys[0], keys[1]);
+		Assert.NotEqual(com.Providers[1].Key, keys[0]);
+	}
+
 	private static Result<Provider> NewNotifyIp(Provider provider) =>
 		provider with { NotifyIps = [IPAddress.Parse("192.0.2.9")] };
 

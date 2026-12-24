@@ -2,6 +2,7 @@
 // Copyright (c) bfren - licensed under https://mit.bfren.dev/2026
 
 using System.Collections.Immutable;
+using System.Net.Sockets;
 using Wrap;
 
 namespace Rivendell.Domain;
@@ -103,6 +104,16 @@ public static class ZoneRules
 		{
 			yield return new(
 				M.None, ProblemField.Nameservers, $"The name of each nameserver of {provider.Name} {HostNameRule}");
+		}
+
+		// without a key, nothing else lets it in, and neither the relay nor home's BIND has IPv6 (#215)
+		if (!provider.SupportsTsig
+			&& !provider.TransfersFrom.Any(x => x.AddressFamily == AddressFamily.InterNetwork))
+		{
+			yield return new(
+				M.None,
+				provider.TransferIps.IsEmpty ? ProblemField.NsAddresses : ProblemField.TransferIps,
+				$"{provider.Name} doesn't support TSIG, so it needs an IPv4 address to transfer from");
 		}
 	}
 

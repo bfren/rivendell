@@ -46,10 +46,10 @@ public static class ZonesConf
 	/// them, so that BIND can never have one without the other (#69).
 	/// </summary>
 	/// <remarks>
-	/// A provider is never let in by its address alone, which whoever controls the relay can forge. A key
-	/// whose secret has not been found is left out, and so is its provider: BIND refuses a whole configuration
-	/// that names a key it doesn't have, which would stop every other zone from changing too. A comment says so, which
-	/// <c>./rv check</c> looks for.
+	/// Whoever controls the relay can forge an address, so only a provider that is marked as not supporting TSIG is let
+	/// in by its address alone (#215). A key whose secret has not been found is left out, and so is its provider: BIND
+	/// refuses a whole configuration that names a key it doesn't have, which would stop every other zone from changing
+	/// too. A comment says so, which <c>./rv check</c> looks for.
 	/// </remarks>
 	/// <param name="zones">Zones that <see cref="ZoneRules.Validate"/> found no errors in.</param>
 	/// <param name="paths">Where the zone files are.</param>
@@ -61,12 +61,13 @@ public static class ZonesConf
 		// two keys with one name and different secrets are both written, so that named-checkconf refuses them
 		var keys = sorted
 			.SelectMany(z => z.Providers)
+			.Where(p => p.Provider.SupportsTsig)
 			.FilterMap(p => p.Key.Secret.Map(secret => (p.Key.Name, Secret: secret)))
 			.DistinctBy(x => (x.Name.ToUpperInvariant(), x.Secret)) // BIND ignores case in a key's name
 			.Select(x => $"key \"{x.Name}\" {{ algorithm hmac-sha256; secret \"{x.Secret}\"; }};\n");
 
 		var lost = sorted.SelectMany(z => z.Providers
-			.Where(p => p.Key.Secret is None)
+			.Where(p => p.Provider.SupportsTsig && p.Key.Secret is None)
 			.Select(p => $"// {z.Name.Value.TrimEnd('.')} has no secret for its key {p.Key.Name}\n"));
 
 		return string.Join('\n', [.. lost, .. keys, .. sorted.Select(z => Block(z, paths))]);
@@ -88,10 +89,16 @@ public static class ZonesConf
 	private static string Block(Zone zone, BindPaths paths)
 	{
 		var name = zone.Name.Value.TrimEnd('.');
-		ImmutableArray<ZoneProvider> providers = [.. zone.Providers.Where(p => p.Key.Secret is Some<string>)];
-		var transfers = providers.Select(p => $"key \"{p.Key.Name}\";").Distinct();
+		ImmutableArray<ZoneProvider> providers =
+			[.. zone.Providers.Where(p => !p.Provider.SupportsTsig || p.Key.Secret is Some<string>)];
+		var transfers = providers
+			.SelectMany(p => p.Provider.SupportsTsig
+				? [$"key \"{p.Key.Name}\";"]
+				: p.Provider.TransfersFrom.Select(ip => $"{ip};"))
+			.Distinct();
 		var notifies = providers
-			.SelectMany(p => p.Provider.Notifies.Select(ip => $"{ip} key \"{p.Key.Name}\";"))
+			.SelectMany(p => p.Provider.Notifies.Select(ip =>
+				p.Provider.SupportsTsig ? $"{ip} key \"{p.Key.Name}\";" : $"{ip};"))
 			.Distinct();
 
 		// inline-signing is harmless while the policy is none, so only the policy changes with the DNSSEC state

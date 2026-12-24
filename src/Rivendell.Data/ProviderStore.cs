@@ -19,7 +19,7 @@ namespace Rivendell.Data;
 public static class ProviderStore
 {
 	private const string Columns =
-		"p.id, p.kind, p.name, p.ns_names, p.ns_addresses, p.transfer_ips, p.notify_ips";
+		"p.id, p.kind, p.name, p.ns_names, p.ns_addresses, p.transfer_ips, p.notify_ips, p.supports_tsig";
 
 	/// <summary>
 	/// Load every provider, in order of name.
@@ -67,14 +67,15 @@ public static class ProviderStore
 				("$ns_addresses", ToJson(provider.NsAddresses)),
 				("$transfer_ips", ToJson(provider.TransferIps)),
 				("$notify_ips", ToJson(provider.NotifyIps)),
+				("$supports_tsig", provider.SupportsTsig ? 1 : 0),
 			];
 
 			if (provider.Id <= 0)
 			{
 				var id = await tx.ScalarAsync(
 					"""
-					INSERT INTO provider (kind, name, ns_names, ns_addresses, transfer_ips, notify_ips)
-					VALUES ($kind, $name, $ns_names, $ns_addresses, $transfer_ips, $notify_ips)
+					INSERT INTO provider (kind, name, ns_names, ns_addresses, transfer_ips, notify_ips, supports_tsig)
+					VALUES ($kind, $name, $ns_names, $ns_addresses, $transfer_ips, $notify_ips, $supports_tsig)
 					RETURNING id
 					""",
 					ct,
@@ -86,7 +87,7 @@ public static class ProviderStore
 				"""
 				UPDATE provider
 				SET kind = $kind, name = $name, ns_names = $ns_names, ns_addresses = $ns_addresses,
-				    transfer_ips = $transfer_ips, notify_ips = $notify_ips
+				    transfer_ips = $transfer_ips, notify_ips = $notify_ips, supports_tsig = $supports_tsig
 				WHERE id = $id
 				""",
 				ct,
@@ -113,7 +114,7 @@ public static class ProviderStore
 			WHERE zp.zone_id = $zone_id
 			ORDER BY zp.position
 			""",
-			row => Map(row).Map(x => new ZoneProvider(x, new(row.GetString(7), M.Wrap(row.GetText(8))))),
+			row => Map(row).Map(x => new ZoneProvider(x, new(row.GetString(8), M.Wrap(row.GetText(9))))),
 			ct,
 			("$zone_id", zoneId)));
 
@@ -130,7 +131,8 @@ public static class ProviderStore
 			nsNames,
 			nsAddresses,
 			transferIps,
-			notifyIps);
+			notifyIps,
+			row.GetInt64(7) != 0);
 
 	// written out, not ToString(), so renaming a kind in code can't change what the database holds
 	private static string ToText(ProviderKind kind) =>
@@ -139,6 +141,8 @@ public static class ProviderStore
 			ProviderKind.Other => "other",
 			ProviderKind.Hetzner => "hetzner",
 			ProviderKind.HurricaneElectric => "hurricane",
+			ProviderKind.NineteenEightyFour => "1984",
+			ProviderKind.Afraid => "afraid",
 			_ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown kind of provider."),
 		};
 
@@ -148,6 +152,8 @@ public static class ProviderStore
 			"other" => ProviderKind.Other,
 			"hetzner" => ProviderKind.Hetzner,
 			"hurricane" => ProviderKind.HurricaneElectric,
+			"1984" => ProviderKind.NineteenEightyFour,
+			"afraid" => ProviderKind.Afraid,
 			_ => R.Fail("'{Kind}' is not a kind of provider", text),
 		};
 

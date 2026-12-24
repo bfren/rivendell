@@ -200,7 +200,7 @@ internal static class EditorPages
 
 	public static HandlerAsync EditProvider(EditorDeps deps) => req =>
 		from provider in req.Route<long>("provider")
-		from form in ProviderPages.EditAsync(provider, deps, req.Cancellation)
+		from form in ProviderPages.EditAsync(provider, Parse.Query(req), deps, req.Cancellation)
 		from reply in Reply.Html(Views.Form(form, Guard.UserName(req)))
 		select reply;
 

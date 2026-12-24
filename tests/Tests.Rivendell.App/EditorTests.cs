@@ -1066,7 +1066,7 @@ public class EditorTests
 			using var fixture = await PublishFixture.CreateAsync();
 			var zone = await fixture.AddAsync();
 			var id = zone.Providers[0].Provider.Id;
-			var form = (await ProviderPages.EditAsync(id, fixture.Editor, Ct)).AssertOk();
+			var form = (await ProviderPages.EditAsync(id, FormValues.Empty, fixture.Editor, Ct)).AssertOk();
 
 			// Act
 			var same = await ProviderPages.SaveAsync(id, Filled(form), fixture.Editor, Ct);
@@ -1085,7 +1085,7 @@ public class EditorTests
 			Assert.Contains("IN NS ns9.example.net.\n", fixture.ZoneText());
 			Assert.Contains("also-notify { 192.0.2.1 key \"hetzner-xfr\"; 2001:db8::1 key \"hetzner-xfr\"; };", fixture.ConfText());
 			var row = Assert.Single((await ProviderPages.ViewAsync(fixture.Editor, Ct)).AssertOk().Providers);
-			Assert.Equal(("Hetzner", "ns9.example.net", 1),
+			Assert.Equal(("Hetzner (TSIG)", "ns9.example.net", 1),
 				(row.Name, row.Nameservers, row.Zones));
 		}
 
@@ -1096,10 +1096,10 @@ public class EditorTests
 			using var fixture = await PublishFixture.CreateAsync();
 			var zone = await fixture.AddAsync();
 			var id = zone.Providers[0].Provider.Id;
-			var form = (await ProviderPages.EditAsync(id, fixture.Editor, Ct)).AssertOk();
+			var form = (await ProviderPages.EditAsync(id, FormValues.Empty, fixture.Editor, Ct)).AssertOk();
 			var blank = Filled(form, "ns-addresses=192.0.2.1|transfer-ips=|notify-ips=");
 			Url(await ProviderPages.SaveAsync(id, blank, fixture.Editor, Ct));
-			var again = (await ProviderPages.EditAsync(id, fixture.Editor, Ct)).AssertOk();
+			var again = (await ProviderPages.EditAsync(id, FormValues.Empty, fixture.Editor, Ct)).AssertOk();
 
 			// Act
 			var changed = await ProviderPages.SaveAsync(
@@ -1120,7 +1120,8 @@ public class EditorTests
 			var zone = await fixture.AddAsync();
 
 			// Act
-			var form = (await ProviderPages.EditAsync(zone.Providers[0].Provider.Id, fixture.Editor, Ct)).AssertOk();
+			var form = (await ProviderPages.EditAsync(
+				zone.Providers[0].Provider.Id, FormValues.Empty, fixture.Editor, Ct)).AssertOk();
 
 			// Assert
 			var lists = form.Fields.Where(x => x.Kind == FieldKind.Lines).ToList();
@@ -1158,7 +1159,7 @@ public class EditorTests
 			using var fixture = await PublishFixture.CreateAsync();
 			var zone = await fixture.AddAsync();
 			var id = zone.Providers[0].Provider.Id;
-			var form = (await ProviderPages.EditAsync(id, fixture.Editor, Ct)).AssertOk();
+			var form = (await ProviderPages.EditAsync(id, FormValues.Empty, fixture.Editor, Ct)).AssertOk();
 
 			// Act
 			var result = await ProviderPages.SaveAsync(id, Filled(form, "nameservers="), fixture.Editor, Ct);

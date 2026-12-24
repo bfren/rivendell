@@ -68,11 +68,15 @@ public sealed record Soa(DomainName Rname, uint Refresh, uint Retry, uint Expire
 /// <param name="NsNames">The nameservers to publish as the zone's NS records.</param>
 /// <param name="NsAddresses">The addresses of those nameservers, for status checks.</param>
 /// <param name="TransferIps">
-/// The addresses it transfers from, or none if they are the same as <paramref name="NsAddresses"/>. They are not in
-/// <c>zones.conf</c>, which allows transfers only by key.
+/// The addresses it transfers from, or none if they are the same as <paramref name="NsAddresses"/>. They are in
+/// <c>zones.conf</c> only if it doesn't support TSIG, because any other provider is let in only by key.
 /// </param>
 /// <param name="NotifyIps">
 /// The addresses to notify of changes, or none if they are the same as <paramref name="NsAddresses"/>.
+/// </param>
+/// <param name="SupportsTsig">
+/// Whether it copies zones with a key. If not, it is let in by its address alone, which whoever controls the remote can
+/// forge, so it must be chosen and never assumed (#215).
 /// </param>
 public sealed record Provider(
 	long Id,
@@ -81,7 +85,8 @@ public sealed record Provider(
 	ImmutableArray<DomainName> NsNames,
 	ImmutableArray<IPAddress> NsAddresses,
 	ImmutableArray<IPAddress> TransferIps,
-	ImmutableArray<IPAddress> NotifyIps)
+	ImmutableArray<IPAddress> NotifyIps,
+	bool SupportsTsig = true)
 {
 	/// <summary>
 	/// Gets the addresses that it transfers from.
@@ -110,13 +115,22 @@ public enum ProviderKind
 
 	/// <summary>Hurricane Electric.</summary>
 	HurricaneElectric,
+
+	/// <summary>1984.</summary>
+	NineteenEightyFour,
+
+	/// <summary>FreeDNS, at afraid.org.</summary>
+	Afraid,
 }
 
 /// <summary>
 /// A provider that serves a zone, with the key that it copies that zone with.
 /// </summary>
 /// <param name="Provider">The provider.</param>
-/// <param name="Key">The key. A provider can have a different one for each zone (#69).</param>
+/// <param name="Key">
+/// The key. A provider can have a different one for each zone (#69). It is <see cref="TsigKey.NotMade"/> if the
+/// provider doesn't support TSIG.
+/// </param>
 public sealed record ZoneProvider(Provider Provider, TsigKey Key);
 
 /// <summary>

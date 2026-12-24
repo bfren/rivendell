@@ -6,6 +6,9 @@
         {~@ /if ~}
     </summary>
     <div class="card-body">
+        {~@ if setup.Warning is Some warning ~}
+        <div class="alert alert-warning" role="alert">{~ warning ~}</div>
+        {~@ /if ~}
         {~@ if setup.Refusal is Some refusal ~}
         <div class="alert alert-warning text-break" role="alert">{~ refusal ~}</div>
         {~@ /if ~}
@@ -23,6 +26,8 @@
             </li>
             {~@ /each ~}
         </ol>
-        <a class="btn mt-3" href="{~ setup.KeyUrl.Url ~}">{~ setup.KeyUrl.Label ~}</a>
+        {~@ if setup.KeyUrl is Some link ~}
+        <a class="btn mt-3" href="{~ link.Url ~}">{~ link.Label ~}</a>
+        {~@ /if ~}
     </div>
 </details>

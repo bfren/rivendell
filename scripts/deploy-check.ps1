@@ -586,6 +586,20 @@ httpd -p 80 -h /www
     $withKey = "$axfr -y hmac-sha256:${keyName}:$secret"
     Assert-That 'a transfer with the key works' ((Invoke-In 'check-provider' $withKey) -match '192\.0\.2\.1')
     Assert-That 'a transfer without the key is refused' ((Invoke-In 'check-provider' "$axfr || true") -match 'Transfer failed')
+
+    # the same machine as a provider that doesn't support TSIG, which only its own zone lets in without a key (#215)
+    Send-Form '/providers/new' @{
+        kind = 'Other'; name = 'Keyless'; nameservers = 'ns2.example.net'; 'ns-addresses' = $provider; 'tsig-asked' = 'yes'
+    } | Out-Null
+    $id = [regex]::Match((Send-Form '/zones/new' @{ name = 'keyless.example'; providers = '3' }), '/zones/(\d+)/settings').Groups[1].Value
+    $page = Get-ZoneSettings $id
+    Assert-That 'a zone at a provider without TSIG has a warning and no key' `
+        ($page -match 'let in by its address alone' -and $page -notmatch 'TSIG secret') $page
+    Wait-For 'it can copy its zone without a key' 'check-provider' `
+        "dig +tries=1 +time=3 @$remote AXFR keyless.example" 'ns2.example.net'
+    $told = Invoke-In 'check-home' $check
+    Assert-That 'and check says so' ($told -match "at $([regex]::Escape($provider)) copied keyless.example without a key") $told
+    Assert-That 'and the other zone still needs one' ((Invoke-In 'check-provider' "$axfr || true") -match 'Transfer failed')
     foreach ($query in $withKey, "dig +tries=1 +time=3 @$remote SOA example.com", "dig +tcp +tries=1 +time=3 @$remote SOA example.com") {
         $answer = Invoke-In 'check-stranger' "$query || true"
         Assert-That 'a stranger gets no answer' ($answer -match 'timed out|no servers could be reached' -and $answer -notmatch 'status:') $answer
