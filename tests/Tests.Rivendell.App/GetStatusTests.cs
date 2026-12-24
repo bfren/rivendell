@@ -2,6 +2,7 @@
 // Copyright (c) bfren - licensed under https://mit.bfren.dev/2026
 
 using System.Collections.Immutable;
+using Rivendell.Bind;
 using Rivendell.Data;
 using Rivendell.Domain;
 using static Rivendell.App.Tests.PublishFixture;
@@ -49,7 +50,7 @@ public class GetStatusTests
 		Assert.Contains("no e_sqlite3", model.Rows[4].Details);
 	}
 
-	private static StatusDeps FakeDeps(Result<string> sqlite, Result<string> dig) =>
+	internal static StatusDeps FakeDeps(Result<string> sqlite, Result<string> dig) =>
 		new(
 			SqliteVersion: _ => sqlite.AsTask(),
 			DigVersion: _ => dig.AsTask(),
@@ -59,5 +60,7 @@ public class GetStatusTests
 			Pending: _ => R.Wrap(ImmutableArray<DomainName>.Empty).AsTask(),
 			Seen: _ => M.None,
 			Started: Now,
-			Now: () => Now);
+			Now: () => Now,
+			TestHome: M.None,
+			TestRemote: _ => R.Wrap(RemoteTest.Sent).AsTask());
 }

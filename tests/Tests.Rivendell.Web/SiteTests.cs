@@ -327,6 +327,31 @@ public sealed class SiteTests : IAsyncLifetime
 		Assert.Matches("<details class=\"card\">\\s*<summary[^>]*>\\s*<h2[^>]*>Technical details", page); // closed
 	}
 
+	// there is no topic here and no relay. A GET can come from another site, so it must not send anything
+	[Fact]
+	public async Task A_Test_Alert_Is_Sent_Only_By_A_Post_From_This_Site_And_The_Page_Says_What_Came_Of_It()
+	{
+		// Arrange
+		using var client = await StartAsync();
+		using var forged = new HttpRequestMessage(HttpMethod.Post, "/status/test-remote");
+		forged.Headers.Add("Sec-Fetch-Site", "cross-site");
+
+		// Act
+		var before = await client.GetStringAsync("/status", Ct);
+		using var get = await client.GetAsync("/status/test-remote", Ct);
+		using var elsewhere = await client.SendAsync(forged, Ct);
+		using var home = await client.PostAsync("/status/test-home", null, Ct);
+		using var remote = await client.PostAsync("/status/test-remote", null, Ct);
+
+		// Assert
+		Assert.Contains("No alerts are set up at home", before);
+		Assert.Equal(["/status/test-remote"], Regex.Matches(before, "hx-post=\"([^\"]+)\"").Select(x => x.Groups[1].Value));
+		Assert.Equal(HttpStatusCode.MethodNotAllowed, get.StatusCode);
+		Assert.Equal(HttpStatusCode.Forbidden, elsewhere.StatusCode);
+		Assert.Contains("No alerts are set up at home", await home.Content.ReadAsStringAsync(Ct));
+		Assert.Contains("run ./rv alerts test there", await remote.Content.ReadAsStringAsync(Ct));
+	}
+
 	// scripts/aot-check.ps1 reads this
 	[Fact]
 	public async Task The_Aot_Check_Has_A_Line_For_Each_Detail()

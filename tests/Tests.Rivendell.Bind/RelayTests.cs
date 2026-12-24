@@ -66,10 +66,12 @@ public class RelayTests
 		// Act
 		var endpoints = await Relay.EndpointsAsync(nowhere, Ct);
 		var version = await Relay.VersionAsync(nowhere, Ct);
+		var test = await Relay.TestAlertAsync(nowhere, Ct);
 
 		// Assert
 		endpoints.AssertFailure().AssertKind(FailureKind.Unavailable);
 		version.AssertFailure().AssertKind(FailureKind.Unavailable);
+		test.AssertFailure().AssertKind(FailureKind.Unavailable);
 	}
 
 	// it shows that the tunnel is up, so it must not look like no answer. The relay chooses the words, so they are left out
@@ -112,6 +114,39 @@ public class RelayTests
 		Assert.DoesNotContain("example.net", failure.ToString());
 		Assert.DoesNotContain("<b>", failure.ToString());
 	}
+
+	[Theory]
+	[InlineData("200 OK", "sent\n", RemoteTest.Sent)]
+	[InlineData("200 OK", "unset\n", RemoteTest.NotSetUp)]
+	[InlineData("200 OK", "wait\n", RemoteTest.TooSoon)]
+	[InlineData("404 Not Found", "sent", RemoteTest.TooOld)]
+	public async Task What_Came_Of_A_Test_Alert_Is_Returned(string status, string body, RemoteTest expected) =>
+		Assert.Equal(expected, (await AskTestAsync(status, body)).AssertOk());
+
+	// the tunnel is up, so none of these may look like no answer
+	[Theory]
+	[InlineData("200 OK", "ntfy answered 403\n", "ntfy answered 403")]
+	[InlineData("200 OK", "ntfy could not be reached\n", "ntfy could not be reached")]
+	[InlineData("200 OK", "ntfy answered 403 visit example.net", "not one that it gives")]
+	[InlineData("200 OK", "sent visit example.net", "not one that it gives")]
+	[InlineData("200 OK", "", "not one that it gives")]
+	[InlineData("405 Visit example.net", "sent", "405")]
+	public async Task A_Test_Alert_That_Was_Not_Sent_Says_Why_But_Repeats_Nothing_Else(
+		string status,
+		string body,
+		string expected)
+	{
+		// Act
+		var failure = (await AskTestAsync(status, body)).AssertFailure();
+
+		// Assert
+		failure.AssertKind(FailureKind.Unexpected);
+		Assert.Contains(expected, failure.ToString());
+		Assert.DoesNotContain("example.net", failure.ToString());
+	}
+
+	private static Task<Result<RemoteTest>> AskTestAsync(string status, string body) =>
+		AskAsync(status, body, "POST /cgi-bin/test-alert ", Relay.TestAlertAsync);
 
 	private static Task<Result<string>> AskAsync(string status, string body) =>
 		AskAsync(status, body, "GET / ", Relay.EndpointsAsync);
