@@ -174,7 +174,7 @@ def "main check" [] {
     if ($ntfy_keys | all {|x| (read_env (settings) $x) == "" }) {
         print "note:    no alerts are set up. To add them: ./rv alerts"
     }
-    if (read_env (settings) NTFY_ALLOW_HTTP) == "true" {
+    if (compose_env NTFY_ALLOW_HTTP) == "true" {
         print "note:    NTFY_ALLOW_HTTP is on, so an http topic sends its token unencrypted with every alert"
     }
 }
@@ -214,6 +214,9 @@ def "main upgrade" [
 ] {
     need_root
     let role = role
+    # Run by hand, this comes before rv's backup, which would then refuse too late: rv would start the new version, and
+    # that doesn't start (#153)
+    for problem in (check_topic) { stop $"($problem)\nNothing has been changed. Put it right, then run this again." }
     # .env first, because the address may be only in the old docker-compose.yml
     let address = if $role == "home" { remote_address } else { "" }
     add_settings $role
@@ -388,7 +391,7 @@ def check_alerts []: nothing -> list<string> {
 # Over plain http the token goes unencrypted with every alert, so the app and the relay refuse that unless it is asked
 # for, and anything else always (#153). The topic is left out, because it can have a password in it
 def check_topic []: nothing -> list<string> {
-    let url = read_env (settings) NTFY_URL
+    let url = compose_env NTFY_URL
     if $url == "" or $url =~ $"^(topic_scheme)://\\S" { return [] }
     ["NTFY_URL in .env is not an https address, and this version of Rivendell doesn't start with one.
          Either change it: ./rv alerts
@@ -398,7 +401,7 @@ def check_topic []: nothing -> list<string> {
 
 # The schemes that a topic may have, in any case, as the app and the relay read them
 def topic_scheme []: nothing -> string {
-    if (read_env (settings) NTFY_ALLOW_HTTP) == "true" { "(?i:https?)" } else { "(?i:https)" }
+    if (compose_env NTFY_ALLOW_HTTP) == "true" { "(?i:https?)" } else { "(?i:https)" }
 }
 
 # A version that was changed by hand has the wrong files, and one that was upgraded has the right ones
@@ -599,7 +602,14 @@ def read_env [text: string, key: string]: nothing -> string {
     | get --optional 0
     | default ""
     | str substring (($key | str length) + 1)..
-    # as Docker Compose reads it, or a setting that works when it is written by hand would be refused here (#153)
+    | str trim
+}
+
+# A setting as Docker Compose gives it to a container, without its quotes or a comment after it, or a topic that works
+# when it is written by hand would be refused here. Only for looking: what is written back must be read with read_env,
+# which keeps the quotes that stop Compose reading a $ as its own (#153)
+def compose_env [key: string]: nothing -> string {
+    read_env (settings) $key
     | str replace --regex '\s+#.*$' ""
     | str trim
     | str replace --regex `^"(.*)"$|^'(.*)'$` "$1$2"
