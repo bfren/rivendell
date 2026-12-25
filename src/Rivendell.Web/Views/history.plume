@@ -4,12 +4,12 @@
         <div class="card-actions"><a class="btn" href="{~ page.BackUrl ~}">Back</a></div>
     </div>
     <div class="table-responsive">
-        <table class="table table-hover card-table">
+        <table class="table table-hover card-table stacked">
             <thead><tr><th>Serial</th><th>Published (UTC)</th><th>Reason</th><th></th></tr></thead>
             <tbody>
                 {~@ each version in page.Versions ~}
                 <tr>
-                    <td>
+                    <td class="stacked-title stacked-wide">
                         {~ version.Serial ~}
                         {~@ if version.RestoreUrl is None ~}
                         <span class="badge bg-green-lt">Current</span>
@@ -17,7 +17,7 @@
                     </td>
                     <td>{~ version.Time ~}</td>
                     <td>{~ version.Reason ~}</td>
-                    <td class="text-end">
+                    <td class="stacked-wide text-nowrap text-end">
                         {~@ if version.RestoreUrl is Some restoreUrl ~}
                         <a class="btn btn-sm" href="{~ restoreUrl ~}">Restore</a>
                         {~@ /if ~}

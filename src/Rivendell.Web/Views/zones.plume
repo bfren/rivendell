@@ -17,14 +17,14 @@
     {~ EmptyBody(empty) ~}
     {~@ else ~}
     <div class="table-responsive">
-        <table class="table table-hover card-table">
+        <table class="table table-hover card-table stacked">
             <thead><tr><th>Name</th><th>Serial</th><th>Status</th><th></th></tr></thead>
             <tbody>
                 {~@ each zone in list.Zones ~}
                 <tr>
-                    <td><a href="{~ zone.Url ~}">{~ zone.Name ~}</a></td>
+                    <td class="stacked-title stacked-wide"><a href="{~ zone.Url ~}">{~ zone.Name ~}</a></td>
                     <td>{~ zone.Serial ~}</td>
-                    <td>
+                    <td class="stacked-wide">
                         <div class="badges-list">
                             {~@ each pill in zone.Status ~}
                             {~ Pill(pill) ~}

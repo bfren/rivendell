@@ -1,7 +1,7 @@
 <div class="card mb-3">
     <div class="card-header"><h2 class="card-title">{~ group.Type ~}</h2></div>
     <div class="table-responsive">
-        <table class="table table-hover card-table">
+        <table class="table table-hover card-table stacked">
             <thead><tr><th>Name</th><th>TTL</th><th class="w-50">Data</th><th></th></tr></thead>
             <tbody>
                 {~@ each row in group.Rows ~}

@@ -447,7 +447,7 @@ public sealed class SiteTests : IAsyncLifetime
 
 		// Assert
 		string[] parts = ["Rivendell", "Remote&#x27;s version", "BIND", "Tunnel", "Home&#x27;s address", "Zones"];
-		Assert.Equal(parts, Regex.Matches(page, "<tr>\\s*<td>([^<]+)</td>\\s*<td><span class=\"badge").Select(x => x.Groups[1].Value));
+		Assert.Equal(parts, Regex.Matches(page, "<tr>\\s*<td[^>]*>([^<]+)</td>\\s*<td><span class=\"badge").Select(x => x.Groups[1].Value));
 		Assert.Contains("BIND has not been told yet: <a href=\"/zones/1\">example.com</a>", page);
 		Assert.Matches("<details class=\"card\">\\s*<summary[^>]*>\\s*<h2[^>]*>Technical details", page); // closed
 	}

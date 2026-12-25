@@ -1,5 +1,5 @@
 <tr>
-    <td>{~ row.Name ~}</td>
+    <td class="stacked-title">{~ row.Name ~}</td>
     <td>{~ Pill(row.Pill) ~}</td>
-    <td class="text-break">{~@ each line in row.Zones ~}<div>{~ line.Text ~}{~@ each zone in line.Named ~}{~ zone.Separator ~}{~@ if zone.Url is Some url ~}<a href="{~ url ~}">{~ zone.Name ~}</a>{~@ else ~}{~ zone.Name ~}{~@ /if ~}{~@ /each ~}</div>{~@ /each ~}{~@ each line in row.Details ~}<div>{~ line ~}</div>{~@ /each ~}</td>
+    <td class="stacked-wide text-break">{~@ each line in row.Zones ~}<div>{~ line.Text ~}{~@ each zone in line.Named ~}{~ zone.Separator ~}{~@ if zone.Url is Some url ~}<a href="{~ url ~}">{~ zone.Name ~}</a>{~@ else ~}{~ zone.Name ~}{~@ /if ~}{~@ /each ~}</div>{~@ /each ~}{~@ each line in row.Details ~}<div>{~ line ~}</div>{~@ /each ~}</td>
 </tr>
