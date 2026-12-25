@@ -56,30 +56,31 @@ h1.card-title {
 /* What to paste at a provider (#69). site.js shows the buttons if the browser lets them work. */
 .setup-value {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem;
   margin-top: 0.25rem;
 }
 
 .setup-value > span {
+  flex: none;
   min-width: 9rem;
 }
 
-/* On a phone, each label goes above its value, and the copy buttons line up on the right */
+/* On a phone, each label goes above its value */
 @media (max-width: 767.98px) {
   .setup-value {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 0.25rem 0.75rem;
+    flex-wrap: wrap;
+    gap: 0.25rem 0.5rem;
     margin-top: 0.75rem;
   }
 
   .setup-value > span {
-    grid-column: 1 / -1;
+    flex-basis: 100%;
   }
 
   .setup-value > code {
+    flex: 1 1 0;
+    min-width: 0;
     padding: 0.375rem 0.5rem;
   }
 
