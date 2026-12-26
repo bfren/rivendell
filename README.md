@@ -38,6 +38,7 @@ public IPv4 address, which the providers reach your home through. A small cloud 
 - **Dynamic DNS:** the records that you choose follow your home's IPv4 address.
 - **Status** of your own server, each provider and the registrar, for every domain.
 - **Alerts** through [ntfy](https://ntfy.sh) when home stops answering or a provider is out of date.
+- **Backups** of everything, every day and before each upgrade, and one command to restore one.
 - **One helper,** `./rv`, which makes the keys and settings, finds what is wrong, and upgrades.
 
 ## How it works
@@ -177,6 +178,8 @@ afterwards.
 | `NTFY_URL` | both | The ntfy topic for [alerts](deploy/README.md#alerts). If empty, that machine sends none | `./rv alerts` |
 | `NTFY_TOKEN` | both | The token for that topic, which it needs | `./rv alerts` |
 | `NTFY_ALLOW_HTTP` | both | `true` allows a topic [over plain HTTP](deploy/README.md#a-topic-over-plain-http), on your own network. The default is `false` | Edit `.env` |
+| `BACKUP_PATH` | both | The folder that [backups](deploy/README.md#backups) go in. The default is `./v/backup` | Edit `.env` |
+| `BF_TZ` | home | The time zone of the daily backup | `./rv home` sets it to the server's |
 
 Two more settings, at home, are environment variables of the app:
 
@@ -255,7 +258,7 @@ look at the topic and at your phone's settings.
 ### An upgrade went wrong
 
 If it stopped before replacing any files, nothing has changed. Otherwise, [go back](deploy/README.md#going-back) to the
-copy that it made first.
+backup that it made first.
 
 If none of this helps, [open an issue](https://github.com/bfren/rivendell/issues) with what `./rv check` says. Leave out
 your keys and `.env`.
@@ -297,9 +300,8 @@ No, only IPv4. You can still add AAAA records yourself, and the providers serve 
 
 ### What should I back up?
 
-`v/data` at home, which has the database. Run `docker compose stop` before you copy it, and `docker compose up -d --wait`
-afterwards, because a copy of a database in use may be damaged. Your providers go on answering meanwhile.
-[Backups](deploy/README.md#backups) says more.
+Nothing at home by hand: it backs up everything each day, and before each upgrade. But the backups are on the same disk, so
+[keep a copy somewhere else](deploy/README.md#keep-a-copy-somewhere-else).
 
 ## Development
 
