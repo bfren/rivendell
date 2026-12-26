@@ -14,10 +14,11 @@ public class ProviderStoreTests
 	public async Task The_Id_Of_A_Deleted_Provider_Is_Never_Used_Again()
 	{
 		using var db = await TestDb.CreateAsync();
-		var first = (await db.WriteAsync(tx => ProviderStore.SaveAsync(tx, Hetzner with { Id = 0 }, TestDb.Ct))).AssertOk();
+		var hetzner = Hetzner with { Id = 0 };
+		var first = (await db.WriteAsync(tx => ProviderStore.SaveAsync(tx, hetzner, TestDb.Ct))).AssertOk();
 		(await db.WriteAsync(tx => ProviderStore.DeleteAsync(tx, first.Id, TestDb.Ct))).AssertOk();
 
-		var second = (await db.WriteAsync(tx => ProviderStore.SaveAsync(tx, Hetzner with { Id = 0 }, TestDb.Ct))).AssertOk();
+		var second = (await db.WriteAsync(tx => ProviderStore.SaveAsync(tx, hetzner, TestDb.Ct))).AssertOk();
 		var again = await db.WriteAsync(tx => ProviderStore.DeleteAsync(tx, first.Id, TestDb.Ct));
 
 		Assert.NotEqual(first.Id, second.Id);

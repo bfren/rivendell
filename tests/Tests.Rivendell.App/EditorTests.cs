@@ -1100,7 +1100,8 @@ public class EditorTests
 			var choices = ProviderPages.New(FormValues.Empty).Fields[0].Choices;
 
 			Assert.Equal(
-				["1984", "FreeDNS (afraid.org)", "Hetzner", "Hurricane Electric", "Other"], choices.Select(x => x.Label));
+				["1984", "FreeDNS (afraid.org)", "Hetzner", "Hurricane Electric", "Other"],
+				choices.Select(x => x.Label));
 			Assert.Equal("Hetzner", Assert.Single(choices, x => x.Selected).Label);
 		}
 

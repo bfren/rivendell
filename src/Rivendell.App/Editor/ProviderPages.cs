@@ -49,9 +49,9 @@ public static class ProviderPages
 
 	// shown only while someone is choosing it, because it can't help them later (#225)
 	private const string NoTsig =
-		"This provider doesn't support TSIG. If someone broke into the remote, they could change this provider's copy " +
-		"of your zones, and so send your visitors or your email somewhere else. That can't happen with a provider " +
-		"that supports TSIG.";
+		"This provider doesn't support TSIG. If someone broke into the remote, they could change this provider's " +
+		"copy of your zones, and so send your visitors or your email somewhere else. That can't happen with a " +
+		"provider that supports TSIG.";
 
 	/// <summary>
 	/// What to show when there are no providers.
@@ -155,7 +155,8 @@ public static class ProviderPages
 		select DeletionForm(provider, providers, zones);
 
 	/// <summary>
-	/// Delete a provider and take it off every zone, if the form says that its nameservers have gone from the registrar.
+	/// Delete a provider and take it off every zone, if the form says that its nameservers have gone from the
+	/// registrar.
 	/// </summary>
 	/// <param name="providerId">The provider's ID.</param>
 	/// <param name="values">What was ticked.</param>
@@ -176,7 +177,9 @@ public static class ProviderPages
 		let form = DeletionForm(provider, providers, zones)
 		from submitted in ZoneForms.SubmitAsync(
 			from gone in Form.All(
-				form.Fields.IsEmpty || values[Gone] == Form.Ticked ? [] : [new(M.None, Gone, "Tick this once it is true")],
+				form.Fields.IsEmpty || values[Gone] == Form.Ticked
+					? []
+					: [new(M.None, Gone, "Tick this once it is true")],
 				() => R.True).AsTask()
 			from deleted in deps.Publish(new DeleteProvider(providerId)).MapFailureAsync(Explain)
 			select Links.Providers,
@@ -297,25 +300,33 @@ public static class ProviderPages
 		// the relay doesn't start without any address, such as when only the provider that it ships with was let in
 		var relay = addresses.Length > 0
 			? " Then, on the remote, take these out of SECONDARIES in .env in Rivendell's folder, if they are there: " +
-				$"{addresses}. Run \"docker compose up -d --wait\" there, so that the relay stops letting them in. If no " +
-				"other address would be left, let another provider in first, because the relay needs at least one."
+				$"{addresses}. Run \"docker compose up -d --wait\" there, so that the relay stops letting them in. If " +
+				"no other address would be left, let another provider in first, because the relay needs at least one."
 			: "";
 		// the zone's own NS records named it until now, and those last a day (ZoneFile.ApexNsTtl)
 		return used.Length == 0
-			? form with { Warnings = [$"No zone uses {name}. If any of your zones are still there, delete them.{relay}"] }
+			? form with
+			{
+				Warnings =
+				[
+					$"No zone uses {name}. If any of your zones are still there, wait until a day or two after you " +
+					"took it off them, here and at the registrar, before you delete them, because someone else could " +
+					$"claim a zone that you delete.{relay}",
+				],
+			}
 			: form with
 			{
 				Fields = [Form.Tick(Gone, $"{name}'s nameservers have gone from the registrar", FormValues.Empty)],
 				Warnings =
 				[
-					$"These zones use {name}: {used}. First, check that each one has another provider that is green under " +
-					"Status on the zone's page, and whose nameservers the registrar lists, or the domain will stop " +
-					$"working. Then remove {name}'s nameservers at the registrar, and wait for the old ones to age out, " +
-					"which can take a day or two. Rivendell does not check the registrar for you.",
+					$"These zones use {name}: {used}. First, check that each one has another provider that is green " +
+					"under Status on the zone's page, and whose nameservers the registrar lists, or the domain will stop " +
+					$"working. Then remove {name}'s nameservers at the registrar, and wait for the old ones to age " +
+					"out, which can take a day or two. Rivendell does not check the registrar for you.",
 					$"Deleting {name} takes it off those zones" +
 					(provider.SupportsTsig ? ", deletes their keys for it," : "") + " and publishes them again. " +
-					$"Afterwards, wait another day before you delete the zones at {name}, because some visitors are still " +
-					$"sent there, and someone else could claim a zone that you delete.{relay}",
+					$"Afterwards, wait another day before you delete the zones at {name}, because some visitors are " +
+					$"still sent there, and someone else could claim a zone that you delete.{relay}",
 				],
 			};
 	}

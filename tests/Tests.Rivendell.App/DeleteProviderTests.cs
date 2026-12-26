@@ -60,7 +60,8 @@ public class DeleteProviderTests
 
 		// Assert
 		Assert.Contains("is the only provider", last.AssertFailure().ToString());
-		Assert.Contains("no other provider with a nameserver: example.com, example.org.", only.AssertFailure().ToString());
+		Assert.Contains(
+			"no other provider with a nameserver: example.com, example.org.", only.AssertFailure().ToString());
 		missing.AssertFailure().AssertKind(FailureKind.NotFound);
 		Assert.Empty(fixture.Calls);
 		Assert.Equal(before, await fixture.StateAsync());
@@ -138,6 +139,7 @@ public class DeleteProviderTests
 		Assert.Empty(form.Fields);
 		Assert.Contains($"SECONDARIES in .env in Rivendell's folder, if they are there: {hetzner.TransferIps[0]}",
 			Assert.Single(form.Warnings));
+		Assert.Contains("before you delete them", form.Warnings[0]); // it may have been taken off one just now
 		Assert.IsType<Done<FormModel>>(deleted);
 		Assert.Empty(fixture.Calls);
 	}
@@ -172,7 +174,8 @@ public class DeleteProviderTests
 	{
 		// Arrange
 		using var fixture = await PublishFixture.CreateAsync();
-		var (hetzner, bare) = (await SaveAsync(fixture, Hetzner), await SaveAsync(fixture, FreeDns with { NsNames = [] }));
+		var hetzner = await SaveAsync(fixture, Hetzner);
+		var bare = await SaveAsync(fixture, FreeDns with { NsNames = [] });
 		await AddWithAsync(fixture, "example.com", hetzner, bare);
 
 		// Act

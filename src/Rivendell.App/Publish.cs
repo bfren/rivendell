@@ -371,7 +371,10 @@ public static class Publish
 	/// <param name="provider">The provider to delete.</param>
 	/// <param name="providers">Every provider.</param>
 	/// <param name="zones">Every zone.</param>
-	/// <returns>True, or a failure if it is the only provider, or the only one of the zones that the failure names.</returns>
+	/// <returns>
+	/// True, or a failure if it is the only provider, or the only one with a nameserver of the zones that the failure
+	/// names.
+	/// </returns>
 	internal static Result<bool> CheckDeletion(
 		Provider provider,
 		ImmutableArray<Provider> providers,
@@ -379,7 +382,8 @@ public static class Publish
 	{
 		if (providers.All(x => x.Id == provider.Id))
 		{
-			return R.Fail("{Provider} is the only provider, so it can't be deleted. Add another one first.", provider.Name)
+			return R
+				.Fail("{Provider} is the only provider, so it can't be deleted. Add another one first.", provider.Name)
 				.WithKind(FailureKind.Invalid);
 		}
 
