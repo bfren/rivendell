@@ -537,11 +537,3 @@ the same disk, so they don't replace those in [Backups](#backups).
 changes at the providers. You can delete them once no zone's settings say that Rivendell doesn't have the secret of a
 key, but keep `rndc.key`. A green status isn't enough, because a provider that has lost its key goes on serving what it
 has.
-
-## Checking a change
-
-`./scripts/deploy-check.ps1` builds the images, runs both ends on one machine with a pretend provider, and tests them.
-GitHub runs it on a pull request that changes the deploy files, and on `main` when the app changes too, so you need it
-only while working on them.
-
-When `Version` changes, change it in both `.env.example` files and this file too. A test fails if they differ.
