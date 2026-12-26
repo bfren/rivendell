@@ -427,11 +427,12 @@ stops on.
 ## Backups
 
 Back up `v/data` at home, which has the database. Stop Rivendell while you copy it, because a copy of a database in use
-may be damaged. Your providers go on answering meanwhile. In Rivendell's folder, with your own place for the copy:
+may be damaged. Your providers go on answering meanwhile. In Rivendell's folder, with your own place for the copy, which
+gets a new folder each time:
 
 ```sh
 docker compose stop
-sudo cp -a v/data /path/to/your/backups/
+sudo cp -a v/data "/path/to/your/backups/$(date +%F-%H%M)"
 docker compose up -d --wait
 ```
 
