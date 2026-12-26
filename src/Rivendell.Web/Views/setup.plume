@@ -19,8 +19,8 @@
                 {~@ each item in step.Values ~}
                 <div class="setup-value">
                     <span class="text-secondary">{~ item.Label ~}</span>
-                    <code class="text-break">{~ item.Value ~}</code>
                     {~ Copy(item.Value, "Copy: " + item.Label, "copy") ~}
+                    <code class="text-break">{~ item.Value ~}</code>
                 </div>
                 {~@ /each ~}
             </li>

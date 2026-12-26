@@ -18,6 +18,13 @@ if (navigator.clipboard) {
   });
 }
 
+// A tooltip is for a mouse. A tap counts as pointing at the button too, and would leave it open
+let mouse = true;
+document.addEventListener("pointerover", (e) => (mouse = e.pointerType === "mouse"), true);
+document.addEventListener("show.bs.tooltip", (e) => {
+  if (!mouse) e.preventDefault();
+});
+
 // While a change is being sent, nothing on the page can be clicked or typed in, or the reply would lose it, and the change
 // can't be sent twice. The menu still works. The popup waits a moment, so that it doesn't flash when the reply is quick.
 const content = document.querySelector(".page-body"); // htmx replaces what is in it, but not this

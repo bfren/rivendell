@@ -4,14 +4,14 @@
 </tr>
 {~@ else ~}
 <tr{~ InPlace(row.Actions.Map(x => x.Place)) ~}>
-    <td>
+    <td class="stacked-title stacked-wide">
         <div class="copy-first">
             <span class="text-nowrap">{~ Copy(row.Name, "Copy the short name", "copy") ~}{~ Copy(row.FullName, "Copy the full name", "globe") ~}</span>
             <div>{~ row.Name ~}</div>
         </div>
     </td>
-    <td>{~ row.Ttl ~}</td>
-    <td class="text-break">
+    <td class="stacked-last text-nowrap">{~ row.Ttl ~}</td>
+    <td class="stacked-wide text-break">
         <div class="copy-first">
             <span>{~ Copy(row.Data, "Copy the data", "copy") ~}</span>
             <div>
@@ -31,7 +31,7 @@
             </div>
         </div>
     </td>
-    <td class="text-end">
+    <td class="stacked-last text-nowrap text-end">
         {~@ if row.Actions is Some actions ~}
         {~ OpenLink("btn btn-sm", actions.EditUrl, "Edit", actions.Place) ~}
         <form class="d-inline" method="post" action="{~ actions.DeleteUrl ~}" hx-post="{~ actions.DeleteUrl ~}" hx-target="#main" hx-select="#main" hx-replace-url="true" hx-confirm="{~ actions.Confirm ~}" data-busy="Deleting…" data-confirm-detail="{~ row.Data ~}">

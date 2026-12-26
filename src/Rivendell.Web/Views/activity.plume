@@ -3,20 +3,14 @@
         <h1 class="card-title">Activity</h1>
     </div>
     <div class="table-responsive">
-        <table class="table table-hover card-table">
+        <table class="table table-hover card-table stacked">
             <thead><tr><th>When (UTC)</th><th>Zone</th><th class="w-50">What</th></tr></thead>
             <tbody>
                 {~@ each row in page.Rows ~}
                 <tr>
-                    <td>{~ row.Time ~}</td>
-                    <td>
-                        {~@ if row.ZoneUrl is Some zoneUrl ~}
-                        <a href="{~ zoneUrl ~}">{~ row.Zone ~}</a>
-                        {~@ else ~}
-                        {~ row.Zone ~}
-                        {~@ /if ~}
-                    </td>
-                    <td class="text-break">{~ row.What ~}</td>
+                    <td class="stacked-wide">{~ row.Time ~}</td>
+                    <td class="stacked-title stacked-wide">{~@ if row.ZoneUrl is Some zoneUrl ~}<a href="{~ zoneUrl ~}">{~ row.Zone ~}</a>{~@ else ~}{~ row.Zone ~}{~@ /if ~}</td>
+                    <td class="stacked-wide text-break">{~ row.What ~}</td>
                 </tr>
                 {~@ /each ~}
             </tbody>
