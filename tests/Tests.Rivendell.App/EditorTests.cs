@@ -1093,6 +1093,17 @@ public class EditorTests
 			Assert.Equal(0, Assert.Single(one.Providers).Zones);
 		}
 
+		// Hetzner and not the first, because the first doesn't support TSIG (#221)
+		[Fact]
+		public void The_Providers_To_Add_Are_In_Order_Of_Name_With_Other_Last_And_Hetzner_Chosen()
+		{
+			var choices = ProviderPages.New(FormValues.Empty).Fields[0].Choices;
+
+			Assert.Equal(
+				["1984", "FreeDNS (afraid.org)", "Hetzner", "Hurricane Electric", "Other"], choices.Select(x => x.Label));
+			Assert.Equal("Hetzner", Assert.Single(choices, x => x.Selected).Label);
+		}
+
 		[Fact]
 		public async Task Editing_A_Provider_Publishes_Its_Zones()
 		{
