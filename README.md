@@ -13,7 +13,7 @@ providers such as Hetzner and Hurricane Electric copy them from there, and answe
 
 It might suit you if:
 
-- you run a server at home, and want your DNS records and DNSSEC keys to be there and not with a provider;
+- you run a server at home, and want your DNS records to be kept there and not with a provider;
 - you want to use more than one DNS provider, and change a record in only one place;
 - you have names that must follow your home's changing IPv4 address;
 - you like the idea of running BIND, but not of editing zone files.
@@ -23,12 +23,11 @@ to run its relay on. A small cloud server is enough.
 
 > [!NOTE]
 > Versions before 1.0 may change without notice, so read the [release notes](https://github.com/bfren/rivendell/releases)
-> before you upgrade.
+> before you upgrade. Rivendell can't sign zones with DNSSEC yet ([#122](https://github.com/bfren/rivendell/issues/122)).
 
 ## Features
 
 - **Records of any type,** with guided fields for the common ones. Every change is checked before BIND gets it.
-- **DNSSEC:** BIND signs every zone, and the keys never leave home.
 - **Several providers for each zone.** The details of Hetzner, Hurricane Electric, 1984 and FreeDNS (afraid.org) are
   built in, and you can add others. Each zone has steps for setting it up there, with what to paste.
 - **Import** from a zone file or AXFR output, with a choice of which records to bring in.
@@ -55,7 +54,7 @@ flowchart LR
 ```
 
 1. You change a record in Rivendell. It checks the zone, writes the zone file and tells BIND.
-2. BIND signs the zone, and tells your providers that there is a new version.
+2. BIND tells your providers that there is a new version.
 3. Each provider asks the remote for it. The relay there passes the packets down a WireGuard tunnel, and BIND at home
    answers.
 4. The providers answer the world's queries. Those never reach your home.
@@ -119,7 +118,7 @@ afterwards.
 | `RIVENDELL_ROLE` | both | Which machine this is: `home` or `remote` | Don't |
 | `RIVENDELL_VERSION` | both | The version of Rivendell | [`./rv upgrade VERSION`](#upgrade) |
 | `BF_BIND_VERSION` | home | The version of the BIND image | An upgrade does it |
-| `REMOTE_IP` | home | The remote's public IPv4 address | Change `Endpoint` in `v/wg/wg-rivendell.conf`, then run `./rv home` and `./rv check`, which says what to do next |
+| `REMOTE_IP` | home | The remote's public IPv4 address | [These steps](#if-the-remotes-address-changes) |
 | `PROXY_SECRET` | home | What your proxy sends to show that a request came through it | [These steps](deploy/README.md#to-change-it) |
 | `RELAY_IP` | remote | The remote's own IPv4 address, which behind NAT isn't its public one | Edit `.env` |
 | `SECONDARIES` | remote | The providers' addresses that the relay lets in | `./rv provider` adds one. To remove one, edit `.env` |
@@ -143,6 +142,22 @@ services:
     environment:
       - Rivendell__BindAlertAfter=00:30:00
 ```
+
+### If the remote's address changes
+
+1. **Home, terminal,** in Rivendell's folder: change the address in `Endpoint`, with `sudo`, in
+   `v/wg/wg-rivendell.conf`. Then run:
+
+   ```sh
+   ./rv home
+   docker compose up -d --wait
+   docker compose restart wg
+   ./rv check
+   ```
+
+2. **Rivendell, in your browser:** make a new key for each zone at Hetzner, in the zone's **Settings**, because the name
+   of the old one has the old address in it.
+3. **Each provider's website:** change the primary's address for each zone, and at Hetzner the key as well.
 
 ## Troubleshooting
 
@@ -230,7 +245,8 @@ No, only IPv4. You can still add AAAA records yourself, and the providers serve 
 
 ### What should I back up?
 
-`v/data` and `v/named/keys` at home. The second has your DNSSEC keys, which can't be made again.
+`v/data` at home, which has the database. Run `docker compose stop` before you copy it, and `docker compose up -d --wait`
+afterwards, because a copy of a database in use may be damaged. Your providers go on answering meanwhile.
 [Backups](deploy/README.md#backups) says more.
 
 ## Development
