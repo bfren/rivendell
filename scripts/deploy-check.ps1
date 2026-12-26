@@ -459,6 +459,9 @@ docker run --rm -v /data/named:/rivendell $setupImage check 2>&1 || true
     Assert-That 'home can be set up with nowhere to send alerts' ($found -match 'This machine will send no alerts') $found
     Assert-That 'but not with a topic and no token' ($found -match 'PROBLEM: NTFY_TOKEN in .env is empty') $found
     Assert-That 'check finds that the remote has a new address' ($found -match 'but the tunnel goes to 198.51.100.99') $found
+    # the tunnel's settings are read only when wg starts, and 'up' doesn't restart it for them (#232)
+    Assert-That 'and says to restart the tunnel, which takes the new address only then' `
+        ($found -match 'docker compose restart wg') $found
     Assert-That 'and a zone that has lost its key' ($found -match 'lost.example has lost the secret of its key lost-key') $found
     Assert-That 'and settings with no address for the remote' ($found -match 'wg-rivendell.conf has no Endpoint') $found
     Assert-That 'and says that there are no alerts, but not as a warning' ($found -match '(?m)^note:    no alerts are set up') $found

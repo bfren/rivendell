@@ -1,11 +1,139 @@
 # <picture><img src="docs/logo/logo-light.svg" alt="Rivendell" height="64"></picture>
 
-A small, self-hosted web interface for managing authoritative DNS zones on a hidden-primary BIND server,
-published to external secondary providers. See [docs/design.md](docs/design.md).
+Manage the DNS records of your domains from a web page at home, and let DNS providers serve them to the world.
+
+[Releases](https://github.com/bfren/rivendell/releases) - [Deployment guide](deploy/README.md) -
+[Design](docs/design.md) - [Development](docs/development.md)
+
+## Introduction
+
+Rivendell is a small web app that you run at home to manage the DNS records of your domains. You change a record on its
+web page, and it does the rest: it checks the change, updates your own DNS server, and shows you when every provider has
+the new version.
+
+Your DNS server stays hidden at home. DNS providers such as Hetzner and Hurricane Electric copy your records from it, and
+answer everyone else's queries. So you keep control of your records, and your domains go on working when home is offline.
+
+It might suit you if:
+
+- you run a server at home, and want to keep your DNS records there and not in a provider's control panel;
+- you want more than one DNS provider for a domain, and to change a record in only one place;
+- you have names that must follow your home's changing IP address;
+- you want a history of your DNS records, and a way to undo a mistake.
+
+It won't suit you if you need accounts or permissions for several people, or can't get a second machine with a
+public IPv4 address, which the providers reach your home through. A small cloud server is enough.
+
+> [!NOTE]
+> Versions before 1.0 may change without notice, so read the [release notes](https://github.com/bfren/rivendell/releases)
+> before you upgrade. Rivendell can't sign zones with DNSSEC yet ([#122](https://github.com/bfren/rivendell/issues/122)).
+
+## Features
+
+- **Records of any type,** with guided fields for the common ones. Every change is checked before it is published.
+- **Several providers for each domain.** The details of Hetzner, Hurricane Electric, 1984 and FreeDNS (afraid.org) are
+  built in, and you can add others. Rivendell shows the steps for setting your domain up at each, with what to paste.
+- **Import** of a domain that you already have, from a zone file, with a choice of which records to bring in.
+- **History** of every published version of a domain's records, with what changed and a way to restore it.
+- **Dynamic DNS:** the records that you choose follow your home's IPv4 address.
+- **Status** of your own server, each provider and the registrar, for every domain.
+- **Alerts** through [ntfy](https://ntfy.sh) when home stops answering or a provider is out of date.
+- **One helper,** `./rv`, which makes the keys and settings, finds what is wrong, and upgrades.
+
+## How it works
+
+There are two machines: one at home, with Rivendell and [BIND](https://www.isc.org/bind/), the DNS server that has your
+records, and a remote one with a public address, which only passes packets on.
+
+```mermaid
+flowchart LR
+    you([You]) --> proxy
+    subgraph home [Home]
+        proxy["Your proxy,<br>which logs you in"] --> app[Rivendell] --> bind["BIND,<br>your DNS server"]
+    end
+    subgraph remote [Remote machine]
+        relay[Relay]
+    end
+    bind <-->|WireGuard| relay
+    relay <-->|copies of your records| providers[DNS providers]
+    world([Everyone else]) -->|DNS queries| providers
+```
+
+1. You change a record in Rivendell, which checks it and tells BIND.
+2. BIND tells your providers that there is a new version.
+3. Each provider asks the remote for it. The relay there passes the packets to home through a WireGuard tunnel, and
+   BIND answers.
+4. The providers answer the world's queries. Those never reach your home.
+
+The tunnel is started from home, so you open no ports there. The relay holds no DNS data, and lets in only the providers
+that you choose. [docs/design.md](docs/design.md) says why it is like this, and what someone could do who took over the
+remote.
 
 ## Deploy
 
-Follow the steps in [deploy/README.md](deploy/README.md).
+You need:
+
+- **at home,** a machine with Docker, and a reverse proxy that can ask for a login:
+  [bfren/caddy-proxy](https://github.com/bfren/docker-caddy-proxy) or Caddy itself;
+- **a remote machine** with Docker and a public IPv4 address;
+- **a domain,** preferably a spare one to start with.
+
+Both machines need Linux 5.6 or later, on amd64 or arm64. The [deployment guide](deploy/README.md) has every step:
+
+1. [Get everything ready](deploy/README.md#step-1-get-these-ready), including the ports to open on the remote.
+2. [Make the files](deploy/README.md#step-2-make-the-files) on both machines, and [start](deploy/README.md#step-3-start).
+3. [Connect your proxy](deploy/README.md#step-4-connect-the-proxy-to-rivendell) and
+   [set up the login](deploy/README.md#step-5-set-up-the-login).
+4. [Add your domain and a provider](deploy/README.md#step-6-add-your-domain-and-a-dns-provider), then
+   [change its nameservers](deploy/README.md#step-7-change-the-nameservers).
+
+If the domain is in use, read [the order to move it in](deploy/README.md#moving-a-domain-that-is-in-use) first.
+
+## Use
+
+Open Rivendell at the address that you gave it in your proxy. It calls a domain and its records a *zone*, as DNS does.
+
+### Add a domain
+
+1. Under **Providers**, use **Add a provider** if you haven't added any.
+2. Under **Zones**, use **Add a zone** for a new domain. For one that has records somewhere else, use **Import a zone**:
+   paste its zone file, look at the preview, untick any records that you don't want, and use **Import**.
+3. On the zone's page, open **Settings**, and follow the steps there for each provider.
+
+### Change its records
+
+On the zone's page, use **Add a record**, or **Edit** or **Delete** beside one that is there. Leave **Name** empty for the
+domain itself, or type only the first part, such as `www`. When you save, the change is published straight away. If
+something is wrong, Rivendell says what, and publishes nothing.
+
+### Point a name at your home
+
+Add an A record, and tick **Use my home IP address (DDNS)**. Rivendell fills in the address, looks for a new one every
+minute, and changes the record when it finds one.
+
+### See whether a change has reached everyone
+
+The list of zones, and each zone's page, have a mark for your own server (**Home**), the registrar and each provider:
+
+| Mark | Meaning |
+|---|---|
+| ✓ | Up to date. For the registrar, it lists the right nameservers |
+| ! | Out of date, or not all of the provider's nameservers are up to date. For the registrar, it lists different nameservers |
+| ✗ | The server answers, but doesn't have the zone |
+| ? | Not known, because it hasn't been checked or didn't answer |
+
+The zone's page says more about each. Even when all are up to date, other people can see an old record until its TTL has
+passed.
+
+### Undo a mistake
+
+On the zone's page, open **History**. **Changes** shows what each version changed, and **Restore** puts back the records
+of an older one.
+
+### See what has happened
+
+**Activity** lists what has changed across all your zones. **Status** shows whether everything between your home and the
+providers is working, and can send a test alert.
 
 ## Upgrade
 
@@ -31,112 +159,156 @@ in Rivendell's folder on each machine, the remote first, with that version in pl
 Your providers go on answering for your domains meanwhile. See also
 [what an upgrade replaces](deploy/README.md#what-it-replaces) and [how to go back](deploy/README.md#going-back).
 
-## Layout
+## Settings
 
-| Project | Role |
-|---|---|
-| `Rivendell.Domain` | Pure: types, parsing, validation, rendering, serials |
-| `Rivendell.Bind` | Effects: zone files, `named-checkzone`, `named-compilezone`, `named-checkconf`, `rndc`, `dig` |
-| `Rivendell.Data` | Effects: SQLite |
-| `Rivendell.App` | Host-agnostic handlers, view models, the background publisher and status checks, composition |
-| `Rivendell.Web` | [Merlin](https://github.com/bfren/merlin) adapter: route table, reading requests, `Result` → reply, templates |
+Zones and providers are set up in Rivendell itself. Everything else is in `.env`, in Rivendell's folder on each machine.
+`./rv` fills it in, and an upgrade keeps your settings. If you edit it yourself, run `docker compose up -d --wait`
+afterwards.
 
-## Build and test
+| Setting | Machine | What it is | How to change it |
+|---|---|---|---|
+| `RIVENDELL_ROLE` | both | Which machine this is: `home` or `remote` | Don't |
+| `RIVENDELL_VERSION` | both | The version of Rivendell | [`./rv upgrade VERSION`](#upgrade) |
+| `BF_BIND_VERSION` | home | The version of the BIND image | An upgrade does it |
+| `REMOTE_IP` | home | The remote's public IPv4 address | [These steps](#if-the-remotes-address-changes) |
+| `PROXY_SECRET` | home | What your proxy sends to show that a request came through it | [These steps](deploy/README.md#to-change-it) |
+| `RELAY_IP` | remote | The remote's own IPv4 address, which behind NAT isn't its public one | Edit `.env` |
+| `SECONDARIES` | remote | The providers' addresses that the relay lets in | `./rv provider` adds one. To remove one, edit `.env` |
+| `NTFY_URL` | both | The ntfy topic for [alerts](deploy/README.md#alerts). If empty, that machine sends none | `./rv alerts` |
+| `NTFY_TOKEN` | both | The token for that topic, which it needs | `./rv alerts` |
+| `NTFY_ALLOW_HTTP` | both | `true` allows a topic [over plain HTTP](deploy/README.md#a-topic-over-plain-http), on your own network. The default is `false` | Edit `.env` |
 
-Requires the .NET 11 SDK. Open `rivendell.code-workspace` in VS Code, or `Rivendell.slnx` in Visual Studio.
+Two more settings, at home, are environment variables of the app:
 
-```pwsh
-dotnet build Rivendell.slnx
-dotnet test --solution Rivendell.slnx
-```
-
-`Tests.Rivendell.Bind` runs real BIND in a container. Without Docker those tests are skipped, except in CI, where they
-fail. On Windows without Docker Desktop, they use the Docker engine in the default WSL distribution.
-
-## Run it
-
-Requires the .NET 11 SDK, Docker and PowerShell 7. On Windows without Docker Desktop, the script uses the Docker engine
-in the default WSL distribution.
-
-```pwsh
-./scripts/run.ps1
-```
-
-This publishes the app and runs it at <http://127.0.0.1:8099>, in a container that has BIND's tools. Leave it running,
-and after a change run the script again in another terminal: it publishes the app and restarts it, in a few seconds.
-The data is kept between runs, in the Docker volumes `rivendell-dev-data` and `rivendell-dev-bind`.
-
-No BIND server runs beside the app, so every change stays "BIND has not been told yet" and the status of Home is "?".
-There is no relay either, so DDNS records aren't updated, and the log says so every minute. The status page shows
-the tunnel as not working, and BIND as "?" because there is no key to ask it with.
-It is a normal build, not Native AOT, so run the [AOT check](#aot-check) before merging.
-
-`dotnet run` is enough to look at the pages, but saving or importing a zone needs BIND's tools, which Windows doesn't
-have. Don't run it in WSL from a checkout that Windows also builds: they share `obj/`, and the build
-fails. The app has no HTTPS, so a `launchSettings.json` of your own must have only an `http://` address.
-
-The app refuses every request that doesn't come through the proxy, with a user's name in one header and the proxy's
-secret in `X-Rivendell-Secret`. To run it without the proxy, set `Rivendell__DevUser` to any name, as the script does.
-This works only when `ASPNETCORE_ENVIRONMENT` is `Development`, which is also the only one that starts without a secret.
-
-| Setting | Default | What it is |
+| Variable | Default | What it is |
 |---|---|---|
-| `Rivendell__Database` | `rivendell.db` | The database |
-| `Rivendell__BindDirectory` | `bind` | The folder shared with BIND |
-| `Rivendell__HomeServer` | `10.18.7.2:5353` | Where home BIND answers DNS queries, as an address and port, for the status checks |
-| `Rivendell__Relay` | `http://10.18.7.1:8080` | Where the relay says which address home has, inside the tunnel, for DDNS |
-| `Rivendell__PrimaryAddress` | none | The remote's public IPv4 address, which the names of keys for Hetzner have in them |
-| `Rivendell__KeysDirectory` | `/etc/bind/keys` | Where keys made before Rivendell made them itself are read from when it starts |
-| `Rivendell__NtfyUrl` | none | The [ntfy](https://ntfy.sh) topic to send alerts to, which must be `https`. Without it, none are sent |
-| `Rivendell__NtfyToken` | none | The token for that topic, which it needs |
-| `Rivendell__NtfyAllowHttp` | off | `true` lets the topic be `http`, for an ntfy on your own network. The token then goes unencrypted with every alert |
 | `Rivendell__BindAlertAfter` | `00:10:00` | How long BIND can be behind before an alert is sent |
-| `Rivendell__UserHeader` | `X-authentik-username` | The header the proxy puts the user's name in |
-| `Rivendell__ProxySecret` | none | What the proxy sends in `X-Rivendell-Secret`, of at least 32 characters. Without it, no user name is believed |
+| `Rivendell__UserHeader` | `X-authentik-username` | The header that your proxy puts the user's name in. It must replace any that a browser sends |
 
-## AOT check
+To set one, put it in `docker-compose.override.yml`, which an upgrade never touches, then run
+`docker compose up -d --wait`:
 
-Requires the .NET 11 SDK, Docker and PowerShell 7. On Windows without Docker Desktop, the script uses the Docker
-engine in the default WSL distribution.
-
-```pwsh
-./scripts/aot-check.ps1
+```yaml
+services:
+  app:
+    environment:
+      - Rivendell__BindAlertAfter=00:30:00
 ```
 
-This runs the tests, builds the live image with Native AOT, and tests the app in it. Any AOT or trim warning fails the
-build. GitHub runs it on every pull request.
+### If the remote's address changes
 
-## Deploy check
+1. **Home, terminal,** in Rivendell's folder: change the address in `Endpoint`, with `sudo`, in
+   `v/wg/wg-rivendell.conf`. Then run:
 
-```pwsh
-./scripts/deploy-check.ps1
+   ```sh
+   ./rv home
+   docker compose up -d --wait
+   docker compose restart wg
+   ./rv check
+   ```
+
+2. **Rivendell, in your browser:** make a new key for each zone at Hetzner, in the zone's **Settings**, because the name
+   of the old one has the old address in it.
+3. **Each provider's website:** change the address of the primary server for each zone, and at Hetzner the key as well.
+
+## Troubleshooting
+
+Start with this, in Rivendell's folder on both machines:
+
+```sh
+./rv check
 ```
 
-This runs both ends of the tunnel from the files in `deploy/`, with a pretend provider, and tests them. Docker must be
-able to run privileged containers. `-NoBuild` uses the images that are already there.
+It looks at the files, the containers and the tunnel, and says what to do about each problem. Put the first one right,
+then run it again. The status page in Rivendell shows whether the tunnel, BIND and the zones are working.
 
-GitHub runs it on a pull request that changes `deploy/`, `overlay/`, `Dockerfile`, `.dockerignore`, `Version` or the
-script, and on `main` when `src/` or `Directory.Packages.props` changes too, unless a pull request's check has passed on
-the same files. It isn't a required check, so look at its result before merging.
+### The tunnel is down
 
-## Vendored front-end files
+Usually UDP 51820 doesn't reach the remote. Allow it in the cloud provider's firewall, and forward it if the machine is
+behind NAT. If that is right, compare the two public keys that `./rv check` shows on each machine: they must be the same
+pair.
 
-Pinned copies in `src/Rivendell.Web/wwwroot/lib/`, unmodified. From npm packages:
+### Rivendell says "You're not logged in"
 
-| File | npm package | Version | Licence |
-|---|---|---|---|
-| `tabler/tabler.min.css` | `@tabler/core` | 1.8.5 | MIT |
-| `tabler/tabler.min.js` | `@tabler/core` | 1.8.5 | MIT |
-| `htmx/htmx.min.js` | `htmx.org` | 4.0.2 | 0BSD |
-| `bootstrap-icons/bootstrap-icons.svg` | `bootstrap-icons` | 1.13.2 | MIT |
+Your proxy isn't sending a user name, or [Rivendell's secret](deploy/README.md#the-proxys-secret), or the secret is
+wrong. This also happens if you open Rivendell without going through the proxy.
 
-htmx 4 is on npm's `next` tag; `latest` is still htmx 2.
+### A provider is out of date, or can't copy a zone
 
-Fonts, from GitHub:
+Run `./rv check` at home. It says whether a provider asked in the last 30 minutes, and why BIND refused it, such as for a
+wrong key. If none has asked, the relay may not be letting it in: `./rv check` on the remote lists the addresses that it
+allows, and the zone's **Settings** page has the command to run there that adds the provider's.
 
-| File | Repository | Version | Licence |
-|---|---|---|---|
-| `inter/InterVariable.woff2` | [rsms/inter](https://github.com/rsms/inter) | 4.1 | OFL-1.1 |
-| `outfit/Outfit-SemiBold.woff2` | [Outfitio/Outfit-Fonts](https://github.com/Outfitio/Outfit-Fonts) | commit `9027738` | OFL-1.1 |
+### A container isn't running
 
-Google Fonts' copy of Inter won't do: it leaves out the letters that tell I from l.
+`./rv check` names it. To see why it stopped, run this with that name in place of `app`:
+
+```sh
+docker compose logs --tail 30 app
+```
+
+### An alert doesn't arrive
+
+Run `./rv alerts test` on each machine, because each sends its own. If it says `Sent`, ntfy has accepted the alert, so
+look at the topic and at your phone's settings.
+
+### An upgrade went wrong
+
+If it stopped before replacing any files, nothing has changed. Otherwise, [go back](deploy/README.md#going-back) to the
+copy that it made first.
+
+If none of this helps, [open an issue](https://github.com/bfren/rivendell/issues) with what `./rv check` says. Leave out
+your keys and `.env`.
+
+## FAQs
+
+### What happens if home or the remote goes down?
+
+Your domains go on working. The providers serve their copies for up to 28 days, but changes and dynamic DNS wait until
+both machines are back. [The design](docs/design.md#when-something-fails) lists what each failure does.
+
+### Do I need two providers?
+
+One is enough to try it. Use two for a domain that matters, so that it still works if one of them fails.
+
+### Which providers can I use?
+
+Any that can copy a domain from your own DNS server, which they often call *secondary DNS*. Hetzner and Hurricane Electric have been tried with a real zone,
+but 1984 and FreeDNS haven't yet. Choose one that supports TSIG, a key that proves who is asking, because one that
+doesn't is [less safe](deploy/README.md#step-6-add-your-domain-and-a-dns-provider).
+
+### Do I have to open a port at home?
+
+No. Home starts the tunnel, and only the remote needs open ports.
+
+### Can I use a proxy other than Caddy?
+
+There are steps only for bfren/caddy-proxy and Caddy, with a password or Authentik. Another could work if it asks for a
+login, replaces the user name header in every request, sends the secret in `X-Rivendell-Secret`, and joins the Docker
+network `rivendell`.
+
+### Why is there no log out button?
+
+The login belongs to your proxy, and a browser can't reliably be made to forget a password.
+
+### Does dynamic DNS work with IPv6?
+
+No, only IPv4. You can still add AAAA records yourself, and the providers serve your zones over both.
+
+### What should I back up?
+
+`v/data` at home, which has the database. Run `docker compose stop` before you copy it, and `docker compose up -d --wait`
+afterwards, because a copy of a database in use may be damaged. Your providers go on answering meanwhile.
+[Backups](deploy/README.md#backups) says more.
+
+## Development
+
+[docs/development.md](docs/development.md) says how to build, run and test Rivendell.
+
+## Licence
+
+> [MIT](https://mit.bfren.dev/2026)
+
+## Copyright
+
+> Copyright (c) 2026 [bfren](https://bfren.dev) (unless otherwise stated)

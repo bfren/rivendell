@@ -49,6 +49,8 @@ It won't have:
                                 (Namecheap, + DS)
 ```
 
+BIND is set up to sign, but no zone is signed yet, because the app can't turn it on ([#122](https://github.com/bfren/rivendell/issues/122)). What this page says about signatures, DNSSEC keys and DS records is for when it can.
+
 The providers believe that their primary is the remote. Every packet they send there is passed down the tunnel, and **home BIND answers it**. If home is off, they get no reply, as with a router that forwards a port to a server that is switched off.
 
 | Decision | Reason |

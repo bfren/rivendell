@@ -426,9 +426,19 @@ stops on.
 
 ## Backups
 
-Back up `v/data` at home (the database) and above all `v/named/keys` (the DNSSEC keys, which can't be made again).
-`v/bind` is written again from the database. The other keys, and the ntfy token on the remote, can be
-made again if they are lost.
+Back up `v/data` at home, which has the database. Stop Rivendell while you copy it, because a copy of a database in use
+may be damaged. Your providers go on answering meanwhile. In Rivendell's folder, with your own place for the copy, which
+gets a new folder each time:
+
+```sh
+docker compose stop
+sudo cp -a v/data "/path/to/your/backups/$(date +%F-%H%M)"
+docker compose up -d --wait
+```
+
+`v/bind` is written again from the database. The other keys, and the ntfy token on the remote, can be made again if they
+are lost. Rivendell can't sign zones with DNSSEC yet ([#122](https://github.com/bfren/rivendell/issues/122)). Once it
+can, back up `v/named/keys` as well, because the keys of a signed zone can't be made again.
 
 The database holds the secret of each zone's keys, so keep its backups as safe as a password. Someone with a secret
 who also controls the remote could give that provider false records for the zone.
@@ -537,11 +547,3 @@ the same disk, so they don't replace those in [Backups](#backups).
 changes at the providers. You can delete them once no zone's settings say that Rivendell doesn't have the secret of a
 key, but keep `rndc.key`. A green status isn't enough, because a provider that has lost its key goes on serving what it
 has.
-
-## Checking a change
-
-`./scripts/deploy-check.ps1` builds the images, runs both ends on one machine with a pretend provider, and tests them.
-GitHub runs it on a pull request that changes the deploy files, and on `main` when the app changes too, so you need it
-only while working on them.
-
-When `Version` changes, change it in both `.env.example` files and this file too. A test fails if they differ.

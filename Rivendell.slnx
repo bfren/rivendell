@@ -1,6 +1,7 @@
 <Solution>
   <Folder Name="/docs/">
     <File Path="docs/design.md" />
+    <File Path="docs/development.md" />
   </Folder>
   <Folder Name="/scripts/">
     <File Path="scripts/aot-check.ps1" />
