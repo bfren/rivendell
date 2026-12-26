@@ -17,7 +17,9 @@
     {~@ /if ~}
     {~@ /each ~}
     </div>
+    {~@ if form.Submit.Length > 0 ~}
     <button class="btn btn-primary" type="submit">{~ form.Submit ~}</button>
+    {~@ /if ~}
     {~@ if form.Place is Some place ~}
     {~# It shares a queue with the fields that load the form again (field.plume), or their reply could undo it ~}
     <a class="btn" id="{~ place ~}-link" href="{~ form.CancelUrl ~}" hx-get="{~ form.CancelUrl ~}" hx-replace-url="true" hx-sync="#main:replace" data-close>Cancel</a>
@@ -25,6 +27,6 @@
     <a class="btn" href="{~ form.CancelUrl ~}">Cancel</a>
     {~@ /if ~}
     {~@ if form.More is Some more ~}
-    <a class="btn btn-link" href="{~ more.Url ~}">{~ more.Text ~}</a>
+    <a class="btn{~ more.Danger ? " btn-red-on-hover" : " btn-link" ~}" href="{~ more.Url ~}">{~ more.Text ~}</a>
     {~@ /if ~}
 </form>

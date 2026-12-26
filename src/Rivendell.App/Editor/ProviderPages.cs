@@ -28,7 +28,7 @@ public sealed record ProviderListModel(ImmutableArray<ProviderRow> Providers, Ma
 public sealed record ProviderRow(string Name, string Url, string Nameservers, int Zones, Maybe<string> ZonesUrl);
 
 /// <summary>
-/// The list of providers, and the form that adds and edits them.
+/// The list of providers, and the forms that add, edit and delete them.
 /// </summary>
 public static class ProviderPages
 {
@@ -43,6 +43,9 @@ public static class ProviderPages
 
 	private const string TsigAsked =
 		"tsig-asked";
+
+	private const string Gone =
+		"gone";
 
 	// shown only while someone is choosing it, because it can't help them later (#225)
 	private const string NoTsig =
@@ -110,8 +113,9 @@ public static class ProviderPages
 		FormValues values,
 		EditorDeps deps,
 		CancellationToken ct) =>
-		from provider in FindAsync(providerId, deps, ct)
-		select EditForm(provider, values.Values.IsEmpty ? Values(provider) : values);
+		from providers in deps.Providers(ct)
+		from provider in Find(providers, providerId).AsTask()
+		select EditForm(provider, providers, values.Values.IsEmpty ? Values(provider) : values);
 
 	/// <summary>
 	/// Change a provider, and publish every zone whose file that changes.
@@ -129,11 +133,55 @@ public static class ProviderPages
 		FormValues values,
 		EditorDeps deps,
 		CancellationToken ct) =>
-		from provider in FindAsync(providerId, deps, ct)
+		from providers in deps.Providers(ct)
+		from provider in Find(providers, providerId).AsTask()
 		from submitted in SubmitAsync(
 			Read(values, IsKeyless(provider, values)),
 			x => deps.Publish(new EditProvider(providerId, old => x with { Kind = old.Kind })),
-			EditForm(provider, values))
+			EditForm(provider, providers, values))
+		select submitted;
+
+	/// <summary>
+	/// Return the form that deletes a provider, or that says why it can't be deleted.
+	/// </summary>
+	/// <param name="providerId">The provider's ID.</param>
+	/// <param name="deps">Effects to call.</param>
+	/// <param name="ct">Cancellation token.</param>
+	/// <returns>The form, or a failure if there is no such provider or the database can't be read.</returns>
+	public static Task<Result<FormModel>> DeletionAsync(long providerId, EditorDeps deps, CancellationToken ct) =>
+		from providers in deps.Providers(ct)
+		from provider in Find(providers, providerId).AsTask()
+		from zones in deps.Zones(ct)
+		select DeletionForm(provider, providers, zones);
+
+	/// <summary>
+	/// Delete a provider and take it off every zone, if the form says that its nameservers have gone from the registrar.
+	/// </summary>
+	/// <param name="providerId">The provider's ID.</param>
+	/// <param name="values">What was ticked.</param>
+	/// <param name="deps">Effects to call.</param>
+	/// <param name="ct">Cancellation token.</param>
+	/// <returns>
+	/// The list of providers to go to, or the form again if it was refused, or a failure if there is no such provider
+	/// or the database can't be read.
+	/// </returns>
+	public static Task<Result<Submitted<FormModel>>> DeleteAsync(
+		long providerId,
+		FormValues values,
+		EditorDeps deps,
+		CancellationToken ct) =>
+		from providers in deps.Providers(ct)
+		from provider in Find(providers, providerId).AsTask()
+		from zones in deps.Zones(ct)
+		let form = DeletionForm(provider, providers, zones)
+		from submitted in ZoneForms.SubmitAsync(
+			from gone in Form.All(
+				form.Fields.IsEmpty || values[Gone] == Form.Ticked ? [] : [new(M.None, Gone, "Tick this once it is true")],
+				() => R.True).AsTask()
+			from deleted in deps.Publish(new DeleteProvider(providerId)).MapFailureAsync(Explain)
+			select Links.Providers,
+			form,
+			"Deleted")
 		select submitted;
 
 	private static Task<Result<Submitted<FormModel>>> SubmitAsync(
@@ -151,11 +199,6 @@ public static class ProviderPages
 		failure.Kind == FailureKind.Conflict
 			? ZoneForms.NameInUse(failure, "provider")
 			: failure.WithMessage("{Failure}", failure.ToString());
-
-	private static Task<Result<Provider>> FindAsync(long providerId, EditorDeps deps, CancellationToken ct) =>
-		from providers in deps.Providers(ct)
-		from provider in Find(providers, providerId).AsTask()
-		select provider;
 
 	/// <summary>
 	/// Return the provider with an ID.
@@ -202,7 +245,7 @@ public static class ProviderPages
 	private static string Text(ProviderKind kind) =>
 		kind.ToString();
 
-	private static FormModel EditForm(Provider provider, FormValues values)
+	private static FormModel EditForm(Provider provider, ImmutableArray<Provider> providers, FormValues values)
 	{
 		var url = Links.Provider(provider);
 		var canChange = provider.Kind == ProviderKind.Other;
@@ -219,7 +262,58 @@ public static class ProviderPages
 					: ""),
 				.. provider.SupportsTsig && IsKeyless(provider, values) ? [NoTsig] : ImmutableArray<string>.Empty,
 			],
+			// the last one can't be deleted (#228)
+			More = providers.Length > 1
+				? new FormLink("Delete", Links.ProviderDeletion(provider), Danger: true)
+				: M.None,
 		};
+	}
+
+	private static FormModel DeletionForm(
+		Provider provider,
+		ImmutableArray<Provider> providers,
+		ImmutableArray<Zone> zones)
+	{
+		var form = new FormModel(
+			$"Delete {provider.Name}",
+			Links.ProviderDeletion(provider),
+			"Delete",
+			Links.Provider(provider),
+			Fields: []);
+
+		// said at once, or someone would change the registrar first and only then be refused
+		if (Publish.CheckDeletion(provider, providers, zones) is Failure refused)
+		{
+			return form with { Submit = "", Problems = [refused.ToString()] };
+		}
+
+		var name = provider.Name;
+		var used = string.Join(", ", zones
+			.Where(zone => zone.Providers.Any(x => x.Provider.Id == provider.Id))
+			.Select(x => ZonePages.Display(x.Name)));
+		// another provider can share an address, and must still be let in
+		var addresses = string.Join(", ", ProviderSetups.AtRelay(provider)
+			.Except(providers.Where(x => x.Id != provider.Id).SelectMany(x => ProviderSetups.AtRelay(x))));
+		var afterwards =
+			$"Afterwards, delete your zones at {name}." +
+			(addresses.Length > 0
+				? $" Then, on the remote, take these out of SECONDARIES in .env in Rivendell's folder, if they are there: " +
+					$"{addresses}. Run \"docker compose up -d --wait\" there, so that the relay stops letting them in."
+				: "");
+		return used.Length == 0
+			? form with { Warnings = [$"No zone uses {name}. " + afterwards] }
+			: form with
+			{
+				Fields = [Form.Tick(Gone, $"{name}'s nameservers have gone from the registrar", FormValues.Empty)],
+				Warnings =
+				[
+					$"First, at the registrar, remove {name}'s nameservers from each zone that uses it: {used}. Wait for " +
+					"the old ones to age out, which can take a day or two. Until then, some visitors are still sent " +
+					$"there. Rivendell does not check the registrar for you.",
+					$"Deleting {name} takes it off those zones, deletes their keys for it, and publishes them again. " +
+					afterwards,
+				],
+			};
 	}
 
 	// beside the name, which is the first field

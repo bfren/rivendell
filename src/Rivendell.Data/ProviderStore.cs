@@ -96,6 +96,19 @@ public static class ProviderStore
 		});
 
 	/// <summary>
+	/// Delete a provider that no zone uses.
+	/// </summary>
+	/// <param name="tx">The transaction.</param>
+	/// <param name="id">The provider's ID.</param>
+	/// <param name="ct">Cancellation token.</param>
+	/// <returns>True, or a failure if a zone uses the provider or there is no provider with that ID.</returns>
+	public static Task<Result<bool>> DeleteAsync(SqliteTransaction tx, long id, CancellationToken ct) =>
+		Sql.TryAsync(async () =>
+			await tx.ExecuteAsync("DELETE FROM provider WHERE id = $id", ct, ("$id", id)) == 1
+				? R.True
+				: NotFound(id));
+
+	/// <summary>
 	/// Load the providers of one zone with its keys, in the zone's own order.
 	/// </summary>
 	/// <param name="tx">The transaction.</param>

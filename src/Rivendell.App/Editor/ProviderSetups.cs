@@ -305,13 +305,22 @@ public static class ProviderSetups
 					"them.",
 			[.. provider.NsNames.Select(x => new SetupValue("Nameserver", ZonePages.Display(x)))]);
 
+	/// <summary>
+	/// Return the addresses that the relay must let in for a provider.
+	/// </summary>
+	/// <param name="provider">The provider.</param>
+	/// <returns>The addresses, which are only IPv4, because the relay has no IPv6.</returns>
+	internal static ImmutableArray<IPAddress> AtRelay(Provider provider) =>
+		[
+			.. provider.TransfersFrom.Concat(provider.Notifies)
+				.Where(x => x.AddressFamily == AddressFamily.InterNetwork)
+				.Distinct(),
+		];
+
 	// Hetzner's addresses are in SECONDARIES as it ships, and rv knows Hurricane Electric's. Either can be edited here
 	private static ImmutableArray<SetupStep> LetIn(Provider provider)
 	{
-		var addresses = provider.TransfersFrom.Concat(provider.Notifies)
-			.Where(x => x.AddressFamily == AddressFamily.InterNetwork) // the relay has no IPv6
-			.Distinct()
-			.ToArray();
+		var addresses = AtRelay(provider);
 		var known = KnownProviders.All
 			.Where(x => x.Kind == provider.Kind)
 			.SelectMany(x => x.TransfersFrom.Concat(x.Notifies));

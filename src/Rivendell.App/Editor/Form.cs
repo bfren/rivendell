@@ -11,18 +11,19 @@ using Wrap.Extensions;
 namespace Rivendell.App;
 
 /// <summary>
-/// A link beside a form's buttons, to something worth reading before it is sent.
+/// A link beside a form's buttons, to something related, such as what is worth reading before it is sent.
 /// </summary>
 /// <param name="Text">What the link says.</param>
 /// <param name="Url">Where it goes.</param>
-public sealed record FormLink(string Text, string Url);
+/// <param name="Danger">Whether it leads to something that can't be undone.</param>
+public sealed record FormLink(string Text, string Url, bool Danger = false);
 
 /// <summary>
 /// A form, ready to show. One view shows them all.
 /// </summary>
 /// <param name="Title">What the form does.</param>
 /// <param name="Url">The address of the form, which is also where it is sent.</param>
-/// <param name="Submit">The text of the button that sends it.</param>
+/// <param name="Submit">The text of the button that sends it, or an empty string if it can't be sent.</param>
 /// <param name="CancelUrl">Where to go instead.</param>
 /// <param name="Fields">The fields, in order.</param>
 public sealed record FormModel(

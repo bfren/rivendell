@@ -211,4 +211,17 @@ internal static class EditorPages
 		from submitted in ProviderPages.SaveAsync(provider, values, deps, req.Cancellation)
 		from reply in Respond.Submitted(submitted, x => Views.ProviderForm(x, Guard.UserName(req)))
 		select reply;
+
+	public static HandlerAsync ProviderDeletion(EditorDeps deps) => req =>
+		from provider in req.Route<long>("provider")
+		from form in ProviderPages.DeletionAsync(provider, deps, req.Cancellation)
+		from reply in Reply.Html(Views.ProviderForm(form, Guard.UserName(req)))
+		select reply;
+
+	public static HandlerAsync DeleteProvider(EditorDeps deps) => req =>
+		from provider in req.Route<long>("provider")
+		from values in Parse.FormAsync(req)
+		from submitted in ProviderPages.DeleteAsync(provider, values, deps, req.Cancellation)
+		from reply in Respond.Submitted(submitted, x => Views.ProviderForm(x, Guard.UserName(req)))
+		select reply;
 }
