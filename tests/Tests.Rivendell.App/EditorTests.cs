@@ -1338,13 +1338,32 @@ public class EditorTests
 			Assert.DoesNotContain(zone.Records, x => x.Name.Value == "git");
 		}
 
+		// it would publish an empty zone, and one click unticks them all
+		[Fact]
+		public async Task An_Import_With_Nothing_Ticked_Is_Refused()
+		{
+			// Arrange
+			using var fixture = await PublishFixture.CreateAsync();
+			await fixture.AddAsync("other.example");
+
+			// Act: a browser sends nothing for the boxes
+			var result = await SendAsync(fixture, "example.com", FreeDnsAxfr, save: true);
+
+			// Assert
+			var page = Assert.IsType<Again<ImportPage>>(result.AssertOk()).Page;
+			Assert.Single(page.Form.Problems);
+			page.Preview.AssertSome().Save.AssertSome();
+			Assert.Single((await fixture.Editor.Zones(Ct)).AssertOk());
+		}
+
 		[Fact]
 		public async Task A_Record_With_An_Error_Can_Be_Left_Out()
 		{
 			// Arrange
 			using var fixture = await PublishFixture.CreateAsync();
 			await fixture.AddAsync("other.example");
-			var text = $"{FreeDnsAxfr}\nwww.example.com. 900 IN A 192.0.2.1"; // www is a CNAME
+			// BIND reads this one: it refuses a whole file for others, such as another record beside a CNAME
+			var text = $"{FreeDnsAxfr}\na_b.example.com. 900 IN A 192.0.2.1";
 
 			// Act
 			var page = Assert.IsType<Again<ImportPage>>(
@@ -1353,10 +1372,10 @@ public class EditorTests
 				(await ImportForm.SendAsync(Confirmed(page, x => x.Name != "git"), fixture.Editor, Ct)).AssertOk()).Page;
 			var zones = (await fixture.Editor.Zones(Ct)).AssertOk().Length;
 			var saved = await ImportForm.SendAsync(
-				Confirmed(refused, x => x.Name != "git" && x.Data != "192.0.2.1"), fixture.Editor, Ct);
+				Confirmed(refused, x => x.Name is not ("git" or "a_b")), fixture.Editor, Ct);
 
 			// Assert
-			Assert.Equal(2, Rows(page).Count(x => !x.Errors.IsEmpty));
+			Assert.Equal(["a_b"], Rows(page).Where(x => !x.Errors.IsEmpty).Select(x => x.Name));
 			Assert.NotEmpty(page.Preview.AssertSome().Save.AssertSome().Warnings);
 			Assert.Equal(["git"], Rows(refused).Where(x => x.Keep.IsSomeAnd(k => !k.Selected)).Select(x => x.Name));
 			Assert.Equal(1, zones);

@@ -116,6 +116,14 @@ public static class ImportForm
 			return new Preview<ImportPage>(new(form, preview));
 		}
 
+		// it would publish an empty zone, which is only what was meant if the file had no records either
+		if (read.Zone.Records.IsEmpty && !read.All.IsEmpty)
+		{
+			return new Again<ImportPage>(new(
+				form.With([new(M.None, Keep, "Nothing was imported, because no records are ticked")]),
+				preview));
+		}
+
 		return await deps.Publish(new AddZone(read.Zone, PublishReason.Import)) switch
 		{
 			Ok<Published>(var added) => new Done<ImportPage>(Links.Zone(added.Zones[0].Id)),
