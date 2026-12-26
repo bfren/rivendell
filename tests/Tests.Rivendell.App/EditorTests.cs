@@ -982,7 +982,7 @@ public class EditorTests
 			var result = await HistoryPages.RestoreAsync(zone.Id, first, fixture.Editor, Ct);
 
 			// Assert
-			Assert.Contains("Only the records come back", form.Warning);
+			Assert.Contains("Only the records come back", Assert.Single(form.Warnings));
 			Assert.Equal($"/zones/{zone.Id}/history/{first}/restore", form.Url);
 			Assert.Equal(before.Serial, unchanged.Serial); // asking changes nothing
 			Assert.Equal($"/zones/{zone.Id}", Url(result));

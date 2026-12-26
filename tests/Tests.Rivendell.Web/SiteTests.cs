@@ -731,7 +731,7 @@ public sealed class SiteTests : IAsyncLifetime
 	{
 		// Arrange
 		var setup = new ProviderSetup(
-			"provider-2", "Hetzner", "See", false, M.None, M.None, [], new PageLink("Make a new key", "/key"));
+			"provider-2", "Hetzner", "See", false, M.None, [], new PageLink("Make a new key", "/key"));
 		var notice = new PageLink("Hetzner needs setting up:", Links.Setup(1, setup.Id));
 		var zone = new ZonePage(
 			"example.com", "1", "1 hour", "Hetzner", Pending: false, new("Checked now", false, []), [notice], [], [],
@@ -754,7 +754,7 @@ public sealed class SiteTests : IAsyncLifetime
 	{
 		// Arrange
 		var setup = new ProviderSetup(
-			"provider-1", "Hetzner", upToDate ? M.None : "See", upToDate, M.None, M.None, [],
+			"provider-1", "Hetzner", upToDate ? M.None : "See", upToDate, M.None, [],
 			new PageLink("Make a new key", "/key"));
 		var page = new SettingsPage(new("Settings", "/settings", "Save", "/", []), Pending: false, [setup]);
 
@@ -769,11 +769,11 @@ public sealed class SiteTests : IAsyncLifetime
 	[Theory]
 	[InlineData(true)]
 	[InlineData(false)]
-	public void A_Provider_Without_TSIG_Has_A_Warning_And_No_Link_To_Make_A_Key(bool supportsTsig)
+	public void A_Provider_Without_TSIG_Has_No_Link_To_Make_A_Key(bool supportsTsig)
 	{
 		// Arrange
 		var setup = new ProviderSetup(
-			"provider-1", "Mine", M.None, true, supportsTsig ? M.None : "It is less safe", M.None, [],
+			"provider-1", "Mine", M.None, true, M.None, [],
 			supportsTsig ? new PageLink("Make a new key", "/key") : M.None);
 		var page = new SettingsPage(new("Settings", "/settings", "Save", "/", []), Pending: false, [setup]);
 
@@ -781,7 +781,6 @@ public sealed class SiteTests : IAsyncLifetime
 		var html = Assert.IsType<HtmlReply>(Reply.Html(Views.Settings(page, "ben")).AssertOk()).Content!;
 
 		// Assert
-		Assert.Equal(!supportsTsig, html.Contains("It is less safe"));
 		Assert.Equal(supportsTsig, html.Contains("href=\"/key\""));
 	}
 
@@ -802,8 +801,8 @@ public sealed class SiteTests : IAsyncLifetime
 
 			// Assert
 			Assert.Contains($"hx-get=\"{url}\"", before);
-			Assert.DoesNotContain("let in by its address alone", before);
-			Assert.Contains("let in by its address alone", after);
+			Assert.DoesNotContain("If someone broke into the remote", before);
+			Assert.Contains("If someone broke into the remote", after);
 			Assert.Contains("value=\"Typed\"", after);
 		}
 	}
