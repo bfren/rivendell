@@ -59,7 +59,7 @@ try {
 
     # the status page, a Merlin template in its layout, says what the app is built with under Technical details
     $page = (Invoke-WebRequest "$base/status" -Headers $user).Content
-    if ($page -notmatch '<title>Rivendell</title>') { throw 'Status page did not render with its layout.' }
+    if ($page -notmatch '<title>Status \| Rivendell</title>') { throw 'Status page did not render with its layout.' }
     [regex]::Matches($page, '<th>(Runtime|Native AOT|SQLite|dig)</th><td>([^<]*)</td>') |
         ForEach-Object { Write-Host "$($_.Groups[1].Value): $($_.Groups[2].Value)" }
     if ($page -notmatch '<th>Native AOT</th><td>yes</td>') { throw 'App is not running as Native AOT.' }
