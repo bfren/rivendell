@@ -443,7 +443,7 @@ restored one there: the zone's settings show it.
 Backups go in `v/backup`, on the same disk as Rivendell, so **losing the disk loses them too**. Do one of these:
 
 - Set `BACKUP_PATH` in `.env` to a folder on another disk, outside Rivendell's, then run `docker compose up -d --wait`.
-  It must let root set the owners of files. The backups that you have already stay where they are, so move them with
+  It must let root set the owners of files, and others list it. The backups that you have already stay where they are, so move them with
   `sudo` if you want to go on seeing them.
 - Copy them to another machine yourself, with `sudo`, because only root can open them.
 
