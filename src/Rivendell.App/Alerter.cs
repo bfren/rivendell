@@ -181,15 +181,16 @@ public sealed class Alerter(AlertDeps deps)
 	}
 
 	// the time since a backup was made counts from then, also while the app was stopped. With none, as on a new
-	// installation, it counts from the app's first look (#236)
+	// installation, it counts from the app's first look. A folder that can't be read counts as none, or nobody would be
+	// told that the backups can't be watched (#236)
 	private Finding Backup()
 	{
-		var newest = deps.NewestBackup().ToMaybe();
+		var newest = deps.NewestBackup().UnwrapOr(M.None);
 		return new(
 			new(Part.Backup, M.None, M.None),
-			newest.Map(made => !made.IsSomeAnd(x => deps.Now() - x < BackupLimit)),
-			newest.IsSomeAnd(made => made is Some<DateTimeOffset>) ? TimeSpan.Zero : BackupLimit,
-			$"There has been no backup of home for {Time(BackupLimit)}. To make one, and see if it works: ./rv backup",
+			!newest.IsSomeAnd(x => deps.Now() - x < BackupLimit),
+			newest is None ? BackupLimit : TimeSpan.Zero,
+			$"Rivendell has seen no new backup of home for {Time(BackupLimit)}. The Backups page may say why.",
 			"Home has been backed up.");
 	}
 
