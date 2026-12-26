@@ -593,8 +593,8 @@ httpd -p 80 -h /www
     } | Out-Null
     $id = [regex]::Match((Send-Form '/zones/new' @{ name = 'keyless.example'; providers = '3' }), '/zones/(\d+)/settings').Groups[1].Value
     $page = Get-ZoneSettings $id
-    Assert-That 'a zone at a provider without TSIG has a warning and no key' `
-        ($page -match 'let in by its address alone' -and $page -notmatch 'TSIG secret') $page
+    Assert-That 'a zone at a provider without TSIG has no key' `
+        ($page -match 'Set up at Keyless' -and $page -notmatch 'TSIG secret') $page
     Wait-For 'it can copy its zone without a key' 'check-provider' `
         "dig +tries=1 +time=3 @$remote AXFR keyless.example" 'ns2.example.net'
     $told = Invoke-In 'check-home' $check
