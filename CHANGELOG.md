@@ -4,6 +4,21 @@ All notable changes to Rivendell are listed here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-26
+
+### Added
+
+- A provider that doesn't support TSIG can be used, by unticking **Provider supports TSIG** for an **Other** provider. It is let in by its address alone, which is [less safe](deploy/README.md#step-6-add-your-domain-and-a-dns-provider), so Rivendell warns about it ([#215](https://github.com/bfren/rivendell/issues/215)).
+- 1984 and FreeDNS (afraid.org) are in the list of providers, with nothing to fill in. Neither supports TSIG, and neither has been tried with a real zone yet ([#126](https://github.com/bfren/rivendell/issues/126), [#215](https://github.com/bfren/rivendell/issues/215)).
+- `./rv check` at home says when a provider has copied a zone without a key ([#215](https://github.com/bfren/rivendell/issues/215)).
+
+### Changed
+
+- Every page fits a phone, down to 320 pixels wide. The rows of a table are stacked there, so nothing is off the side of the screen but a long line of a zone file or of a check's output ([#218](https://github.com/bfren/rivendell/issues/218)).
+- Copy buttons are larger on a touch screen, and tooltips show only for a mouse ([#218](https://github.com/bfren/rivendell/issues/218)).
+- In the steps for setting up a provider, the copy buttons come before the values, as they do for a zone's records ([#218](https://github.com/bfren/rivendell/issues/218)).
+- Providers that need a key have `(TSIG)` after their names, in the list of providers and where you choose them for a zone ([#215](https://github.com/bfren/rivendell/issues/215)).
+
 ## [0.8.0] - 2026-12-24
 
 ### Added
@@ -205,7 +220,8 @@ The first release. Versions before 1.0 may change without notice. It runs on Mer
 - `deploy/` has the files to run the relay on galadriel, and WireGuard, BIND (`quay.io/bfren/bind:1.0`) and the app at home (#34, #36, #45). See [deploy/README.md](deploy/README.md).
 - Publishing a release builds the `rivendell`, `rivendell-relay` and `rivendell-tunnel` images for amd64 and arm64, and pushes them to Quay.io and Docker Hub. The compose files in `deploy/` use them, pinned to the version (#61).
 
-[Unreleased]: https://github.com/bfren/rivendell/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/bfren/rivendell/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/bfren/rivendell/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/bfren/rivendell/compare/v0.7.1...v0.8.0
 [0.7.1]: https://github.com/bfren/rivendell/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/bfren/rivendell/compare/v0.6.0...v0.7.0
