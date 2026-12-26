@@ -11,6 +11,10 @@
         {~@ /each ~}
         {~@ if preview.Save is Some save ~}
         {~ FormBody(save) ~}
+        <label class="form-check mt-3 mb-0">
+            <input class="form-check-input" type="checkbox" id="keep-all" checked>
+            <span class="form-check-label">Select all records</span>
+        </label>
         {~@ else ~}
         <div class="alert alert-danger" role="alert">This zone can't be imported until the problems shown in red are put right.</div>
         {~@ /if ~}
