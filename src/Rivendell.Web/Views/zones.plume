@@ -26,7 +26,7 @@
                 {~@ each zone in list.Zones ~}
                 <tr>
                     <td class="stacked-title stacked-wide"><a href="{~ zone.Url ~}">{~ zone.Name ~}</a></td>
-                    <td>{~ zone.Serial ~}</td>
+                    <td class="d-none d-md-table-cell">{~ zone.Serial ~}</td>
                     <td class="stacked-wide">
                         <div class="badges-list">
                             {~@ each pill in zone.Status ~}
