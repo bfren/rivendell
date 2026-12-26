@@ -808,6 +808,32 @@ public sealed class SiteTests : IAsyncLifetime
 	}
 
 	[Fact]
+	public async Task A_Provider_Can_Be_Deleted_From_Its_Page_But_The_Last_One_Cannot()
+	{
+		// Arrange
+		using var client = await StartAsync();
+		using var first = await client.PostAsync("/providers/new", Hetzner(), Ct);
+		using var second = await client.PostAsync("/providers/new", Form(("kind", "NineteenEightyFour")), Ct);
+
+		// Act
+		var edit = await client.GetStringAsync("/providers/1", Ct);
+		var form = await client.GetStringAsync("/providers/1/delete", Ct);
+		using var deleted = await client.PostAsync("/providers/1/delete", Form(), Ct);
+		var list = await client.GetStringAsync("/providers", Ct);
+		var last = await client.GetStringAsync("/providers/2", Ct);
+		var refused = await client.GetStringAsync("/providers/2/delete", Ct);
+
+		// Assert
+		Assert.Contains("<a class=\"btn btn-red-on-hover\" href=\"/providers/1/delete\">Delete</a>", edit);
+		Assert.Contains("type=\"submit\">Delete</button>", form);
+		Assert.DoesNotContain("href=\"/providers/1\"", list);
+		Assert.Contains("href=\"/providers/2\"", list);
+		Assert.DoesNotContain("/providers/2/delete", last);
+		Assert.Contains("is the only provider", refused);
+		Assert.DoesNotContain("type=\"submit\">Delete</button>", refused);
+	}
+
+	[Fact]
 	public async Task A_List_With_Nothing_In_It_Shows_What_To_Do_Next_And_No_Table()
 	{
 		// Arrange
@@ -858,6 +884,7 @@ public sealed class SiteTests : IAsyncLifetime
 			["/providers"] = "Providers",
 			["/providers/new"] = "Add a provider | Providers",
 			[$"/providers/{provider}"] = "A & B | Providers",
+			[$"/providers/{provider}/delete"] = "Delete A & B | Providers",
 			["/activity"] = "Activity",
 			["/status"] = "Status",
 			["/nowhere"] = "Error 404",
@@ -946,6 +973,7 @@ public sealed class SiteTests : IAsyncLifetime
 	[InlineData("/zones/1/history/1")]
 	[InlineData("/zones/1/history/1/changes/1")]
 	[InlineData("/providers/1")]
+	[InlineData("/providers/1/delete")]
 	public async Task A_Page_About_Something_That_Does_Not_Exist_Is_Not_Found(string path)
 	{
 		// Arrange

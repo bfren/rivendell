@@ -9,6 +9,34 @@ namespace Rivendell.Data.Tests;
 
 public class ProviderStoreTests
 {
+	// or an old browser tab could change or delete the new one (#228)
+	[Fact]
+	public async Task The_Id_Of_A_Deleted_Provider_Is_Never_Used_Again()
+	{
+		using var db = await TestDb.CreateAsync();
+		var first = (await db.WriteAsync(tx => ProviderStore.SaveAsync(tx, Hetzner with { Id = 0 }, TestDb.Ct))).AssertOk();
+		(await db.WriteAsync(tx => ProviderStore.DeleteAsync(tx, first.Id, TestDb.Ct))).AssertOk();
+
+		var second = (await db.WriteAsync(tx => ProviderStore.SaveAsync(tx, Hetzner with { Id = 0 }, TestDb.Ct))).AssertOk();
+		var again = await db.WriteAsync(tx => ProviderStore.DeleteAsync(tx, first.Id, TestDb.Ct));
+
+		Assert.NotEqual(first.Id, second.Id);
+		again.AssertFailure().AssertKind(FailureKind.NotFound);
+	}
+
+	[Fact]
+	public async Task A_Provider_That_A_Zone_Uses_Is_Not_Deleted()
+	{
+		using var db = await TestDb.CreateAsync();
+		var zone = await db.AddAsync(With());
+		var id = zone.Providers[0].Provider.Id;
+
+		var result = await db.WriteAsync(tx => ProviderStore.DeleteAsync(tx, id, TestDb.Ct));
+
+		result.AssertFailure();
+		Assert.Equal(id, (await db.LoadAsync(zone.Id)).Providers[0].Provider.Id);
+	}
+
 	[Fact]
 	public async Task Providers_Round_Trip_In_Order_Of_Name()
 	{

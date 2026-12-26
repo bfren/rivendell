@@ -91,6 +91,41 @@ public class MigratorTests
 		Assert.True(provider.SupportsTsig);
 	}
 
+	// making the table again must lose no provider, no zone's use of it and no key (#228)
+	[Fact]
+	public async Task Providers_And_The_Zones_That_Use_Them_Survive_The_New_Table()
+	{
+		// Arrange
+		using var db = new TestDb();
+		(await Migrator.MigrateAsync(db.ConnectionString, Migrations.All[..5], TestDb.Ct)).AssertOk();
+		await db.ExecuteAsync("""
+			INSERT INTO provider (id, name, ns_names, ns_addresses, transfer_ips, notify_ips, kind, supports_tsig) VALUES
+			    (3, 'HE', '["ns1.he.net."]', '["192.0.2.1"]', '["192.0.2.2"]', '["192.0.2.3"]', 'hurricane', 1),
+			    (7, 'Mine', '["ns1.example.net."]', '[]', '["192.0.2.4"]', '[]', 'other', 0);
+			INSERT INTO zone (id, name, serial, default_ttl, soa_rname, soa_refresh, soa_retry, soa_expire, soa_minimum,
+			                  dnssec, created_at, updated_at)
+			VALUES (1, 'example.com.', 1, 3600, 'hostmaster.example.com.', 3600, 600, 2419200, 300, 'off', '', '');
+			INSERT INTO zone_provider (zone_id, provider_id, position, tsig_key, tsig_secret)
+			VALUES (1, 7, 0, '', NULL), (1, 3, 1, 'a-key', 'a+b/c=');
+			""");
+		var before = await db.LoadAsync(1);
+
+		// Act
+		(await Migrator.MigrateAsync(db.ConnectionString, TestDb.Ct)).AssertOk();
+		var after = await db.LoadAsync(1);
+
+		// Assert
+		Assert.Equal([7, 3], after.Providers.Select(x => x.Provider.Id));
+		Assert.Equal(before.Providers.Select(x => x.Key), after.Providers.Select(x => x.Key));
+		Assert.Equal(before.Providers.Select(x => Text(x.Provider)), after.Providers.Select(x => Text(x.Provider)));
+		Assert.Equal(0, await db.ScalarAsync("SELECT count(*) FROM pragma_foreign_key_check"));
+
+		static string Text(Domain.Provider x) =>
+			string.Join(
+				' ',
+				[x.Id, x.Kind, x.Name, x.SupportsTsig, .. x.NsNames, .. x.NsAddresses, .. x.TransferIps, .. x.NotifyIps]);
+	}
+
 	// or the activity would say nothing about the time before it was added (#181)
 	[Fact]
 	public async Task The_Versions_That_Are_There_Already_Are_Copied_Into_The_Activity()
