@@ -641,7 +641,7 @@ public class EditorTests
 			// Assert
 			Assert.False(before.Pending);
 			Assert.True((await ZonePages.ViewAsync(kept.Id, fixture.Editor, Ct)).AssertOk().Pending);
-			var list = (await ZoneList.ViewAsync(1, fixture.Editor, Ct)).AssertOk();
+			var list = (await ZoneList.ViewAsync(1, M.None, fixture.Editor, Ct)).AssertOk();
 			Assert.True(Assert.Single(list.Zones).Pending);
 			Assert.Equal(["example.org"], list.Removed);
 		}
@@ -662,8 +662,8 @@ public class EditorTests
 			};
 
 			// Act
-			var first = (await ZoneList.ViewAsync(1, editor, Ct)).AssertOk();
-			var second = (await ZoneList.ViewAsync(2, editor, Ct)).AssertOk();
+			var first = (await ZoneList.ViewAsync(1, M.None, editor, Ct)).AssertOk();
+			var second = (await ZoneList.ViewAsync(2, M.None, editor, Ct)).AssertOk();
 
 			// Assert
 			Assert.Equal(zones[..50].Select(x => ZonePages.Display(x.Name)), first.Zones.Select(x => x.Name));
@@ -674,17 +674,51 @@ public class EditorTests
 		}
 
 		[Fact]
+		public async Task Zones_At_One_Provider_Are_In_Pages_That_Keep_The_Provider_And_Others_Are_Not_Shown_As_Removed()
+		{
+			// Arrange
+			using var fixture = await PublishFixture.CreateAsync();
+			var zone = await fixture.AddAsync();
+			var used = zone.Providers[0];
+			var other = used with { Provider = used.Provider with { Id = used.Provider.Id + 1 } };
+			var zones = Enumerable.Range(0, 102)
+				.Select(x => zone with
+				{
+					Name = DomainName.Parse($"zone{x:D3}.example").AssertOk(),
+					Providers = [x % 2 == 0 ? used : other],
+				})
+				.ToImmutableArray();
+			var editor = fixture.Editor with
+			{
+				Zones = _ => R.Wrap(zones).AsTask(),
+				Pending = _ => R.Wrap(ImmutableArray.Create(zones[1].Name)).AsTask(),
+			};
+			var url = $"/?provider={used.Provider.Id}";
+
+			// Act
+			var first = (await ZoneList.ViewAsync(1, used.Provider.Id, editor, Ct)).AssertOk();
+			var second = (await ZoneList.ViewAsync(2, used.Provider.Id, editor, Ct)).AssertOk();
+
+			// Assert
+			Assert.Equal(50, first.Zones.Length);
+			Assert.Equal(new(1, M.None, $"{url}&page=2"), first.Pager);
+			Assert.Empty(first.Removed);
+			Assert.Equal("zone100.example", Assert.Single(second.Zones).Name);
+			Assert.Equal(new(2, url, M.None), second.Pager);
+		}
+
+		[Fact]
 		public async Task With_No_Zones_The_List_Says_What_To_Do_Next()
 		{
 			// Arrange
 			using var fixture = await PublishFixture.CreateAsync();
 
 			// Act
-			var noProviders = (await ZoneList.ViewAsync(1, fixture.Editor, Ct)).AssertOk();
+			var noProviders = (await ZoneList.ViewAsync(1, M.None, fixture.Editor, Ct)).AssertOk();
 			Url(await ProviderPages.AddAsync(ProviderValues("Hetzner", "ns1.first-ns.de"), fixture.Editor));
-			var noZones = (await ZoneList.ViewAsync(1, fixture.Editor, Ct)).AssertOk();
+			var noZones = (await ZoneList.ViewAsync(1, M.None, fixture.Editor, Ct)).AssertOk();
 			await fixture.AddAsync();
-			var one = (await ZoneList.ViewAsync(1, fixture.Editor, Ct)).AssertOk();
+			var one = (await ZoneList.ViewAsync(1, M.None, fixture.Editor, Ct)).AssertOk();
 
 			// Assert
 			Assert.Equal(["/providers/new"], noProviders.Empty.AssertSome().Actions.Select(x => x.Url));
