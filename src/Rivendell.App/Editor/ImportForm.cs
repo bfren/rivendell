@@ -20,7 +20,10 @@ public sealed record ImportPage(FormModel Form, Maybe<ImportPreview> Preview);
 /// A zone that could be imported.
 /// </summary>
 /// <param name="Notes">What was left out, and what BIND said about the file.</param>
-/// <param name="Save">The form that saves the zone as it is shown, or <c>None</c> if it has errors.</param>
+/// <param name="Save">
+/// The form that saves the records that are ticked, or <c>None</c> if there are errors that choosing others can't
+/// avoid.
+/// </param>
 /// <param name="Groups">The records, grouped by type.</param>
 public sealed record ImportPreview(
 	ImmutableArray<string> Notes,
@@ -32,6 +35,18 @@ public sealed record ImportPreview(
 /// </summary>
 public static class ImportForm
 {
+	/// <summary>
+	/// The ID of the form that saves the zone, which the box beside each record belongs to.
+	/// </summary>
+	public const string SaveId =
+		"import";
+
+	/// <summary>
+	/// The name that the boxes beside the records are sent with.
+	/// </summary>
+	public const string Keep =
+		"records";
+
 	private const string Save =
 		"save";
 
@@ -62,7 +77,7 @@ public static class ImportForm
 		from providers in deps.Providers(ct)
 		from zones in deps.Zones(ct)
 		from submitted in SubmitAsync(
-			ReadAsync(ReadForm(providers, zones, values), deps, ct),
+			ReadAsync(ReadForm(providers, zones, values), values, deps, ct),
 			NewForm(providers, values),
 			values,
 			deps)
@@ -85,15 +100,17 @@ public static class ImportForm
 		FormValues values,
 		EditorDeps deps)
 	{
-		var groups = Groups(read.Zone, read.Found);
+		var preview = new ImportPreview(
+			read.Notes,
+			read.CanChoose ? SaveForm(read.Zone, values, !read.Found.Errors.IsEmpty) : M.None,
+			Groups(read));
 		if (!read.Found.Errors.IsEmpty)
 		{
 			return new Again<ImportPage>(new(
 				form.With(read.Found.Errors.Where(x => x.RecordId is None)),
-				new ImportPreview(read.Notes, M.None, groups)));
+				preview));
 		}
 
-		var preview = new ImportPreview(read.Notes, SaveForm(read.Zone, values), groups);
 		if (values[Save] != Form.Ticked)
 		{
 			return new Preview<ImportPage>(new(form, preview));
@@ -127,6 +144,7 @@ public static class ImportForm
 
 	private static Task<Result<Imported>> ReadAsync(
 		Result<(Zone Zone, string Text)> form,
+		FormValues values,
 		EditorDeps deps,
 		CancellationToken ct) =>
 		from sent in form.AsTask()
@@ -134,14 +152,28 @@ public static class ImportForm
 		from imported in Form.All(
 			compiled.Passed ? [] : compiled.Messages.Select(x => new Problem(M.None, ProblemField.Text, x)),
 			() => ZoneImport.Parse(sent.Zone.Name, compiled.Text)).AsTask()
-		let zone = sent.Zone with { Serial = imported.Serial, Records = imported.Records }
+		let zone = sent.Zone with { Serial = imported.Serial, Records = Kept(imported.Records, values) }
 		let rules = ZoneRules.Validate(zone)
 		let errors = imported.Found.Errors.AddRange(rules.Errors)
 		from refused in errors.IsEmpty ? CheckAsync(zone, deps, ct) : R.Wrap(errors).AsTask()
 		select new Imported(
 			zone,
+			imported.Records,
 			imported.Notes.AddRange(compiled.Messages),
-			new Validation(refused, [.. imported.Found.Warnings, .. rules.Warnings]));
+			new Validation(refused, [.. imported.Found.Warnings, .. rules.Warnings]),
+			CanChoose: errors.All(x => x.RecordId is Some<long>));
+
+	// every record until the preview has been seen, then those that are ticked: a browser doesn't send the others
+	private static ImmutableArray<Record> Kept(ImmutableArray<Record> records, FormValues values)
+	{
+		if (values[Save] != Form.Ticked)
+		{
+			return records;
+		}
+
+		var ticked = values.Items(Keep).ToHashSet();
+		return [.. records.Where(x => ticked.Contains(Form.Text(x.Id)))];
+	}
 
 	// publishing does this too, but it would refuse the zone only after the preview had said that it was fine
 	private static Task<Result<ImmutableArray<Problem>>> CheckAsync(
@@ -153,12 +185,26 @@ public static class ImportForm
 			? ImmutableArray<Problem>.Empty
 			: [new(M.None, string.Empty, check.Output)];
 
-	// the records are not saved yet, so there is nothing to edit or delete
-	private static ImmutableArray<RecordGroup> Groups(Zone zone, Validation found) =>
+	// the records are not saved yet, so there is nothing to edit or delete, only to choose
+	private static ImmutableArray<RecordGroup> Groups(Imported read)
+	{
+		var kept = read.Zone.Records.Select(x => x.Id).ToHashSet();
+		return
 		[
-			.. ZonePages.Groups(zone, found, M.None, recordId: 0)
-				.Select(x => x with { Rows = [.. x.Rows.Select(row => row with { Actions = M.None })] }),
+			.. ZonePages.Groups(read.Zone with { Records = read.All }, read.Found, M.None, recordId: 0)
+				.Select(x => x with { Rows = [.. x.Rows.Select(row => Row(x.Type, row))] }),
 		];
+
+		RecordRow Row(string type, RecordRow row) =>
+			row with
+			{
+				Actions = M.None,
+				Keep = read.CanChoose
+					? row.Id.Map(id => new Choice(
+						Form.Text(id), $"Import the {type} record at {row.Name}", kept.Contains(id)))
+					: M.None,
+			};
+	}
 
 	private static FormModel NewForm(ImmutableArray<Provider> providers, FormValues values) =>
 		new(
@@ -181,7 +227,7 @@ public static class ImportForm
 		};
 
 	// holds what was previewed, so what is typed into the other form afterwards can't be saved unseen
-	private static FormModel SaveForm(Zone zone, FormValues values) =>
+	private static FormModel SaveForm(Zone zone, FormValues values, bool hasErrors) =>
 		new(
 			$"Preview of {ZonePages.Display(zone.Name)}",
 			Links.ImportZone,
@@ -192,10 +238,25 @@ public static class ImportForm
 				Hidden(ProblemField.Providers, values[ProblemField.Providers]),
 				Hidden(ProblemField.Text, values[ProblemField.Text]),
 				Hidden(Save, Form.Ticked),
-			]);
+			])
+		{
+			Id = SaveId,
+			Warnings = hasErrors
+				? [
+					"This can't be imported because of the problems shown in red. Untick the records that they are " +
+						"about, or change the zone file above and preview it again.",
+				]
+				: [],
+		};
 
 	private static FormField Hidden(string key, string value) =>
 		new(key, string.Empty, FieldKind.Hidden, value);
 
-	private sealed record Imported(Zone Zone, ImmutableArray<string> Notes, Validation Found);
+	// the zone has only the records to keep, and CanChoose is whether keeping others could put its errors right
+	private sealed record Imported(
+		Zone Zone,
+		ImmutableArray<Record> All,
+		ImmutableArray<string> Notes,
+		Validation Found,
+		bool CanChoose);
 }

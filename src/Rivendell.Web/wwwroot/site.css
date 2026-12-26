@@ -210,6 +210,18 @@ textarea {
   white-space: pre-line;
 }
 
+/* A record that is unticked won't be imported (#227) */
+.keep {
+  flex: none;
+  margin: 0.125rem 0 0;
+}
+
+/* but not the box itself, which has to be easy to find again */
+.keep:not(:checked) ~ *,
+tr:has(.keep:not(:checked)) > td:not(:first-child) {
+  opacity: 0.4;
+}
+
 /* On a phone held upright there is no room for columns, so the cells of each row are stacked, two to a line unless they
    are wide. The form that edits a record is one cell, which takes the whole width */
 @media (max-width: 767.98px) {
