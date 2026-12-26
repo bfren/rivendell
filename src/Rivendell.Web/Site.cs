@@ -21,6 +21,7 @@ internal static class Site
 		services.Configure<FormOptions>(x => x.ValueCountLimit = int.MaxValue);
 		services.AddSingleton(composition.EditorDeps);
 		services.AddSingleton(composition.StatusDeps);
+		services.AddSingleton(composition.BackupsDeps);
 		services.AddHostedService(x => new PublisherService(
 			composition.Publisher,
 			x.GetRequiredService<ILogger<PublisherService>>()));

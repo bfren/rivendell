@@ -6,6 +6,7 @@ using Merlin.Domain;
 using Merlin.Replies;
 using Rivendell.App;
 using Wrap;
+using Wrap.Extensions;
 using Wrap.Linq;
 
 namespace Rivendell.Web;
@@ -20,6 +21,9 @@ internal static class Pages
 		from page in GetActivity.HandleAsync(number.UnwrapOr(1), deps, req.Cancellation)
 		from reply in Reply.Html(Views.Activity(page, Guard.UserName(req)))
 		select reply;
+
+	public static HandlerAsync Backups(BackupsDeps deps) => req =>
+		GetBackups.Handle(deps).Bind(page => Reply.Html(Views.Backups(page, Guard.UserName(req)))).AsTask();
 
 	public static HandlerAsync Status(StatusDeps deps) =>
 		StatusPage(deps, GetStatus.HandleAsync);

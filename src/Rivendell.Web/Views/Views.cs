@@ -18,6 +18,9 @@ internal static partial class Views
 	public static Html Activity(ActivityPage page, string user) =>
 		Page(ActivityBody(page), user, "Activity");
 
+	public static Html Backups(BackupsPage page, string user) =>
+		Page(BackupsBody(page), user, "Backups");
+
 	public static Html Changes(ChangesPage page, string user) =>
 		Page(ChangesBody(page), user, page.Title, "Zones");
 
@@ -83,6 +86,9 @@ internal static partial class Views
 
 	[Template("alert-row")]
 	private static partial Html AlertRow(AlertRow row);
+
+	[Template("backups")]
+	private static partial Html BackupsBody(BackupsPage page);
 
 	[Template("changes")]
 	private static partial Html ChangesBody(ChangesPage page);

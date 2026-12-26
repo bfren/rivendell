@@ -40,6 +40,10 @@ public static class Links
 	public const string Status =
 		"/status";
 
+	/// <summary>The list of backups.</summary>
+	public const string Backups =
+		"/backups";
+
 	/// <summary>Sends a test alert from home.</summary>
 	public const string TestHome =
 		"/status/test-home";

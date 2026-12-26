@@ -73,6 +73,8 @@ internal static class Routes
 				.Post<StatusDeps>(Pages.TestHome)
 			.Map(Links.TestRemote)
 				.Post<StatusDeps>(Pages.TestRemote)
+			.Map(Links.Backups)
+				.Get<BackupsDeps>(Pages.Backups)
 			.Map(Guard.HealthPath)
 				.Get(_ => Reply.Text("ok"));
 }

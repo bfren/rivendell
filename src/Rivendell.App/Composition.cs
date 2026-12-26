@@ -20,6 +20,7 @@ public sealed class Composition
 		Checker = new(Deps.ForCheck(settings));
 		SystemChecker = new(Deps.ForSystemCheck(settings));
 		StatusDeps = Deps.ForStatus(settings, SystemChecker, Checker);
+		BackupsDeps = Deps.ForBackups(settings);
 		StatusLog = new(StatusDeps, Deps.ForStatusLog(settings));
 		Publisher = new(Deps.ForPublish(settings, Checker));
 		DdnsDeps = Deps.ForDdns(settings, Publisher, SystemChecker);
@@ -32,6 +33,11 @@ public sealed class Composition
 	/// Gets the dependencies of the status page.
 	/// </summary>
 	public StatusDeps StatusDeps { get; }
+
+	/// <summary>
+	/// Gets the dependencies of the backups page.
+	/// </summary>
+	public BackupsDeps BackupsDeps { get; }
 
 	/// <summary>
 	/// Gets the one checker, which holds what it last found about each zone.

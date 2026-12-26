@@ -24,7 +24,7 @@ internal static class Config
 	/// <c>Rivendell__Relay=http://10.18.7.1:8080</c>, <c>Rivendell__PrimaryAddress=192.0.2.1</c>,
 	/// <c>Rivendell__KeysDirectory=/etc/bind/keys</c>, <c>Rivendell__NtfyUrl=https://ntfy.sh/my-topic</c>,
 	/// <c>Rivendell__NtfyToken=tk_…</c>, <c>Rivendell__NtfyAllowHttp=true</c>,
-	/// <c>Rivendell__BindAlertAfter=00:10:00</c>.
+	/// <c>Rivendell__BindAlertAfter=00:10:00</c>, <c>Rivendell__BackupDirectory=/backup</c>.
 	/// </summary>
 	public static Settings ReadSettings(IConfiguration config) =>
 		new(
@@ -38,7 +38,8 @@ internal static class Config
 				ReadIfSet(config, "Rivendell:NtfyUrl"),
 				ReadIfSet(config, "Rivendell:NtfyToken"),
 				config["Rivendell:NtfyAllowHttp"] == "true"),
-			ReadBindAlertAfter(ReadIfSet(config, "Rivendell:BindAlertAfter")));
+			ReadBindAlertAfter(ReadIfSet(config, "Rivendell:BindAlertAfter")),
+			config["Rivendell:BackupDirectory"] ?? "/backup");
 
 	/// <summary>
 	/// Reads who can use the app. <c>Rivendell__UserHeader</c> is the proxy's header, and

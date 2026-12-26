@@ -22,6 +22,7 @@ namespace Rivendell.App;
 /// <param name="KeysDirectory">Where the keys are that were made before Rivendell made them itself (#69).</param>
 /// <param name="Ntfy">Where to send alerts, or <c>None</c> to send none.</param>
 /// <param name="BindAlertAfter">How long BIND can be behind before an alert is sent.</param>
+/// <param name="BackupDirectory">Where the backups are, of which the app can read only the names.</param>
 public sealed record Settings(
 	string ConnectionString,
 	string BindDirectory,
@@ -30,4 +31,5 @@ public sealed record Settings(
 	Maybe<IPAddress> PrimaryAddress,
 	string KeysDirectory,
 	Maybe<NtfyTopic> Ntfy,
-	TimeSpan BindAlertAfter);
+	TimeSpan BindAlertAfter,
+	string BackupDirectory);
