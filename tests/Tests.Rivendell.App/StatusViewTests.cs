@@ -102,8 +102,8 @@ public class StatusViewTests
 		var row = StatusView.Card(Example, missing).Rows[3];
 
 		// Assert
-		Assert.Equal(new("Hetzner 1/2 !", "not all up to date", "bg-yellow-lt"), old);
-		Assert.Equal(new("Hetzner 0/2 ✗", "not served", "bg-red-lt"), none);
+		Assert.Equal(new("Hetzner 1/2 !", "not all up to date", "bg-yellow-lt") { ZonesUrl = "/?provider=1" }, old);
+		Assert.Equal(new("Hetzner 0/2 ✗", "not served", "bg-red-lt") { ZonesUrl = "/?provider=1" }, none);
 		Assert.Equal(new("✗", "not served", "bg-red-lt"), row.Pill);
 		Assert.Equal(["Answers, but does not serve this zone."], row.Details);
 	}
@@ -125,7 +125,7 @@ public class StatusViewTests
 		var pills = StatusView.Pills(Example, seen);
 
 		// Assert
-		Assert.Contains(new("Hetzner 1/2 !", "not all up to date", "bg-yellow-lt"), pills);
+		Assert.Contains(new("Hetzner 1/2 !", "not all up to date", "bg-yellow-lt") { ZonesUrl = "/?provider=1" }, pills);
 	}
 
 	[Fact]

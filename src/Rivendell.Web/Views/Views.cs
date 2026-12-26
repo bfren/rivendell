@@ -1,6 +1,7 @@
 // Rivendell: DNS Zone Manager for BIND
 // Copyright (c) bfren - licensed under https://mit.bfren.dev/2026
 
+using System.Globalization;
 using Merlin.Plume;
 using Rivendell.App;
 using Wrap;
@@ -15,40 +16,47 @@ namespace Rivendell.Web;
 internal static partial class Views
 {
 	public static Html Activity(ActivityPage page, string user) =>
-		Layout(ActivityBody(page), user);
+		Page(ActivityBody(page), user, "Activity");
 
 	public static Html Changes(ChangesPage page, string user) =>
-		Layout(ChangesBody(page), user);
+		Page(ChangesBody(page), user, page.Title, "Zones");
 
 	public static Html Error(int status, string message, string user) =>
-		Layout(ErrorBody(status, message), user);
-
-	public static Html Form(FormModel form, string user) =>
-		Layout(FormCard(form), user);
+		Page(ErrorBody(status, message), user, $"Error {Convert.ToString(status, CultureInfo.InvariantCulture)}");
 
 	public static Html History(HistoryPage page, string user) =>
-		Layout(HistoryBody(page), user);
+		Page(HistoryBody(page), user, $"History of {page.Name}", "Zones");
 
 	public static Html Import(ImportPage page, string user) =>
-		Layout(ImportBody(page), user);
+		Page(ImportBody(page), user, page.Form.Title, "Zones");
+
+	public static Html ProviderForm(FormModel form, string user) =>
+		Page(FormCard(form), user, form.Subject.UnwrapOr(form.Title), "Providers");
 
 	public static Html Providers(ProviderListModel list, string user) =>
-		Layout(ProvidersBody(list), user);
+		Page(ProvidersBody(list), user, "Providers");
 
 	public static Html Settings(SettingsPage page, string user) =>
-		Layout(SettingsBody(page), user);
+		Page(SettingsBody(page), user, page.Form.Title, "Zones");
 
 	public static Html Status(StatusModel status, string user) =>
-		Layout(StatusBody(status), user);
+		Page(StatusBody(status), user, "Status");
 
 	public static Html Zone(ZonePage page, string user) =>
-		Layout(ZoneBody(page), user);
+		Page(ZoneBody(page), user, page.Name, "Zones");
+
+	public static Html ZoneForm(FormModel form, string user) =>
+		Page(FormCard(form), user, form.Title, "Zones");
 
 	public static Html ZoneText(ZoneTextModel page, string user) =>
-		Layout(ZoneTextBody(page), user);
+		Page(ZoneTextBody(page), user, page.Title, "Zones");
 
 	public static Html Zones(ZoneListModel list, string user) =>
-		Layout(ZonesBody(list), user);
+		Page(ZonesBody(list), user, list.Title);
+
+	// the title goes from the page to its section, so that a narrow tab still says which page it is (#223)
+	private static Html Page(Html body, string user, params string[] title) =>
+		Layout(body, string.Join(" | ", [.. title, "Rivendell"]), user);
 
 	// links and fields inside swap only the element, and leave the rest of the page as it is (#75)
 	private static Html InPlace(Maybe<string> place) =>
@@ -68,7 +76,7 @@ internal static partial class Views
 		form with { Title = "" };
 
 	[Template("layout")]
-	private static partial Html Layout(Html body, string user);
+	private static partial Html Layout(Html body, string title, string user);
 
 	[Template("activity")]
 	private static partial Html ActivityBody(ActivityPage page);

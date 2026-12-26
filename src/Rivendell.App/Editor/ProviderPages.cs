@@ -24,7 +24,8 @@ public sealed record ProviderListModel(ImmutableArray<ProviderRow> Providers, Ma
 /// <param name="Url">The form that edits it.</param>
 /// <param name="Nameservers">The names of its nameservers.</param>
 /// <param name="Zones">How many zones use it.</param>
-public sealed record ProviderRow(string Name, string Url, string Nameservers, int Zones);
+/// <param name="ZonesUrl">The list of those zones, or <c>None</c> if there are none.</param>
+public sealed record ProviderRow(string Name, string Url, string Nameservers, int Zones, Maybe<string> ZonesUrl);
 
 /// <summary>
 /// The list of providers, and the form that adds and edits them.
@@ -62,14 +63,16 @@ public static class ProviderPages
 		from providers in deps.Providers(ct)
 		from zones in deps.Zones(ct)
 		select new ProviderListModel(
-			[
-				.. providers.Select(x => new ProviderRow(
-					Form.Label(x),
-					Links.Provider(x),
-					string.Join(", ", x.NsNames.Select(ZonePages.Display)),
-					zones.Count(z => z.Providers.Any(p => p.Provider.Id == x.Id)))),
-			],
+			[.. providers.Select(x => ToRow(x, zones.Count(z => z.Providers.Any(p => p.Provider.Id == x.Id))))],
 			providers.IsEmpty ? NoProviders : M.None);
+
+	private static ProviderRow ToRow(Provider provider, int zones) =>
+		new(
+			Form.Label(provider),
+			Links.Provider(provider),
+			string.Join(", ", provider.NsNames.Select(ZonePages.Display)),
+			zones,
+			zones > 0 ? Links.ZonesAt(provider.Id) : M.None);
 
 	/// <summary>
 	/// Return the form that adds a provider. One that Rivendell knows has nothing else to fill in.
@@ -145,10 +148,18 @@ public static class ProviderPages
 
 	private static Task<Result<Provider>> FindAsync(long providerId, EditorDeps deps, CancellationToken ct) =>
 		from providers in deps.Providers(ct)
-		from provider in providers.FirstOrNone(x => x.Id == providerId)
-			.ToResult(() => R.Fail("There is no provider with ID {Id}", providerId).WithKind(FailureKind.NotFound))
-			.AsTask()
+		from provider in Find(providers, providerId).AsTask()
 		select provider;
+
+	/// <summary>
+	/// Return the provider with an ID.
+	/// </summary>
+	/// <param name="providers">Every provider.</param>
+	/// <param name="providerId">The provider's ID.</param>
+	/// <returns>The provider, or a failure if there is no such provider.</returns>
+	internal static Result<Provider> Find(ImmutableArray<Provider> providers, long providerId) =>
+		providers.FirstOrNone(x => x.Id == providerId)
+			.ToResult(() => R.Fail("There is no provider with ID {Id}", providerId).WithKind(FailureKind.NotFound));
 
 	private static FormModel NewForm(FormValues values)
 	{
@@ -191,6 +202,7 @@ public static class ProviderPages
 		var form = Build($"Edit {provider.Name}", url, values);
 		return form with
 		{
+			Subject = provider.Name,
 			Fields = canChange ? WithTsig(form.Fields, url, values) : form.Fields,
 			Warning = "Saving new nameservers publishes every zone that uses the provider." +
 				(canChange

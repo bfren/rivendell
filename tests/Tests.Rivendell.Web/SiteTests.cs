@@ -237,7 +237,10 @@ public sealed class SiteTests : IAsyncLifetime
 		var page = await client.GetStringAsync("/", Ct);
 
 		// Assert
-		Assert.Matches($"<footer[^>]*>\\s*<div[^>]*>copyright &copy; 2026 bfren<br>Rivendell {Regex.Escape(version)}</div>", page);
+		Assert.Matches(
+			"<footer[^>]*>\\s*<div[^>]*>copyright &copy; 2026 <a href=\"https://github.com/bfren/rivendell\">bfren</a><br>"
+			+ $"Rivendell {Regex.Escape(version)}</div>",
+			page);
 	}
 
 	[Fact]
@@ -413,7 +416,7 @@ public sealed class SiteTests : IAsyncLifetime
 			["/settings", "/history", "/file"],
 			x => Assert.Contains(
 				$"<a class=\"btn\" href=\"/zones/{zone.Id}\">Back</a>", shown[$"/zones/{zone.Id}{x}"]));
-		Assert.Single(Regex.Matches(shown[$"/zones/{zone.Id}/settings"], "Settings of example.com"));
+		Assert.Single(Regex.Matches(shown[$"/zones/{zone.Id}/settings"], ">Settings of example.com<"));
 		Assert.Contains($"<a href=\"/zones/{zone.Id}\">example.com</a>", shown["/status"]);
 		Assert.DoesNotContain("Set up at", shown[$"/zones/{zone.Id}"]); // it has a link to them instead (#94)
 		var steps = Regex.Match(
@@ -664,7 +667,7 @@ public sealed class SiteTests : IAsyncLifetime
 
 		// Act
 		var html = Assert.IsType<HtmlReply>(
-			Reply.Html(Views.Form(new("Title", "/", "Save", "/", [field]), "ben")).AssertOk()).Content!;
+			Reply.Html(Views.ZoneForm(new("Title", "/", "Save", "/", [field]), "ben")).AssertOk()).Content!;
 
 		// Assert
 		Assert.Matches("<(input|select|textarea)[^>]* autofocus", html);
@@ -831,6 +834,77 @@ public sealed class SiteTests : IAsyncLifetime
 				string.Join(
 					' ',
 					Regex.Matches(page, "class=\"btn[^\"]*\" href=\"([^\"]+)\"").Select(x => x.Groups[1].Value)));
+	}
+
+	[Fact]
+	public async Task Each_Page_Has_Its_Own_Title()
+	{
+		// Arrange
+		using var client = await StartAsync();
+		client.DefaultRequestHeaders.Add("Accept", "text/html");
+		var zone = await SaveZoneAsync("A & B");
+		var provider = zone.Providers[0].Provider.Id;
+		var expected = new Dictionary<string, string>
+		{
+			["/"] = "Zones",
+			[$"/?provider={provider}"] = "Zones at A & B",
+			["/zones/new"] = "Add a zone | Zones",
+			["/zones/import"] = "Import a zone | Zones",
+			[$"/zones/{zone.Id}"] = "example.com | Zones",
+			[$"/zones/{zone.Id}/records/{zone.Records[0].Id}"] = "example.com | Zones", // it opens in the zone's page
+			[$"/zones/{zone.Id}/file"] = "Zone file for example.com | Zones",
+			[$"/zones/{zone.Id}/settings"] = "Settings of example.com | Zones",
+			[$"/zones/{zone.Id}/history"] = "History of example.com | Zones",
+			[$"/zones/{zone.Id}/remove"] = "Remove example.com | Zones",
+			["/providers"] = "Providers",
+			["/providers/new"] = "Add a provider | Providers",
+			[$"/providers/{provider}"] = "A & B | Providers",
+			["/activity"] = "Activity",
+			["/status"] = "Status",
+			["/nowhere"] = "Error 404",
+		};
+
+		// Act
+		var titles = new Dictionary<string, string>();
+		foreach (var path in expected.Keys)
+		{
+			using var response = await client.GetAsync(path, Ct);
+			var page = await response.Content.ReadAsStringAsync(Ct);
+			titles[path] = WebUtility.HtmlDecode(Regex.Match(page, "<title>([^<]*)</title>").Groups[1].Value);
+		}
+
+		// Assert
+		Assert.Equal(expected.ToDictionary(x => x.Key, x => $"{x.Value} | Rivendell"), titles);
+	}
+
+	[Fact]
+	public async Task Zones_Can_Be_Filtered_From_A_Providers_Pill_And_Its_Number_Of_Zones()
+	{
+		// Arrange
+		using var client = await StartAsync();
+		using var unused = await client.PostAsync("/providers/new", Hetzner(), Ct);
+		var zone = await SaveZoneAsync("Other");
+		var url = $"/?provider={zone.Providers[0].Provider.Id}";
+
+		// Act
+		var all = await client.GetStringAsync("/", Ct);
+		var filtered = await client.GetStringAsync(url, Ct);
+		var none = await client.GetStringAsync("/?provider=1", Ct);
+		var providers = await client.GetStringAsync("/providers", Ct);
+		using var missing = await client.GetAsync("/?provider=99", Ct);
+
+		// Assert
+		Assert.Matches($"<a class=\"badge [^\"]*\" href=\"{Regex.Escape(url)}\"", all);
+		Assert.Matches("<span class=\"badge [^\"]*\"[^>]*>Home ", all);
+		Assert.DoesNotContain(">Show all</a>", all);
+		Assert.Contains(">Zones at Other</h1>", filtered);
+		Assert.Contains(">example.com</a>", filtered);
+		Assert.Contains("href=\"/\">Show all</a>", filtered);
+		Assert.Contains("No zone uses this provider", none);
+		Assert.Contains("href=\"/\">Show all</a>", none);
+		Assert.Contains($"<a href=\"{url}\">1<", providers);
+		Assert.Contains("<td>0</td>", providers);
+		Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
 	}
 
 	[Fact]
