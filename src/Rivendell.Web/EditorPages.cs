@@ -29,13 +29,13 @@ internal static class EditorPages
 
 	public static HandlerAsync NewZone(EditorDeps deps) => req =>
 		from form in ZoneForms.NewAsync(deps, req.Cancellation)
-		from reply in Reply.Html(Views.Form(form, Guard.UserName(req)))
+		from reply in Reply.Html(Views.ZoneForm(form, Guard.UserName(req)))
 		select reply;
 
 	public static HandlerAsync AddZone(EditorDeps deps) => req =>
 		from values in Parse.FormAsync(req)
 		from submitted in ZoneForms.AddAsync(values, deps, req.Cancellation)
-		from reply in Respond.Submitted(submitted, x => Views.Form(x, Guard.UserName(req)))
+		from reply in Respond.Submitted(submitted, x => Views.ZoneForm(x, Guard.UserName(req)))
 		select reply;
 
 	public static HandlerAsync ImportZone(EditorDeps deps) => req =>
@@ -93,14 +93,14 @@ internal static class EditorPages
 		from zone in req.Route<long>("zone")
 		from snapshot in req.Route<long>("snapshot")
 		from form in HistoryPages.RestorationAsync(zone, snapshot, deps, req.Cancellation)
-		from reply in Reply.Html(Views.Form(form, Guard.UserName(req)))
+		from reply in Reply.Html(Views.ZoneForm(form, Guard.UserName(req)))
 		select reply;
 
 	public static HandlerAsync RestoreSnapshot(EditorDeps deps) => req =>
 		from zone in req.Route<long>("zone")
 		from snapshot in req.Route<long>("snapshot")
 		from submitted in HistoryPages.RestoreAsync(zone, snapshot, deps, req.Cancellation)
-		from reply in Respond.Submitted(submitted, x => Views.Form(x, Guard.UserName(req)))
+		from reply in Respond.Submitted(submitted, x => Views.ZoneForm(x, Guard.UserName(req)))
 		select reply;
 
 	public static HandlerAsync Settings(EditorDeps deps) => req =>
@@ -120,7 +120,7 @@ internal static class EditorPages
 		from zone in req.Route<long>("zone")
 		from provider in req.Route<long>("provider")
 		from form in ProviderSetups.KeyAsync(zone, provider, deps, req.Cancellation)
-		from reply in Reply.Html(Views.Form(form, Guard.UserName(req)))
+		from reply in Reply.Html(Views.ZoneForm(form, Guard.UserName(req)))
 		select reply;
 
 	public static HandlerAsync SaveZoneKey(EditorDeps deps) => req =>
@@ -128,20 +128,20 @@ internal static class EditorPages
 		from provider in req.Route<long>("provider")
 		from values in Parse.FormAsync(req)
 		from submitted in ProviderSetups.SaveKeyAsync(zone, provider, values, deps, req.Cancellation)
-		from reply in Respond.Submitted(submitted, x => Views.Form(x, Guard.UserName(req)))
+		from reply in Respond.Submitted(submitted, x => Views.ZoneForm(x, Guard.UserName(req)))
 		select reply;
 
 	public static HandlerAsync Removal(EditorDeps deps) => req =>
 		from zone in req.Route<long>("zone")
 		from form in ZoneForms.RemovalAsync(zone, deps, req.Cancellation)
-		from reply in Reply.Html(Views.Form(form, Guard.UserName(req)))
+		from reply in Reply.Html(Views.ZoneForm(form, Guard.UserName(req)))
 		select reply;
 
 	public static HandlerAsync RemoveZone(EditorDeps deps) => req =>
 		from zone in req.Route<long>("zone")
 		from values in Parse.FormAsync(req)
 		from submitted in ZoneForms.RemoveAsync(zone, values, deps, req.Cancellation)
-		from reply in Respond.Submitted(submitted, x => Views.Form(x, Guard.UserName(req)))
+		from reply in Respond.Submitted(submitted, x => Views.ZoneForm(x, Guard.UserName(req)))
 		select reply;
 
 	/// <summary>
@@ -191,24 +191,24 @@ internal static class EditorPages
 	/// The query holds what has been typed so far, when the form is loaded again for another provider.
 	/// </summary>
 	public static Result<Reply> NewProvider(Req req) =>
-		Reply.Html(Views.Form(ProviderPages.New(Parse.Query(req)), Guard.UserName(req)));
+		Reply.Html(Views.ProviderForm(ProviderPages.New(Parse.Query(req)), Guard.UserName(req)));
 
 	public static HandlerAsync AddProvider(EditorDeps deps) => req =>
 		from values in Parse.FormAsync(req)
 		from submitted in ProviderPages.AddAsync(values, deps)
-		from reply in Respond.Submitted(submitted, x => Views.Form(x, Guard.UserName(req)))
+		from reply in Respond.Submitted(submitted, x => Views.ProviderForm(x, Guard.UserName(req)))
 		select reply;
 
 	public static HandlerAsync EditProvider(EditorDeps deps) => req =>
 		from provider in req.Route<long>("provider")
 		from form in ProviderPages.EditAsync(provider, Parse.Query(req), deps, req.Cancellation)
-		from reply in Reply.Html(Views.Form(form, Guard.UserName(req)))
+		from reply in Reply.Html(Views.ProviderForm(form, Guard.UserName(req)))
 		select reply;
 
 	public static HandlerAsync SaveProvider(EditorDeps deps) => req =>
 		from provider in req.Route<long>("provider")
 		from values in Parse.FormAsync(req)
 		from submitted in ProviderPages.SaveAsync(provider, values, deps, req.Cancellation)
-		from reply in Respond.Submitted(submitted, x => Views.Form(x, Guard.UserName(req)))
+		from reply in Respond.Submitted(submitted, x => Views.ProviderForm(x, Guard.UserName(req)))
 		select reply;
 }

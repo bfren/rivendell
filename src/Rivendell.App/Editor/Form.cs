@@ -33,6 +33,11 @@ public sealed record FormModel(
 	ImmutableArray<FormField> Fields)
 {
 	/// <summary>
+	/// Gets the name of what the form is about, for the title of its page, or <c>None</c> to use the form's title.
+	/// </summary>
+	public Maybe<string> Subject { get; init; }
+
+	/// <summary>
 	/// Gets what to know before sending the form, or an empty string.
 	/// </summary>
 	public string Warning { get; init; } =

@@ -202,6 +202,7 @@ public static class ProviderPages
 		var form = Build($"Edit {provider.Name}", url, values);
 		return form with
 		{
+			Subject = provider.Name,
 			Fields = canChange ? WithTsig(form.Fields, url, values) : form.Fields,
 			Warning = "Saving new nameservers publishes every zone that uses the provider." +
 				(canChange
