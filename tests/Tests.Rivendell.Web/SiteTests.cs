@@ -1010,6 +1010,21 @@ public sealed class SiteTests : IAsyncLifetime
 		Assert.Contains(message, page);
 	}
 
+	// one for each record that is ticked, and ASP.NET's own limit is 1024 values in a form (#227)
+	[Fact]
+	public async Task A_Large_Zone_Can_Be_Imported()
+	{
+		// Arrange
+		using var client = await StartAsync();
+		using var form = Form([.. Enumerable.Range(1, 5000).Select(x => ("records", $"-{x}"))]);
+
+		// Act
+		using var response = await client.PostAsync("/zones/import", form, Ct);
+
+		// Assert: it was read, and refused only because it has no name or zone file
+		Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+	}
+
 	private static string ShownUser(string page) =>
 		WebUtility.HtmlDecode(Regex.Match(page, "Logged in as </span>([^<]*)</span>").Groups[1].Value);
 
