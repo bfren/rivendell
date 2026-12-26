@@ -193,11 +193,13 @@ public static class HistoryPages
 			Links.Zone(zone.Id, "/history"),
 			Fields: [])
 		{
-			Warning =
+			Warnings =
+			[
 				$"This replaces all the zone's records with those published {Time(snapshot)}. Only the records come " +
 				"back: the SOA settings, default TTL and providers stay as they are now, even where the comparison " +
 				"shows that they differ. The serial goes up only if that changes the zone file. The current " +
 				"version stays in the history.",
+			],
 		};
 
 	// the form doesn't show the records, so each problem has to say which one it is about

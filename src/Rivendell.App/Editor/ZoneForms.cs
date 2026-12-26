@@ -208,9 +208,9 @@ public static class ZoneForms
 	/// Return what to know before adding a zone.
 	/// </summary>
 	/// <param name="providers">Every provider.</param>
-	/// <returns>A warning if there are no providers, or an empty string.</returns>
-	internal static string ProvidersWarning(ImmutableArray<Provider> providers) =>
-		providers.IsEmpty ? "There are no providers yet. Add one first: every zone needs one." : string.Empty;
+	/// <returns>A warning if there are no providers, or nothing.</returns>
+	internal static ImmutableArray<string> ProvidersWarning(ImmutableArray<Provider> providers) =>
+		providers.IsEmpty ? ["There are no providers yet. Add one first: every zone needs one."] : [];
 
 	private static FormModel NewForm(ImmutableArray<Provider> providers, FormValues values) =>
 		new(
@@ -223,7 +223,7 @@ public static class ZoneForms
 				Form.Providers(providers, values),
 			])
 		{
-			Warning = ProvidersWarning(providers),
+			Warnings = ProvidersWarning(providers),
 		};
 
 	/// <summary>
@@ -337,10 +337,12 @@ public static class ZoneForms
 			Links.Zone(zone.Id),
 			[Form.Tick(Gone, "The delegation has gone from the registrar", FormValues.Empty)])
 		{
-			Warning =
+			Warnings =
+			[
 				"First remove the zone's nameservers at the registrar, and wait for the old ones to age out. Until " +
 				"then, someone else could add the zone at a provider and answer for it. This also deletes the zone's " +
 				"records, history and its keys at the providers, and Rivendell does not check the registrar for you.",
+			],
 		};
 
 	// the first label of an RNAME is the part before the @

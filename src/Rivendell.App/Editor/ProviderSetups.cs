@@ -24,7 +24,6 @@ namespace Rivendell.App;
 /// Whether every nameserver of the provider is green, nothing is wrong with its key, and the registrar isn't known to
 /// leave any of them out.
 /// </param>
-/// <param name="Warning">What is less safe about the provider, if anything is.</param>
 /// <param name="Refusal">Why home BIND last refused the provider, and what to do about it.</param>
 /// <param name="Steps">What to do, in the order that works.</param>
 /// <param name="KeyUrl">The form that makes a new key, or <c>None</c> if the provider doesn't support TSIG.</param>
@@ -33,7 +32,6 @@ public sealed record ProviderSetup(
 	string Provider,
 	Maybe<string> Notice,
 	bool UpToDate,
-	Maybe<string> Warning,
 	Maybe<string> Refusal,
 	ImmutableArray<SetupStep> Steps,
 	Maybe<PageLink> KeyUrl)
@@ -64,14 +62,6 @@ public sealed record SetupValue(string Label, string Value);
 /// </summary>
 public static class ProviderSetups
 {
-	/// <summary>
-	/// The warning about a provider that doesn't support TSIG (#215).
-	/// </summary>
-	internal const string NoTsig =
-		"Without TSIG, this provider is let in by its address alone, and it can't tell whether a zone really came " +
-		"from home. Anyone who takes over the remote could copy its zones, or send it false ones and so change any " +
-		"record. Choose a provider that supports TSIG if you can.";
-
 	/// <summary>
 	/// Return the form that replaces a zone's key at a provider, such as after a leak.
 	/// </summary>
@@ -171,7 +161,6 @@ public static class ProviderSetups
 			provider.Name,
 			notice,
 			UpToDate: notice is None && StatusView.IsUpToDate(zone, provider, seen),
-			Warning: provider.SupportsTsig ? M.None : NoTsig,
 			// a problem with the key here is why it was refused, and says what to do
 			Refusal: problem is Some<string>
 				? M.None
@@ -418,7 +407,10 @@ public static class ProviderSetups
 				]
 				: [])
 		{
-			Warning = "This replaces the old key at once. The provider can't copy the zone until you enter the new one " +
+			Warnings =
+			[
+				"This replaces the old key at once. The provider can't copy the zone until you enter the new one " +
 				"there, which the zone's settings then show.",
+			],
 		};
 }

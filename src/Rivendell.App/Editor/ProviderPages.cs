@@ -44,6 +44,12 @@ public static class ProviderPages
 	private const string TsigAsked =
 		"tsig-asked";
 
+	// shown only while someone is choosing it, because it can't help them later (#225)
+	private const string NoTsig =
+		"This provider doesn't support TSIG. If someone broke into the remote, they could change this provider's copy " +
+		"of your zones, and so send your visitors or your email somewhere else. That can't happen with a provider " +
+		"that supports TSIG.";
+
 	/// <summary>
 	/// What to show when there are no providers.
 	/// </summary>
@@ -189,7 +195,7 @@ public static class ProviderPages
 				choice,
 				.. kind == Text(ProviderKind.Other) ? WithTsig(form.Fields, Links.NewProvider, values) : [],
 			],
-			Warning = keyless ? ProviderSetups.NoTsig : "",
+			Warnings = keyless ? [NoTsig] : [],
 		};
 	}
 
@@ -200,17 +206,19 @@ public static class ProviderPages
 	{
 		var url = Links.Provider(provider);
 		var canChange = provider.Kind == ProviderKind.Other;
-		var keyless = IsKeyless(provider, values);
 		var form = Build($"Edit {provider.Name}", url, values);
 		return form with
 		{
 			Subject = provider.Name,
 			Fields = canChange ? WithTsig(form.Fields, url, values) : form.Fields,
-			Warning = "Saving new nameservers publishes every zone that uses the provider." +
+			Warnings =
+			[
+				"Saving new nameservers publishes every zone that uses the provider." +
 				(canChange
 					? " So does changing whether it supports TSIG, which also removes its keys or makes new ones."
-					: "") +
-				(keyless ? " " + ProviderSetups.NoTsig : ""),
+					: ""),
+				.. provider.SupportsTsig && IsKeyless(provider, values) ? [NoTsig] : ImmutableArray<string>.Empty,
+			],
 		};
 	}
 

@@ -38,10 +38,10 @@ public sealed record FormModel(
 	public Maybe<string> Subject { get; init; }
 
 	/// <summary>
-	/// Gets what to know before sending the form, or an empty string.
+	/// Gets what to know before sending the form. Each is shown apart from the others.
 	/// </summary>
-	public string Warning { get; init; } =
-		string.Empty;
+	public ImmutableArray<string> Warnings { get; init; } =
+		[];
 
 	/// <summary>
 	/// Gets the problems that are not about one of the fields.
