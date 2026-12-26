@@ -294,25 +294,28 @@ public static class ProviderPages
 		// another provider can share an address, and must still be let in
 		var addresses = string.Join(", ", ProviderSetups.AtRelay(provider)
 			.Except(providers.Where(x => x.Id != provider.Id).SelectMany(x => ProviderSetups.AtRelay(x))));
-		var afterwards =
-			$"Afterwards, delete your zones at {name}." +
-			(addresses.Length > 0
-				? $" Then, on the remote, take these out of SECONDARIES in .env in Rivendell's folder, if they are there: " +
-					$"{addresses}. Run \"docker compose up -d --wait\" there, so that the relay stops letting them in."
-				: "");
+		// the relay doesn't start without any address, such as when only the provider that it ships with was let in
+		var relay = addresses.Length > 0
+			? " Then, on the remote, take these out of SECONDARIES in .env in Rivendell's folder, if they are there: " +
+				$"{addresses}. Run \"docker compose up -d --wait\" there, so that the relay stops letting them in. If no " +
+				"other address would be left, let another provider in first, because the relay needs at least one."
+			: "";
+		// the zone's own NS records named it until now, and those last a day (ZoneFile.ApexNsTtl)
 		return used.Length == 0
-			? form with { Warnings = [$"No zone uses {name}. " + afterwards] }
+			? form with { Warnings = [$"No zone uses {name}. If any of your zones are still there, delete them.{relay}"] }
 			: form with
 			{
 				Fields = [Form.Tick(Gone, $"{name}'s nameservers have gone from the registrar", FormValues.Empty)],
 				Warnings =
 				[
-					$"First, at the registrar, remove {name}'s nameservers from each zone that uses it: {used}. Wait for " +
-					"the old ones to age out, which can take a day or two. Until then, some visitors are still sent " +
-					"there. Rivendell does not check the registrar for you.",
+					$"These zones use {name}: {used}. First, check that each one has another provider that is green under " +
+					"Status on the zone's page, and whose nameservers the registrar lists, or the domain will stop " +
+					$"working. Then remove {name}'s nameservers at the registrar, and wait for the old ones to age out, " +
+					"which can take a day or two. Rivendell does not check the registrar for you.",
 					$"Deleting {name} takes it off those zones" +
 					(provider.SupportsTsig ? ", deletes their keys for it," : "") + " and publishes them again. " +
-					afterwards,
+					$"Afterwards, wait another day before you delete the zones at {name}, because some visitors are still " +
+					$"sent there, and someone else could claim a zone that you delete.{relay}",
 				],
 			};
 	}

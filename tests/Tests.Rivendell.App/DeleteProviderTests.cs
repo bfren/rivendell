@@ -60,7 +60,7 @@ public class DeleteProviderTests
 
 		// Assert
 		Assert.Contains("is the only provider", last.AssertFailure().ToString());
-		Assert.Contains("no other provider: example.com, example.org.", only.AssertFailure().ToString());
+		Assert.Contains("no other provider with a nameserver: example.com, example.org.", only.AssertFailure().ToString());
 		missing.AssertFailure().AssertKind(FailureKind.NotFound);
 		Assert.Empty(fixture.Calls);
 		Assert.Equal(before, await fixture.StateAsync());
@@ -113,7 +113,7 @@ public class DeleteProviderTests
 
 		// Assert
 		Assert.Equal(new FormLink("Delete", $"/providers/{freeDns.Id}/delete", Danger: true), edit.More.AssertSome());
-		Assert.Contains("each zone that uses it: example.com.", form.Warnings[0]);
+		Assert.Contains("These zones use 1984: example.com.", form.Warnings[0]);
 		Assert.DoesNotContain(hetzner.TransferIps[0].ToString(), form.Warnings[1]); // Hetzner still needs it
 		Assert.Equal(supportsTsig, form.Warnings[1].Contains("keys"));
 		Assert.Single(Assert.Single(Assert.IsType<Again<FormModel>>(unticked).Page.Fields).Problems);
@@ -164,6 +164,22 @@ public class DeleteProviderTests
 		Assert.Contains("example.com", Assert.Single(only.Problems));
 		Assert.All([last, only], x => Assert.Equal((0, 0, ""), (x.Fields.Length, x.Warnings.Length, x.Submit)));
 		Assert.Equal(only.Problems, Assert.IsType<Again<FormModel>>(sent).Page.Problems);
+	}
+
+	// a provider can be saved with no nameservers, and a zone with only those can't be published
+	[Fact]
+	public async Task Another_Provider_With_No_Nameservers_Is_Not_Enough()
+	{
+		// Arrange
+		using var fixture = await PublishFixture.CreateAsync();
+		var (hetzner, bare) = (await SaveAsync(fixture, Hetzner), await SaveAsync(fixture, FreeDns with { NsNames = [] }));
+		await AddWithAsync(fixture, "example.com", hetzner, bare);
+
+		// Act
+		var form = (await ProviderPages.DeletionAsync(hetzner.Id, fixture.Editor, Ct)).AssertOk();
+
+		// Assert
+		Assert.Contains("example.com", Assert.Single(form.Problems));
 	}
 
 	private static async Task<Provider> SaveAsync(PublishFixture fixture, Provider provider) =>

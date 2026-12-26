@@ -366,7 +366,7 @@ public static class Publish
 		};
 
 	/// <summary>
-	/// Check that every zone would still have a provider if one were deleted.
+	/// Check that every zone would still have a provider with a nameserver if one were deleted.
 	/// </summary>
 	/// <param name="provider">The provider to delete.</param>
 	/// <param name="providers">Every provider.</param>
@@ -384,14 +384,15 @@ public static class Publish
 		}
 
 		var stranded = zones
-			.Where(zone => zone.Providers.All(x => x.Provider.Id == provider.Id))
+			.Where(zone => zone.Providers.Any(x => x.Provider.Id == provider.Id)
+				&& !zone.Providers.Any(x => x.Provider.Id != provider.Id && x.Provider.NsNames.Length > 0))
 			.Select(x => ZonePages.Display(x.Name))
 			.ToArray();
 		return stranded.Length == 0
 			? R.True
 			: R.Fail(
-				"{Provider} can't be deleted, because these zones have no other provider: {Zones}. In the settings of " +
-				"each one, choose another provider and set it up.",
+				"{Provider} can't be deleted, because these zones have no other provider with a nameserver: " +
+				"{Zones}. In the settings of each one, choose another provider and set it up.",
 				provider.Name,
 				string.Join(", ", stranded))
 				.WithKind(FailureKind.Invalid);
