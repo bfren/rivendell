@@ -90,13 +90,17 @@ public class DeleteProviderTests
 		Assert.Equal(before, await fixture.StateAsync());
 	}
 
-	[Fact]
-	public async Task The_Form_Says_What_To_Do_And_Must_Be_Ticked()
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task The_Form_Says_What_To_Do_And_Must_Be_Ticked(bool supportsTsig)
 	{
 		// Arrange
 		using var fixture = await PublishFixture.CreateAsync();
 		var hetzner = await SaveAsync(fixture, Hetzner);
-		var freeDns = await SaveAsync(fixture, FreeDns with { TransferIps = [hetzner.TransferIps[0]] }); // shares it
+		var freeDns = await SaveAsync(
+			fixture,
+			FreeDns with { TransferIps = [hetzner.TransferIps[0]], SupportsTsig = supportsTsig }); // shares its address
 		var zone = await AddWithAsync(fixture, "example.com", hetzner, freeDns);
 
 		// Act
@@ -111,6 +115,7 @@ public class DeleteProviderTests
 		Assert.Equal(new FormLink("Delete", $"/providers/{freeDns.Id}/delete", Danger: true), edit.More.AssertSome());
 		Assert.Contains("each zone that uses it: example.com.", form.Warnings[0]);
 		Assert.DoesNotContain(hetzner.TransferIps[0].ToString(), form.Warnings[1]); // Hetzner still needs it
+		Assert.Equal(supportsTsig, form.Warnings[1].Contains("keys"));
 		Assert.Single(Assert.Single(Assert.IsType<Again<FormModel>>(unticked).Page.Fields).Problems);
 		Assert.Equal(2, untouched.Providers.Length);
 		var done = Assert.IsType<Done<FormModel>>(ticked);

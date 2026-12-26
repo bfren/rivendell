@@ -309,8 +309,9 @@ public static class ProviderPages
 				[
 					$"First, at the registrar, remove {name}'s nameservers from each zone that uses it: {used}. Wait for " +
 					"the old ones to age out, which can take a day or two. Until then, some visitors are still sent " +
-					$"there. Rivendell does not check the registrar for you.",
-					$"Deleting {name} takes it off those zones, deletes their keys for it, and publishes them again. " +
+					"there. Rivendell does not check the registrar for you.",
+					$"Deleting {name} takes it off those zones" +
+					(provider.SupportsTsig ? ", deletes their keys for it," : "") + " and publishes them again. " +
 					afterwards,
 				],
 			};
