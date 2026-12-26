@@ -785,6 +785,7 @@ rm docker-compose.override.yml
     $told = Invoke-In 'check-home' @'
 cd /data/rivendell
 mkdir -m 700 v/backup/2020-01-01-2300 v/backup/mine
+mkdir v/extra && touch v/extra/file # someone's own, which must not stop a restore
 docker compose exec -T backup sh -c '
     grep "setup.nu backup" /etc/crontabs/root
     $(sed -n "s|^0 23 \* \* \* \(.*\) > /proc.*|\1|p" /etc/crontabs/root)' < /dev/null 2>&1
@@ -806,6 +807,9 @@ cd /data/rivendell
 echo 'services: {}' > docker-compose.override.yml
 sed -i 's/^NTFY_TOKEN=.*/NTFY_TOKEN=lost/' .env
 stat -c 'mode %a %u' . > /tmp/before
+sed -i 's|^BACKUP_PATH=.*|BACKUP_PATH="./v/backup"|' .env
+./rv backup 2>&1 || true
+sed -i 's|^BACKUP_PATH=.*|BACKUP_PATH=./v/backup|' .env
 ./rv restore 2020-01-01-2300 2>&1 || echo refused
 ./rv restore $name 2>&1 || true
 stat -c 'mode %a %u' . | cmp - /tmp/before && echo 'folder is the same'
@@ -813,6 +817,7 @@ ls -A; grep ^NTFY_TOKEN= .env
 "@
     $missing = 'Stopping Rivendell', 'Backing up what is there now', "Restoring $name", 'Starting Rivendell' |
         Where-Object { $told -notmatch "(?m)^$([regex]::Escape($_))\.\.\. done$" }
+    Assert-That 'a place for backups that Compose reads in another way is refused' ($told -match 'BACKUP_PATH in .env must start') $told
     Assert-That 'a backup that is not there changes nothing' ($told -match 'There is no backup called 2020-01-01-2300' -and $told -match '(?m)^refused$') $told
     Assert-That 'a backup is restored with one command' (-not $missing -and $told -match 'the tunnel is up') $told
     Assert-That 'with the settings, and without what was not there then' `

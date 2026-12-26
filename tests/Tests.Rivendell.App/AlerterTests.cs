@@ -894,7 +894,7 @@ public class AlerterTests
 	}
 
 	private const string NoBackup =
-		"There has been no backup of home for 36 hours. To make one, and see if it works: ./rv backup";
+		"Rivendell has seen no new backup of home for 36 hours. The Backups page may say why.";
 
 	private const string BackedUp =
 		"Home has been backed up.";
@@ -922,12 +922,15 @@ public class AlerterTests
 		Assert.Equal([NoBackup, BackedUp], messages);
 	}
 
-	// a new installation has none until 23:00, but if the first never comes, nothing else says so
-	[Fact]
-	public async Task With_No_Backups_The_Time_Counts_From_The_First_Look()
+	// a new installation has none until 23:00, but if the first never comes, or the folder can't be read, nothing else
+	// says so
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task With_No_Backups_The_Time_Counts_From_The_First_Look(bool readable)
 	{
 		// Arrange
-		newestBackup = () => R.Wrap<Maybe<DateTimeOffset>>(M.None);
+		newestBackup = () => readable ? R.Wrap<Maybe<DateTimeOffset>>(M.None) : R.Fail("no permission");
 
 		// Act
 		await CheckAfterAsync(TimeSpan.Zero);
