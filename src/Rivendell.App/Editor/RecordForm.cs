@@ -27,14 +27,22 @@ public static class RecordForm
 	public const string NewPlace =
 		"record-new";
 
+	// any type with no fields of its own, whose data is typed as in a zone file (#229)
+	private const string Other =
+		"Other";
+
 	/// <summary>
-	/// The types that can be added and edited. The others are only shown (#128).
+	/// The types that can be chosen, the last of which stands for all those with no fields of their own.
 	/// </summary>
 	internal static readonly ImmutableArray<string> Types =
-		["A", "AAAA", "CNAME", "MX", "TXT", "SRV", "CAA"];
+		["A", "AAAA", "CNAME", "MX", "TXT", "SRV", "CAA", "NS", Other];
 
 	private const string Type =
 		"type";
+
+	// the name of the type, when Other is chosen
+	private const string OtherType =
+		"other-type";
 
 	// the address when the form was opened, to tell whether it has been edited since
 	private const string Opened =
@@ -84,7 +92,7 @@ public static class RecordForm
 	/// <param name="values">What has been filled in already, such as before the type was changed.</param>
 	/// <param name="deps">Effects to call.</param>
 	/// <param name="ct">Cancellation token.</param>
-	/// <returns>The view model, or a failure if there is no such zone or record, or it can't be edited.</returns>
+	/// <returns>The view model, or a failure if there is no such zone or record, or no such type.</returns>
 	public static Task<Result<ZonePage>> ViewAsync(
 		long zoneId,
 		long recordId,
@@ -109,7 +117,7 @@ public static class RecordForm
 	/// <param name="ct">Cancellation token.</param>
 	/// <returns>
 	/// The zone's page to go to, or the form again if the change was refused, or a failure if there is no such zone or
-	/// record, or it can't be edited.
+	/// record, or no such type.
 	/// </returns>
 	public static async Task<Result<Submitted<ZonePage>>> SaveAsync(
 		long zoneId,
@@ -143,8 +151,8 @@ public static class RecordForm
 	/// <param name="recordId">The record's ID.</param>
 	/// <param name="deps">Effects to call.</param>
 	/// <returns>
-	/// The zone's page to go to, or a failure if there is no such zone or record, it can't be edited or the zone can't
-	/// be published without it.
+	/// The zone's page to go to, or a failure if there is no such zone or record, or the zone can't be published
+	/// without it.
 	/// </returns>
 	public static Task<Result<Submitted<ZonePage>>> DeleteAsync(long zoneId, long recordId, EditorDeps deps) =>
 		deps.Publish(new EditZone(
@@ -154,14 +162,6 @@ public static class RecordForm
 				select zone with { Records = zone.Records.Remove(record) },
 			PublishReason.Edit))
 			.MapAsync(_ => (Submitted<ZonePage>)new Done<ZonePage>(Links.Zone(zoneId), "Deleted"));
-
-	/// <summary>
-	/// Check whether the form can edit a record.
-	/// </summary>
-	/// <param name="record">The record.</param>
-	/// <returns>False for a delegation, and for a type or CAA tag with no fields of its own.</returns>
-	internal static bool CanEdit(Record record) =>
-		record.Data is not (Ns or Raw);
 
 	/// <summary>
 	/// Return the ID of the element that a record is in, which is also where its form opens.
@@ -197,16 +197,13 @@ public static class RecordForm
 
 	private static Result<Record> Find(Zone zone, long recordId) =>
 		zone.Records.FirstOrNone(x => x.Id == recordId)
-			.ToResult(() => R.Fail("The zone no longer has that record").WithKind(FailureKind.NotFound))
-			.Filter(
-				CanEdit,
-				x => R.Fail("{Type} records can't be changed here yet", RDataText.TypeOf(x.Data))
-					.WithKind(FailureKind.Invalid));
+			.ToResult(() => R.Fail("The zone no longer has that record").WithKind(FailureKind.NotFound));
 
 	// the type of a saved record can't be changed, so what the form says about it is ignored
-	private static Result<string> TypeOf(Zone zone, long recordId, FormValues values) =>
-		recordId != NewId ? Find(zone, recordId).Map(x => RDataText.TypeOf(x.Data))
-			: Types.Contains(values[Type]) ? values[Type]
+	private static Result<FormType> TypeOf(Zone zone, long recordId, FormValues values) =>
+		recordId != NewId ? Find(zone, recordId).Map(x => FormType.Of(x.Data))
+			: values[Type] == Other ? new FormType(Other, values[OtherType].Trim().ToUpperInvariant())
+			: Types.Contains(values[Type]) ? new FormType(values[Type], values[Type])
 			: R.Fail("'{Type}' is not a type that can be added", values[Type]).WithKind(FailureKind.Invalid);
 
 	// what the form holds when it is opened
@@ -306,7 +303,7 @@ public static class RecordForm
 	private static FormModel Build(
 		Zone zone,
 		long recordId,
-		string type,
+		FormType type,
 		FormValues values,
 		Maybe<IPAddress> home)
 	{
@@ -314,23 +311,31 @@ public static class RecordForm
 		// loading the form of a saved record that uses DDNS would tick the box again, as browsers don't send an empty one
 		var ddnsUrl = zone.Records.Any(x => x.Id == recordId && x.Ddns is Some<string>) ? M.None : M.Wrap(url);
 		return new(
-			recordId == NewId ? "Add a record" : $"Edit the {type} record",
+			recordId == NewId ? "Add a record" : $"Edit the {type.Name} record",
 			url,
 			"Save",
 			Links.Zone(zone.Id),
 			[
 				.. recordId == NewId
-					? [Form.Select(Type, "Type", type, Types.Select(x => (x, x))) with { ReloadUrl = url, Width = 3 }]
+					? [
+						Form.Select(Type, "Type", type.Fields, Types.Select(x => (x, x))) with
+						{
+							ReloadUrl = url,
+							Width = 3,
+						},
+					]
 					: ImmutableArray<FormField>.Empty,
 				new(ProblemField.Name, "Name", FieldKind.Text, values[ProblemField.Name])
 				{
-					Hint =
-						$"Relative to {ZonePages.Display(zone.Name)}. Leave it empty, or type @, for the zone itself.",
+					Hint = type.Name == "NS"
+						? $"The part of {ZonePages.Display(zone.Name)} that the nameserver is for, such as sub."
+						: $"Relative to {ZonePages.Display(zone.Name)}. " +
+							"Leave it empty, or type @, for the zone itself.",
 					Width = recordId == NewId ? 5 : 8, // a saved record's type can't be changed, so it has no field
 				},
 				Form.Ttl(ProblemField.Ttl, "TTL", values[ProblemField.Ttl]) with { Width = 4 },
-				.. WholeSetField(zone, recordId, type, values),
-				.. DataFields(type, ddnsUrl, home is Some<IPAddress>, values),
+				.. WholeSetField(zone, recordId, type.Name, values),
+				.. DataFields(type.Fields, recordId, ddnsUrl, home is Some<IPAddress>, values),
 				new(Comment, "Comment", FieldKind.Text, values[Comment]) { Hint = "Never published." },
 			])
 		{
@@ -340,6 +345,7 @@ public static class RecordForm
 
 	private static ImmutableArray<FormField> DataFields(
 		string type,
+		long recordId,
 		Maybe<string> ddnsUrl,
 		bool homeIsKnown,
 		FormValues values)
@@ -391,14 +397,31 @@ public static class RecordForm
 						]) with { Width = 4 },
 					Data("Value", "Such as letsencrypt.org, or mailto:me@example.com for iodef.") with { Width = 4 },
 				],
-			_ => [],
+			"NS" => [Target("Nameserver")],
+			_ =>
+				[
+					.. recordId == NewId
+						? [
+							new(OtherType, "Name of the type", FieldKind.Text, values[OtherType])
+							{
+								Hint = "Such as TLSA.",
+								Width = 3,
+							},
+						]
+						: ImmutableArray<FormField>.Empty,
+					Data("Data", "As in a zone file: a name that is complete must end in a dot.") with
+					{
+						Kind = FieldKind.LongText,
+						Width = recordId == NewId ? 9 : 12,
+					},
+				],
 		};
 
 		FormField Data(string label, string hint = "") =>
 			new(ProblemField.Data, label, FieldKind.Text, values[ProblemField.Data]) { Hint = hint };
 
-		FormField Target() =>
-			Data("Target", "A name with no dot is in this zone. A name with a dot is already complete.");
+		FormField Target(string label = "Target") =>
+			Data(label, "A name with no dot is in this zone. A name with a dot is already complete.");
 
 		FormField Number(string key, string label) =>
 			new(key, label, FieldKind.Number, values[key]) { Width = 2 };
@@ -444,7 +467,7 @@ public static class RecordForm
 			Records =
 			[
 				.. values[WholeSet] == Form.Ticked
-					? others.Select(x => InSet(x, record.Name, type) ? x with { Ttl = record.Ttl } : x)
+					? others.Select(x => InSet(x, record.Name, type.Name) ? x with { Ttl = record.Ttl } : x)
 					: others,
 				current,
 			],
@@ -458,7 +481,7 @@ public static class RecordForm
 				.Match(fNone: () => record, fSome: x => record with { Data = x.Data })
 			: record;
 
-	private static Result<Record> Read(DomainName zone, long recordId, string type, FormValues values)
+	private static Result<Record> Read(DomainName zone, long recordId, FormType type, FormValues values)
 	{
 		var name = OwnerName.ParseIn(values[ProblemField.Name], zone);
 		var ttl = values.Number<uint>(ProblemField.Ttl);
@@ -480,7 +503,7 @@ public static class RecordForm
 	}
 
 	private static (Result<RData> Data, IEnumerable<Problem> Problems) ReadData(
-		string type,
+		FormType type,
 		FormValues values,
 		DomainName zone)
 	{
@@ -490,10 +513,10 @@ public static class RecordForm
 		var port = values.Number<ushort>(Port);
 		var target = text.Bind(x => DomainName.ParseTarget(x, zone));
 
-		return type switch
+		return type.Fields switch
 		{
 			"A" or "AAAA" =>
-				Checked(text.Bind(x => RDataText.Parse(type, x))),
+				Checked(text.Bind(x => RDataText.Parse(type.Name, x))),
 			"CNAME" =>
 				Checked(from t in target select (RData)new Cname(t)),
 			"MX" =>
@@ -517,6 +540,18 @@ public static class RecordForm
 				Checked(
 					from f in values.Number<byte>(Flags)
 					select (RData)new Caa(f, values[Tag], values[ProblemField.Data].Trim())),
+			"NS" =>
+				Checked(from t in target select (RData)new Ns(t)),
+			Other when type.Name.Length == 0 =>
+				(
+					R.Fail("No type"),
+					[
+						.. Form.Check(OtherType, values.Required(OtherType)),
+						.. Form.Check(ProblemField.Data, text),
+					]),
+			// a line break is refused and not taken out, because it can be what separates two fields
+			Other =>
+				Checked(text.Bind(x => RDataText.Parse(type.Name, x))),
 			// TXT: not trimmed, because space around it is part of the text. A line break is only from pasting, but
 			// ReplaceLineEndings would take out other characters too
 			_ =>
@@ -525,5 +560,12 @@ public static class RecordForm
 
 		static (Result<RData>, IEnumerable<Problem>) Checked(Result<RData> data) =>
 			(data, Form.Check(ProblemField.Data, data));
+	}
+
+	// Fields is the one of Types whose fields the form has, and Name is the record's own type
+	private sealed record FormType(string Fields, string Name)
+	{
+		public static FormType Of(RData data) =>
+			new(data is Raw ? Other : RDataText.TypeOf(data), RDataText.TypeOf(data));
 	}
 }

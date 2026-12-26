@@ -34,6 +34,11 @@ public sealed record FormModel(
 	ImmutableArray<FormField> Fields)
 {
 	/// <summary>
+	/// Gets the ID that a field outside the form names it by, or <c>None</c> if every field is inside.
+	/// </summary>
+	public Maybe<string> Id { get; init; }
+
+	/// <summary>
 	/// Gets the name of what the form is about, for the title of its page, or <c>None</c> to use the form's title.
 	/// </summary>
 	public Maybe<string> Subject { get; init; }

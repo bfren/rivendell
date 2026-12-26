@@ -26,6 +26,9 @@ public class EditorTests
 		[InlineData("TXT", "data= v=spf1 \"-all\" ", "new 3600 IN TXT \" v=spf1 \\\"-all\\\" \"")]
 		[InlineData("SRV", "data=sip|priority=1|weight=2|port=5060", "new 3600 IN SRV 1 2 5060 sip.example.com.")]
 		[InlineData("CAA", "data=ca.example|flags=128|tag=issue", "new 3600 IN CAA 128 issue \"ca.example\"")]
+		[InlineData("NS", "data=ns.example.net", "new 3600 IN NS ns.example.net.")]
+		[InlineData("Other", "other-type=tlsa|data= 3 1 1 abcd ", "new 3600 IN TLSA 3 1 1 abcd")]
+		[InlineData("Other", "other-type=CAA|data=0 contactemail \"a@b.c\"", "new 3600 IN CAA 0 contactemail \"a@b.c\"")]
 		public async Task Each_Type_Can_Be_Added_Then_Edited_Unchanged(string type, string fields, string line)
 		{
 			// Arrange
@@ -452,7 +455,7 @@ public class EditorTests
 		}
 
 		[Fact]
-		public async Task Delegations_And_Other_Types_Are_Shown_But_Can_Not_Be_Changed()
+		public async Task Delegations_And_Other_Types_Can_Be_Changed_But_Not_The_Providers_Nameservers()
 		{
 			// Arrange
 			using var fixture = await PublishFixture.CreateAsync();
@@ -465,6 +468,7 @@ public class EditorTests
 					[
 						Rec(-1, "sub", "NS", "ns.example.net."),
 						Rec(-2, "@", "CAA", "0 contactemail \"a@b.c\""),
+						Rec(-3, "@", "TLSA", "3 1 1 abcd"),
 					],
 				},
 				PublishReason.Import))).AssertOk();
@@ -472,20 +476,66 @@ public class EditorTests
 
 			// Act
 			var page = (await ZonePages.ViewAsync(zone.Id, fixture.Editor, Ct)).AssertOk();
-			Result<Submitted<ZonePage>>[] changes =
-			[
-				await RecordForm.DeleteAsync(zone.Id, saved.Records[0].Id, fixture.Editor),
-				await RecordForm.SaveAsync(
-					zone.Id, saved.Records[1].Id, Values("name=@|ttl=3600|data=x"), fixture.Editor, Ct),
-				await AddAsync(fixture, zone, "type=NS|name=sub2|ttl=3600|data=ns.example.net"),
-			];
+			var form = Open(await RecordForm.ViewAsync(
+				zone.Id, saved.Records[1].Id, FormValues.Empty, fixture.Editor, Ct));
+			Url(await RecordForm.SaveAsync(
+				zone.Id, saved.Records[1].Id, Filled(form, "data=0 contactemail \"d@e.f\""), fixture.Editor, Ct));
+			Url(await RecordForm.DeleteAsync(zone.Id, saved.Records[0].Id, fixture.Editor));
+			Url(await RecordForm.DeleteAsync(zone.Id, saved.Records[2].Id, fixture.Editor));
 
 			// Assert
-			Assert.Equal(["CAA", "NS"], page.Groups.Select(x => x.Type)); // last, because they are read-only (#112)
-			Assert.Equal(["@", "@", "sub"], page.Groups[1].Rows.Select(x => x.Name)); // the first two are generated
-			Assert.All(page.Groups.SelectMany(x => x.Rows), x => x.Actions.AssertNone());
-			Assert.All(changes, x => x.AssertFailure().AssertKind(FailureKind.Invalid));
-			Assert.Equal(saved.Serial, (await fixture.LoadAsync(zone.Id)).Serial);
+			Assert.Equal(["CAA", "TLSA", "NS"], page.Groups.Select(x => x.Type)); // last, as some are read-only (#112)
+			Assert.Equal(["@", "@", "sub"], page.Groups[2].Rows.Select(x => x.Name));
+			Assert.Equal([false, false, true], page.Groups[2].Rows.Select(x => x.Actions is Some<RecordActions>));
+			Assert.Equal("Edit the CAA record", form.Title);
+			Assert.Equal(["name", "ttl", "data", "comment"], form.Fields.Select(x => x.Key));
+			Assert.Equal(
+				new Raw("CAA", "0 contactemail \"d@e.f\""),
+				Assert.Single((await fixture.LoadAsync(zone.Id)).Records).Data);
+		}
+
+		[Theory]
+		[InlineData("type=NS|name=|data=ns.example.net", "name")] // the zone's own come from its providers
+		[InlineData("type=Other|name=|other-type=ns|data=ns.example.net.", "name")]
+		[InlineData("type=Other|name=x|other-type=SOA|data=a. b. 1 2 3 4 5", "data")]
+		[InlineData("type=Other|name=x|other-type=dnskey|data=257 3 13 abcd", "data")]
+		[InlineData("type=Other|name=x|other-type=TYPE2|data=ns.example.net.", "data")]
+		[InlineData("type=Other|name=x|other-type=TLSA|data=3 1 1 ab\nevil 300 IN A 192.0.2.66", "data")]
+		[InlineData("type=Other|name=x|other-type=TLSA 3 1 1 ab\nevil 300 IN A|data=192.0.2.66", "data")]
+		[InlineData("type=Other|name=x|other-type= |data=", "other-type,data")]
+		public async Task A_Delegation_Or_Other_Type_That_Breaks_The_Rules_Is_Refused(string fields, string wrong)
+		{
+			// Arrange
+			using var fixture = await PublishFixture.CreateAsync();
+			var zone = await fixture.AddAsync();
+
+			// Act
+			var result = await AddAsync(fixture, zone, fields + "|ttl=3600");
+
+			// Assert
+			Assert.Equal(
+				wrong,
+				string.Join(',', Refused(result).Fields.Where(x => !x.Problems.IsEmpty).Select(x => x.Key)));
+			Assert.Single((await fixture.LoadAsync(zone.Id)).Records);
+		}
+
+		[Fact]
+		public async Task The_Ttl_Of_A_Whole_Set_Of_Another_Type_Can_Be_Changed()
+		{
+			// Arrange
+			using var fixture = await PublishFixture.CreateAsync();
+			var zone = await fixture.AddAsync();
+			Url(await AddAsync(fixture, zone, "type=Other|other-type=TLSA|name=x|ttl=3600|data=3 1 1 ab"));
+			const string Fields = "type=Other|other-type=tlsa|name=x|ttl=300|data=3 1 1 cd";
+
+			// Act
+			var first = Refused(await AddAsync(fixture, zone, Fields));
+			Url(await AddAsync(fixture, zone, Fields + "|whole-set=yes"));
+
+			// Assert
+			Assert.Contains("(1)", first.Fields.Single(x => x.Key == "whole-set").Choices[0].Label);
+			Assert.Equal(
+				[3600u, 300u, 300u], (await fixture.LoadAsync(zone.Id)).Records.Select(x => x.Ttl));
 		}
 
 		// its box shows long text on several lines, so a browser no longer takes out the breaks in pasted text (#83).
@@ -1236,10 +1286,11 @@ public class EditorTests
 			var previewed = await SendAsync(fixture, "example.com", FreeDnsAxfr);
 			var page = Assert.IsType<Preview<ImportPage>>(previewed.AssertOk()).Page;
 			var zonesBefore = (await fixture.Editor.Zones(Ct)).AssertOk().Length;
-			var saved = await ImportForm.SendAsync(
-				Filled(page.Preview.AssertSome().Save.AssertSome()), fixture.Editor, Ct);
+			var saved = await ImportForm.SendAsync(Confirmed(page), fixture.Editor, Ct);
 
 			// Assert
+			Assert.All(
+				Rows(page), x => Assert.Equal(x.Id is Some<long>, x.Keep.IsSomeAnd(keep => keep.Selected)));
 			Assert.Equal(1, zonesBefore);
 			Assert.Equal(["A", "CNAME", "MX", "TXT", "NS"], Types(page));
 			Assert.All(Rows(page), x => x.Actions.AssertNone());
@@ -1260,7 +1311,7 @@ public class EditorTests
 			var text = FreeDnsAxfr.Replace("2021091238", "3000000000", StringComparison.Ordinal);
 
 			// Act
-			Url(await SendAsync(fixture, "example.com", text, save: true));
+			Url(await ConfirmAsync(fixture, await SendAsync(fixture, "example.com", text)));
 
 			// Assert
 			Assert.Equal(
@@ -1268,22 +1319,85 @@ public class EditorTests
 				(await fixture.Editor.Zones(Ct)).AssertOk().Single(x => x.Name == ExampleCom).Serial);
 		}
 
-		[Theory]
-		[InlineData("www.example.com. 900 IN A 192.0.2.1")] // www is a CNAME
-		[InlineData("www2.example.com. 900 IN TXT \"\\255\"")] // not UTF-8
-		public async Task A_Zone_With_An_Error_Is_Shown_But_Can_Not_Be_Saved(string line)
+		[Fact]
+		public async Task Only_The_Records_That_Are_Ticked_Are_Imported()
+		{
+			// Arrange
+			using var fixture = await PublishFixture.CreateAsync();
+			await fixture.AddAsync("other.example");
+			var page = Assert.IsType<Preview<ImportPage>>(
+				(await SendAsync(fixture, "example.com", FreeDnsAxfr)).AssertOk()).Page;
+
+			// Act
+			var saved = await ImportForm.SendAsync(Confirmed(page, x => x.Name != "git"), fixture.Editor, Ct);
+
+			// Assert
+			Url(saved);
+			var zone = (await fixture.Editor.Zones(Ct)).AssertOk().Single(x => x.Name == ExampleCom);
+			Assert.Equal(13, zone.Records.Length);
+			Assert.DoesNotContain(zone.Records, x => x.Name.Value == "git");
+		}
+
+		// it would publish an empty zone, and one click unticks them all
+		[Fact]
+		public async Task An_Import_With_Nothing_Ticked_Is_Refused()
 		{
 			// Arrange
 			using var fixture = await PublishFixture.CreateAsync();
 			await fixture.AddAsync("other.example");
 
+			// Act: a browser sends nothing for the boxes
+			var result = await SendAsync(fixture, "example.com", FreeDnsAxfr, save: true);
+
+			// Assert
+			var page = Assert.IsType<Again<ImportPage>>(result.AssertOk()).Page;
+			Assert.Single(page.Form.Problems);
+			page.Preview.AssertSome().Save.AssertSome();
+			Assert.Single((await fixture.Editor.Zones(Ct)).AssertOk());
+		}
+
+		[Fact]
+		public async Task A_Record_With_An_Error_Can_Be_Left_Out()
+		{
+			// Arrange
+			using var fixture = await PublishFixture.CreateAsync();
+			await fixture.AddAsync("other.example");
+			// BIND reads this one: it refuses a whole file for others, such as another record beside a CNAME
+			var text = $"{FreeDnsAxfr}\na_b.example.com. 900 IN A 192.0.2.1";
+
+			// Act
+			var page = Assert.IsType<Again<ImportPage>>(
+				(await SendAsync(fixture, "example.com", text)).AssertOk()).Page;
+			var refused = Assert.IsType<Again<ImportPage>>(
+				(await ImportForm.SendAsync(Confirmed(page, x => x.Name != "git"), fixture.Editor, Ct)).AssertOk()).Page;
+			var zones = (await fixture.Editor.Zones(Ct)).AssertOk().Length;
+			var saved = await ImportForm.SendAsync(
+				Confirmed(refused, x => x.Name is not ("git" or "a_b")), fixture.Editor, Ct);
+
+			// Assert
+			Assert.Equal(["a_b"], Rows(page).Where(x => !x.Errors.IsEmpty).Select(x => x.Name));
+			Assert.NotEmpty(page.Preview.AssertSome().Save.AssertSome().Warnings);
+			Assert.Equal(["git"], Rows(refused).Where(x => x.Keep.IsSomeAnd(k => !k.Selected)).Select(x => x.Name));
+			Assert.Equal(1, zones);
+			Url(saved);
+		}
+
+		[Fact]
+		public async Task A_Record_That_Can_Not_Be_Read_Stops_The_Whole_Import()
+		{
+			// Arrange
+			using var fixture = await PublishFixture.CreateAsync();
+			await fixture.AddAsync("other.example");
+			var text = $"{FreeDnsAxfr}\nwww2.example.com. 900 IN TXT \"\\255\""; // not UTF-8
+
 			// Act: as if the form that saves had been sent
-			var result = await SendAsync(fixture, "example.com", $"{FreeDnsAxfr}\n{line}", save: true);
+			var result = await SendAsync(fixture, "example.com", text, save: true);
 
 			// Assert
 			var page = Assert.IsType<Again<ImportPage>>(result.AssertOk()).Page;
 			page.Preview.AssertSome().Save.AssertNone();
-			Assert.NotEmpty(Rows(page).SelectMany(x => x.Errors).Concat(page.Form.Fields.SelectMany(x => x.Problems)));
+			Assert.All(Rows(page), x => x.Keep.AssertNone());
+			Assert.NotEmpty(page.Form.Fields.SelectMany(x => x.Problems));
 			Assert.Single((await fixture.Editor.Zones(Ct)).AssertOk());
 		}
 
@@ -1358,7 +1472,7 @@ public class EditorTests
 			// Assert
 			var page = Assert.IsType<Again<ImportPage>>(result.AssertOk()).Page;
 			Assert.Equal(["it is broken"], page.Form.Problems);
-			page.Preview.AssertSome().Save.AssertNone();
+			page.Preview.AssertSome().Save.AssertSome(); // what BIND says names the record, which can be unticked
 		}
 
 		private static Task<Result<Submitted<ImportPage>>> SendAsync(
@@ -1374,6 +1488,20 @@ public class EditorTests
 					.Add("save", save ? "yes" : "")),
 				fixture.Editor,
 				Ct);
+
+		private static Task<Result<Submitted<ImportPage>>> ConfirmAsync(
+			PublishFixture fixture,
+			Result<Submitted<ImportPage>> previewed) =>
+			ImportForm.SendAsync(
+				Confirmed(Assert.IsType<Preview<ImportPage>>(previewed.AssertOk()).Page), fixture.Editor, Ct);
+
+		// what a browser would send: the form, and the boxes that belong to it
+		private static FormValues Confirmed(ImportPage page, Func<RecordRow, bool>? keep = null) =>
+			Filled(page.Preview.AssertSome().Save.AssertSome()).With(new(ImmutableDictionary<string, string>.Empty.Add(
+				ImportForm.Keep,
+				string.Join(
+					',',
+					Rows(page).Where(keep ?? (_ => true)).Select(x => x.Keep.Map(k => k.Value)).Values()))));
 
 		private static IEnumerable<string> Types(ImportPage page) =>
 			page.Preview.AssertSome().Groups.Select(x => x.Type);

@@ -125,12 +125,13 @@ try {
     $check = Invoke-WebRequest "$base/zones/1/check" -Headers $user
     if ($check.Content -notmatch 'BIND accepts this zone') { throw 'The zone could not be checked.' }
 
-    # shown first, and saved only when the same thing is sent again with 'save'
+    # shown first, and saved only when the same thing is sent again with 'save' and the records that are ticked
     $form = @{ name = 'example.org'; providers = '1'; text = "@ 3600 IN SOA ns. host. 2021091238 3600 1800 1209600 3600`n@ 3600 IN NS ns.`nwww 900 IN A 192.0.2.1" }
     $preview = Invoke-WebRequest "$base/zones/import" -Method Post -Body $form -Headers $headers
     if ($preview.Content -notmatch 'Preview of example.org' -or $preview.Content -notmatch '192.0.2.1') { throw 'The import was not previewed.' }
     if ((Invoke-WebRequest "$base/" -Headers $user).Content -match 'example.org') { throw 'The preview was saved.' }
-    $imported = Invoke-WebRequest "$base/zones/import" -Method Post -Body ($form + @{ save = 'yes' }) -Headers $headers
+    $ticked = [regex]::Match($preview.Content, 'name="records" value="([^"]+)"').Groups[1].Value
+    $imported = Invoke-WebRequest "$base/zones/import" -Method Post -Body ($form + @{ save = 'yes'; records = $ticked }) -Headers $headers
     if ($imported.Content -notmatch 'BIND has not been told yet' -or $imported.Content -notmatch '192.0.2.1') { throw 'The zone was not imported.' }
 
     # BIND as it runs beside the app: as named, in the group of the app's user (#28). It writes nothing for a zone that

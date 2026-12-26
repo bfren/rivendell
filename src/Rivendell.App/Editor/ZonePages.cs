@@ -85,6 +85,16 @@ public sealed record RecordRow(
 		[];
 
 	/// <summary>
+	/// Gets the record's ID, or <c>None</c> if it is generated.
+	/// </summary>
+	public Maybe<long> Id { get; init; }
+
+	/// <summary>
+	/// Gets the box that chooses whether to import it, or <c>None</c> if there is nothing to choose.
+	/// </summary>
+	public Maybe<Choice> Keep { get; init; }
+
+	/// <summary>
 	/// Gets the form that edits it, if it is open.
 	/// </summary>
 	public Maybe<FormModel> Form { get; init; }
@@ -239,7 +249,8 @@ public static class ZonePages
 		[
 			.. Nameservers(zone).Concat(rows)
 				.GroupBy(x => x.Type, x => x.Row)
-				// those that can be edited come in the order of the form, then the rest, and nameservers last (#112)
+				// those with fields of their own come in the order of the form, then the rest, and nameservers last
+				// (#112)
 				.OrderBy(x => x.Key == "NS")
 				.ThenBy(x => RecordForm.Types.IndexOf(x.Key) is >= 0 and var i ? i : RecordForm.Types.Length)
 				.ThenBy(x => x.Key, StringComparer.Ordinal)
@@ -270,9 +281,10 @@ public static class ZonePages
 			record.Data is Txt(var text) ? text : RDataText.Render(record.Data),
 			record.Comment.UnwrapOr(string.Empty),
 			record.Ddns is Some<string>,
-			RecordForm.CanEdit(record)
-				? new RecordActions(
-					RecordForm.PlaceOf(record.Id), url, url + "/delete", $"Delete the {type} record at {record.Name}?")
-				: M.None);
+			new RecordActions(
+				RecordForm.PlaceOf(record.Id), url, url + "/delete", $"Delete the {type} record at {record.Name}?"))
+		{
+			Id = record.Id,
+		};
 	}
 }

@@ -2,6 +2,7 @@
 // Copyright (c) bfren - licensed under https://mit.bfren.dev/2026
 
 using Merlin.Domain;
+using Microsoft.AspNetCore.Http.Features;
 using Rivendell.App;
 
 namespace Rivendell.Web;
@@ -14,6 +15,10 @@ internal static class Site
 	public static void Configure(Merlin.App app, Composition composition)
 	{
 		var services = app.Builder.Services;
+
+		// an import sends a value for each record that is ticked, and the default is 1024 (#227). Kestrel's limit on
+		// the size of a request is enough
+		services.Configure<FormOptions>(x => x.ValueCountLimit = int.MaxValue);
 		services.AddSingleton(composition.EditorDeps);
 		services.AddSingleton(composition.StatusDeps);
 		services.AddHostedService(x => new PublisherService(

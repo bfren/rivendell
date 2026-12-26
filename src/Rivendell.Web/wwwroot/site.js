@@ -232,3 +232,19 @@ document.addEventListener("htmx:confirm", (e) => {
   );
   modal.show();
 });
+
+// The box that ticks every record in an import, or none (#227). It has a dash in it when only some are ticked
+const keepAll = document.getElementById("keep-all");
+if (keepAll) {
+  const boxes = [...document.querySelectorAll(".keep")];
+  const showAll = () => {
+    const ticked = boxes.filter((x) => x.checked).length;
+    keepAll.checked = ticked === boxes.length;
+    keepAll.indeterminate = ticked > 0 && ticked < boxes.length;
+  };
+  document.addEventListener("change", (e) => {
+    if (e.target === keepAll) for (const x of boxes) x.checked = keepAll.checked;
+    else if (e.target.matches(".keep")) showAll();
+  });
+  window.addEventListener("pageshow", showAll); // after going back, when the browser has put the ticks back
+}
