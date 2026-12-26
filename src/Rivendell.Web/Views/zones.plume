@@ -5,9 +5,12 @@
 {~@ /each ~}
 <div class="card">
     <div class="card-header">
-        <h1 class="card-title">Zones</h1>
+        <h1 class="card-title">{~ list.Title ~}</h1>
         {~@ if list.Empty is None ~}
         <div class="card-actions btn-list">
+            {~@ if list.Filtered ~}
+            <a class="btn" href="{~ Links.Zones ~}">Show all</a>
+            {~@ /if ~}
             <a class="btn" href="{~ Links.ImportZone ~}">Import a zone</a>
             <a class="btn btn-primary" href="{~ Links.NewZone ~}">Add a zone</a>
         </div>

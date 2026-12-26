@@ -16,7 +16,13 @@ namespace Rivendell.App;
 /// <param name="Text">What to show, such as <c>Home ✓</c>.</param>
 /// <param name="Meaning">What the mark means, for those who can't see it or don't know it.</param>
 /// <param name="Css">The classes that colour it.</param>
-public sealed record StatusPill(string Text, string Meaning, string Css);
+public sealed record StatusPill(string Text, string Meaning, string Css)
+{
+	/// <summary>
+	/// Gets the list of zones that use the provider that the mark is about, if it links there.
+	/// </summary>
+	public Maybe<string> ZonesUrl { get; init; }
+}
 
 /// <summary>
 /// What a check found about one server, the registrar or another part of the system.
@@ -65,7 +71,7 @@ public static class StatusView
 		"Not checked since the last change.";
 
 	/// <summary>
-	/// Return one mark each for home BIND, the registrar and every provider.
+	/// Return one mark each for home BIND, the registrar and every provider. A provider's links to its zones.
 	/// </summary>
 	/// <param name="zone">The zone as it is now.</param>
 	/// <param name="seen">What the last check found.</param>
@@ -77,7 +83,10 @@ public static class StatusView
 		[
 			Pill("Home ", Home(zone, serials).Mark),
 			RegistrarPill("Registrar ", Registrar(zone, seen).Mark),
-			.. zone.Providers.Select(x => ProviderPill(x.Provider, serials)),
+			.. zone.Providers.Select(x => ProviderPill(x.Provider, serials) with
+			{
+				ZonesUrl = Links.ZonesAt(x.Provider.Id),
+			}),
 		];
 	}
 

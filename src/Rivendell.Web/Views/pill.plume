@@ -1,1 +1,5 @@
+{~@ if pill.ZonesUrl is Some zonesUrl ~}
+<a class="badge {~ pill.Css ~}" href="{~ zonesUrl ~}" title="{~ pill.Meaning ~}">{~ pill.Text ~}<span class="visually-hidden"> {~ pill.Meaning ~}, show its zones</span></a>
+{~@ else ~}
 <span class="badge {~ pill.Css ~}" title="{~ pill.Meaning ~}">{~ pill.Text ~}<span class="visually-hidden"> {~ pill.Meaning ~}</span></span>
+{~@ /if ~}

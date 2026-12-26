@@ -19,7 +19,7 @@
                 <tr>
                     <td><a href="{~ provider.Url ~}">{~ provider.Name ~}</a></td>
                     <td>{~ provider.Nameservers ~}</td>
-                    <td>{~ provider.Zones ~}</td>
+                    <td>{~@ if provider.ZonesUrl is Some zonesUrl ~}<a href="{~ zonesUrl ~}">{~ provider.Zones ~}<span class="visually-hidden"> zones</span></a>{~@ else ~}{~ provider.Zones ~}{~@ /if ~}</td>
                 </tr>
                 {~@ /each ~}
             </tbody>

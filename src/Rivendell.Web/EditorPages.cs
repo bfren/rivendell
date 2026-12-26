@@ -22,7 +22,8 @@ internal static class EditorPages
 {
 	public static HandlerAsync Zones(EditorDeps deps) => req =>
 		from number in req.QueryOrNone<int>("page")
-		from list in ZoneList.ViewAsync(number.UnwrapOr(1), deps, req.Cancellation)
+		from provider in req.QueryOrNone<long>("provider")
+		from list in ZoneList.ViewAsync(number.UnwrapOr(1), provider, deps, req.Cancellation)
 		from reply in Reply.Html(Views.Zones(list, Guard.UserName(req)))
 		select reply;
 

@@ -49,6 +49,14 @@ public static class Links
 		"/status/test-remote";
 
 	/// <summary>
+	/// Return the address of the list of zones that use a provider.
+	/// </summary>
+	/// <param name="providerId">The provider's ID.</param>
+	/// <returns>The address.</returns>
+	public static string ZonesAt(long providerId) =>
+		string.Create(CultureInfo.InvariantCulture, $"{Zones}?provider={providerId}");
+
+	/// <summary>
 	/// Return the address of a zone's page, or of one below it.
 	/// </summary>
 	/// <param name="zoneId">The zone's ID.</param>
@@ -154,7 +162,7 @@ public sealed record Pager(int Page, Maybe<string> PreviousUrl, Maybe<string> Ne
 	/// <summary>
 	/// Return the pages before and after one.
 	/// </summary>
-	/// <param name="url">The address of the first page.</param>
+	/// <param name="url">The address of the first page, which can have a query.</param>
 	/// <param name="page">Which page, from 1. Anything less is the first.</param>
 	/// <param name="more">Whether there are rows after it.</param>
 	/// <returns>The view model.</returns>
@@ -164,6 +172,6 @@ public sealed record Pager(int Page, Maybe<string> PreviousUrl, Maybe<string> Ne
 		return new(number, number > 1 ? Url(number - 1) : M.None, more ? Url(number + 1) : M.None);
 
 		string Url(int to) =>
-			to == 1 ? url : string.Create(CultureInfo.InvariantCulture, $"{url}?page={to}");
+			to == 1 ? url : string.Create(CultureInfo.InvariantCulture, $"{url}{(url.Contains('?') ? '&' : '?')}page={to}");
 	}
 }
