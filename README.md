@@ -1,25 +1,28 @@
 # <picture><img src="docs/logo/logo-light.svg" alt="Rivendell" height="64"></picture>
 
-Manage your own DNS zones from a web page at home, and let other people's nameservers serve them to the world.
+Manage the DNS records of your domains from a web page at home, and let DNS providers serve them to the world.
 
 [Releases](https://github.com/bfren/rivendell/releases) - [Deployment guide](deploy/README.md) -
 [Design](docs/design.md) - [Development](docs/development.md)
 
 ## Introduction
 
-Rivendell is a small, self-hosted web interface for the DNS zones of your domains. The zones live on a
-[BIND](https://www.isc.org/bind/) server at home, which nobody on the internet can see: a *hidden primary*. DNS
-providers such as Hetzner and Hurricane Electric copy them from there, and answer everyone's queries.
+Rivendell is a small web app that you run at home to manage the DNS records of your domains. You change a record on its
+web page, and it does the rest: it checks the change, updates your own DNS server, and shows you when every provider has
+the new version.
+
+Your DNS server stays hidden at home. DNS providers such as Hetzner and Hurricane Electric copy your records from it, and
+answer everyone else's queries. So you keep control of your records, and your domains go on working when home is offline.
 
 It might suit you if:
 
-- you run a server at home, and want your DNS records to be kept there and not with a provider;
-- you want to use more than one DNS provider, and change a record in only one place;
-- you have names that must follow your home's changing IPv4 address;
-- you like the idea of running BIND, but not of editing zone files.
+- you run a server at home, and want to keep your DNS records there and not in a provider's control panel;
+- you want more than one DNS provider for a domain, and to change a record in only one place;
+- you have names that must follow your home's changing IP address;
+- you want a history of your DNS records, and a way to undo a mistake.
 
-It won't suit you if you need accounts or permissions for several people, or have no machine with a public IPv4 address
-to run its relay on. A small cloud server is enough.
+It won't suit you if you need accounts or permissions for several people, or can't get a second machine with a
+public IPv4 address, which the providers reach your home through. A small cloud server is enough.
 
 > [!NOTE]
 > Versions before 1.0 may change without notice, so read the [release notes](https://github.com/bfren/rivendell/releases)
@@ -27,36 +30,39 @@ to run its relay on. A small cloud server is enough.
 
 ## Features
 
-- **Records of any type,** with guided fields for the common ones. Every change is checked before BIND gets it.
-- **Several providers for each zone.** The details of Hetzner, Hurricane Electric, 1984 and FreeDNS (afraid.org) are
-  built in, and you can add others. Each zone has steps for setting it up there, with what to paste.
-- **Import** from a zone file or AXFR output, with a choice of which records to bring in.
-- **History** of every published version of a zone, with what changed and a way to restore it.
-- **Dynamic DNS:** A records that you choose follow your home's IPv4 address.
-- **Status** of BIND, each provider and the registrar, for every zone.
+- **Records of any type,** with guided fields for the common ones. Every change is checked before it is published.
+- **Several providers for each domain.** The details of Hetzner, Hurricane Electric, 1984 and FreeDNS (afraid.org) are
+  built in, and you can add others. Rivendell shows the steps for setting your domain up at each, with what to paste.
+- **Import** of a domain that you already have, from a zone file, with a choice of which records to bring in.
+- **History** of every published version of a domain's records, with what changed and a way to restore it.
+- **Dynamic DNS:** the records that you choose follow your home's IPv4 address.
+- **Status** of your own server, each provider and the registrar, for every domain.
 - **Alerts** through [ntfy](https://ntfy.sh) when home stops answering or a provider is out of date.
 - **One helper,** `./rv`, which makes the keys and settings, finds what is wrong, and upgrades.
 
 ## How it works
 
+There are two machines: one at home, with Rivendell and [BIND](https://www.isc.org/bind/), the DNS server that has your
+records, and a remote one with a public address, which only passes packets on.
+
 ```mermaid
 flowchart LR
     you([You]) --> proxy
     subgraph home [Home]
-        proxy["Your proxy,<br>which logs you in"] --> app[Rivendell] --> bind["BIND,<br>the hidden primary"]
+        proxy["Your proxy,<br>which logs you in"] --> app[Rivendell] --> bind["BIND,<br>your DNS server"]
     end
     subgraph remote [Remote machine]
         relay[Relay]
     end
     bind <-->|WireGuard| relay
-    relay <-->|zone transfers| providers[DNS providers]
+    relay <-->|copies of your records| providers[DNS providers]
     world([Everyone else]) -->|DNS queries| providers
 ```
 
-1. You change a record in Rivendell. It checks the zone, writes the zone file and tells BIND.
+1. You change a record in Rivendell, which checks it and tells BIND.
 2. BIND tells your providers that there is a new version.
-3. Each provider asks the remote for it. The relay there passes the packets down a WireGuard tunnel, and BIND at home
-   answers.
+3. Each provider asks the remote for it. The relay there passes the packets to home through a WireGuard tunnel, and
+   BIND answers.
 4. The providers answer the world's queries. Those never reach your home.
 
 The tunnel is started from home, so you open no ports there. The relay holds no DNS data, and lets in only the providers
@@ -82,6 +88,52 @@ Both machines need Linux 5.6 or later, on amd64 or arm64. The [deployment guide]
    [change its nameservers](deploy/README.md#step-7-change-the-nameservers).
 
 If the domain is in use, read [the order to move it in](deploy/README.md#moving-a-domain-that-is-in-use) first.
+
+## Use
+
+Open Rivendell at the address that you gave it in your proxy. It calls a domain and its records a *zone*, as DNS does.
+
+### Add a domain
+
+1. Under **Providers**, use **Add a provider** if you haven't added any.
+2. Under **Zones**, use **Add a zone** for a new domain. For one that has records somewhere else, use **Import a zone**:
+   paste its zone file, look at the preview, untick any records that you don't want, and use **Import**.
+3. On the zone's page, open **Settings**, and follow the steps there for each provider.
+
+### Change its records
+
+On the zone's page, use **Add a record**, or **Edit** or **Delete** beside one that is there. Leave **Name** empty for the
+domain itself, or type only the first part, such as `www`. When you save, the change is published straight away. If
+something is wrong, Rivendell says what, and publishes nothing.
+
+### Point a name at your home
+
+Add an A record, and tick **Use my home IP address (DDNS)**. Rivendell fills in the address, looks for a new one every
+minute, and changes the record when it finds one.
+
+### See whether a change has reached everyone
+
+The list of zones, and each zone's page, have a mark for your own server (**Home**), the registrar and each provider:
+
+| Mark | Meaning |
+|---|---|
+| ✓ | Up to date. For the registrar, it lists the right nameservers |
+| ! | Out of date, or not all of the provider's nameservers are up to date. For the registrar, it lists different nameservers |
+| ✗ | The server answers, but doesn't have the zone |
+| ? | Not known, because it hasn't been checked or didn't answer |
+
+The zone's page says more about each. Even when all are up to date, other people can see an old record until its TTL has
+passed.
+
+### Undo a mistake
+
+On the zone's page, open **History**. **Changes** shows what each version changed, and **Restore** puts back the records
+of an older one.
+
+### See what has happened
+
+**Activity** lists what has changed across all your zones. **Status** shows whether everything between your home and the
+providers is working, and can send a test alert.
 
 ## Upgrade
 
@@ -157,7 +209,7 @@ services:
 
 2. **Rivendell, in your browser:** make a new key for each zone at Hetzner, in the zone's **Settings**, because the name
    of the old one has the old address in it.
-3. **Each provider's website:** change the primary's address for each zone, and at Hetzner the key as well.
+3. **Each provider's website:** change the address of the primary server for each zone, and at Hetzner the key as well.
 
 ## Troubleshooting
 
@@ -185,7 +237,7 @@ wrong. This also happens if you open Rivendell without going through the proxy.
 
 Run `./rv check` at home. It says whether a provider asked in the last 30 minutes, and why BIND refused it, such as for a
 wrong key. If none has asked, the relay may not be letting it in: `./rv check` on the remote lists the addresses that it
-allows, and the zone's **Settings** page has the command that adds the provider's.
+allows, and the zone's **Settings** page has the command to run there that adds the provider's.
 
 ### A container isn't running
 
@@ -221,7 +273,7 @@ One is enough to try it. Use two for a domain that matters, so that it still wor
 
 ### Which providers can I use?
 
-Any that can act as a secondary for your own primary. Hetzner and Hurricane Electric have been tried with a real zone,
+Any that can copy a domain from your own DNS server, which they often call *secondary DNS*. Hetzner and Hurricane Electric have been tried with a real zone,
 but 1984 and FreeDNS haven't yet. Choose one that supports TSIG, a key that proves who is asking, because one that
 doesn't is [less safe](deploy/README.md#step-6-add-your-domain-and-a-dns-provider).
 
