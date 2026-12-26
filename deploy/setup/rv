@@ -15,8 +15,14 @@ image=quay.io/bfren/rivendell-setup:$version
 role=$(get RIVENDELL_ROLE)
 
 # Where backups go, as Docker needs it
-backup_path=$(get BACKUP_PATH)
-case "${backup_path:=./v/backup}" in /*) ;; *) backup_path=$PWD/${backup_path#./} ;; esac
+backup_path=$(sed -n 's/^BACKUP_PATH=//p' .env 2> /dev/null | tail -n 1)
+case "${backup_path:=./v/backup}" in
+    # Compose reads these in ways of its own, so its containers would use another folder than this does
+    *[!A-Za-z0-9_./@%+,=-]*) bad_backup_path=1 ;;
+    /*) ;;
+    ./*) backup_path=$PWD/${backup_path#./} ;;
+    *) bad_backup_path=1 ;;
+esac
 
 # This machine's time zone, for the names of backups and the time of the daily one, or nothing if it can't be found
 zone=$(readlink /etc/localtime | sed -n 's|.*/zoneinfo/||p')
@@ -247,9 +253,11 @@ They are listed on the Backups page in Rivendell, and are in $backup_path"
         fetch "$each" || stop "$each couldn't be downloaded. Nothing has been changed."
     done
 
+    # on a new machine it isn't running, and Docker would make folders in place of the files that aren't there yet
+    running=$(docker compose ps --quiet 2> /dev/null)
     step "Stopping Rivendell" docker compose stop || stop "Rivendell couldn't be stopped. No files have been changed."
     if ! step "Backing up what is there now" setup backup --stopped; then
-        step "Starting Rivendell again" docker compose up -d --wait
+        [ -z "$running" ] || step "Starting Rivendell again" docker compose up -d --wait
         stop "That backup failed, so nothing has been changed."
     fi
     said
@@ -425,6 +433,8 @@ main() {
         stop "RIVENDELL_VERSION or RIVENDELL_ROLE is missing from .env in $PWD, or this user can't read it.
 If .env has gone, copy it back from the newest folder in $backup_path."
     fi
+    [ -z "$bad_backup_path" ] || stop "BACKUP_PATH in .env must start with / or ./, and have only letters, numbers and _.@%+,=-
+in it, with no quotes, spaces or comment. Nothing has been changed."
     case "${1:-help}" in
         home | remote) use_terminal; setup "$@" ;;
         provider)

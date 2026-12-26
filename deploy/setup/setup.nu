@@ -244,7 +244,8 @@ def "main restore" [
 
     # everything that can fail for want of space or a good backup is done beside what is there, before any of that goes.
     # The paths that are deleted are written out in full, so that a mistake can't delete anything else
-    ^rm -rf /rivendell/v/.restore
+    ^rm -rf /rivendell/v/.restore /rivendell/v/.replaced
+    mkdir /rivendell/v
     try {
         ^cp -a $"($from)/v" /rivendell/v/.restore
         if $role == "home" { raise_serials /rivendell/v/.restore/data/rivendell.db }
@@ -253,9 +254,14 @@ def "main restore" [
         stop $"The backup couldn't be copied, so no files have been changed: ($e.msg)"
     }
 
-    ^rm -rf /rivendell/v/bind /rivendell/v/data /rivendell/v/keys /rivendell/v/named /rivendell/v/wg
-    for item in (ls --all --short-names /rivendell/v/.restore | get name) { ^mv $"/rivendell/v/.restore/($item)" /rivendell/v/ }
-    ^rm -rf /rivendell/v/.restore
+    # moved, which needs no space. What is there goes first, because a folder can't replace one that has files in it
+    let new = ls --all --short-names /rivendell/v/.restore | get name
+    mkdir /rivendell/v/.replaced
+    for item in ([bind data keys named wg] ++ $new | uniq) {
+        if ($"/rivendell/v/($item)" | path exists) { ^mv $"/rivendell/v/($item)" /rivendell/v/.replaced/ }
+    }
+    for item in $new { ^mv $"/rivendell/v/.restore/($item)" /rivendell/v/ }
+    ^rm -rf /rivendell/v/.restore /rivendell/v/.replaced
     # it may not have been there then, and Docker would go on reading it
     ^rm -f /rivendell/docker-compose.override.yml
     # each by itself, because copying the folder would give this one its mode, and only root can open a backup
@@ -295,9 +301,12 @@ def backup_names []: nothing -> list<string> {
 
 # Whether SQLite can read a copy of the database. It is read from another place, because opening it can write beside it
 def is_whole [path: string]: nothing -> bool {
-    let folder = mktemp --directory --tmpdir
-    for file in (glob $"($path)*") { ^cp $file $"($folder)/" }
-    let checked = do { ^sqlite3 $"($folder)/rivendell.db" "PRAGMA quick_check" } | complete
+    # deleted afterwards, because the daily container runs for months, and the keys are in it
+    ^rm -rf /tmp/check
+    mkdir /tmp/check
+    for file in (glob $"($path)*") { ^cp $file /tmp/check/ }
+    let checked = do { ^sqlite3 /tmp/check/rivendell.db "PRAGMA quick_check" } | complete
+    ^rm -rf /tmp/check
     $checked.exit_code == 0 and ($checked.stdout | str trim) == "ok"
 }
 
@@ -305,7 +314,7 @@ def is_whole [path: string]: nothing -> bool {
 # is never listed or restored
 def make_backup [stopped: bool]: nothing -> string {
     let folder = backups
-    mkdir $folder
+    mkdir $folder $"($root)/v"
     let now = date now | format date "%Y-%m-%d-%H%M"
     # there can be two in a minute, and in the hour that a clock goes back
     let name = [$now] ++ (2..99 | each {|x| $"($now)-($x)" }) | where {|x| not ($folder | path join $x | path exists) } | first
@@ -318,9 +327,11 @@ def make_backup [stopped: bool]: nothing -> string {
             if ($root | path join $file | path exists) { ^cp -a $"($root)/($file)" $"($part)/" }
         }
         # not the other backups. The database can't be copied as a file while the app has it open
-        let skip = [backup .restore] ++ (if $stopped { [] } else { [data] })
+        let skip = [backup .restore .replaced] ++ (if $stopped { [] } else { [data] })
+        let own = ^stat -c "%d:%i" $folder
         for item in (ls --all --short-names $"($root)/v" | get name | where $it not-in $skip) {
-            ^cp -a $"($root)/v/($item)" $"($part)/v/"
+            # BACKUP_PATH can be another folder in v, and copying it into itself would never end
+            if (^stat -c "%d:%i" $"($root)/v/($item)") != $own { copy_item $"($root)/v/($item)" $"($part)/v/($item)" }
         }
         if not $stopped and ($"($root)/v/data" | path exists) { copy_data $"($part)/v/data" }
         ^mv $part $"($folder)/($name)"
@@ -330,6 +341,17 @@ def make_backup [stopped: bool]: nothing -> string {
         stop $"The backup failed: ($e.msg)"
     }
     $name
+}
+
+# Copy a file or a folder. The app and BIND may be replacing files in it, and cp fails if one goes before it is copied
+def copy_item [from: string, to: string] {
+    for left in [2 1 0] {
+        let copied = do { ^cp -a $from $to } | complete
+        if $copied.exit_code == 0 { return }
+        if $left == 0 { error make {msg: ($copied.stderr | str trim)} }
+        ^rm -rf $to
+        sleep 1sec
+    }
 }
 
 # Copy the database while the app may be writing to it
