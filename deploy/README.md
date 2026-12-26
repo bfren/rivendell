@@ -426,9 +426,18 @@ stops on.
 
 ## Backups
 
-Back up `v/data` at home (the database) and above all `v/named/keys` (the DNSSEC keys, which can't be made again).
-`v/bind` is written again from the database. The other keys, and the ntfy token on the remote, can be
-made again if they are lost.
+Back up `v/data` at home, which has the database. Stop Rivendell while you copy it, because a copy of a database in use
+may be damaged. Your providers go on answering meanwhile. In Rivendell's folder, with your own place for the copy:
+
+```sh
+docker compose stop
+sudo cp -a v/data /path/to/your/backups/
+docker compose up -d --wait
+```
+
+`v/bind` is written again from the database. The other keys, and the ntfy token on the remote, can be made again if they
+are lost. Rivendell can't sign zones with DNSSEC yet ([#122](https://github.com/bfren/rivendell/issues/122)). Once it
+can, back up `v/named/keys` as well, because the keys of a signed zone can't be made again.
 
 The database holds the secret of each zone's keys, so keep its backups as safe as a password. Someone with a secret
 who also controls the remote could give that provider false records for the zone.
