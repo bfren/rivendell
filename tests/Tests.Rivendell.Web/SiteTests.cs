@@ -828,7 +828,7 @@ public sealed class SiteTests : IAsyncLifetime
 		Assert.Contains("type=\"submit\">Delete</button>", form);
 		Assert.DoesNotContain("href=\"/providers/1\"", list);
 		Assert.Contains("href=\"/providers/2\"", list);
-		Assert.DoesNotContain("/providers/2/delete", last);
+		Assert.Contains("href=\"/providers/2/delete\">Delete</a>", last);
 		Assert.Contains("is the only provider", refused);
 		Assert.DoesNotContain("type=\"submit\">Delete</button>", refused);
 	}

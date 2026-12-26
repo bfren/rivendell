@@ -161,7 +161,7 @@ public class DeleteProviderTests
 		var sent = (await ProviderPages.DeleteAsync(id, FormValues.Empty, fixture.Editor, Ct)).AssertOk();
 
 		// Assert
-		lastEdit.More.AssertNone();
+		Assert.Equal($"/providers/{id}/delete", lastEdit.More.AssertSome().Url); // which says why
 		Assert.Contains("is the only provider", Assert.Single(last.Problems));
 		Assert.Contains("example.com", Assert.Single(only.Problems));
 		Assert.All([last, only], x => Assert.Equal((0, 0, ""), (x.Fields.Length, x.Warnings.Length, x.Submit)));

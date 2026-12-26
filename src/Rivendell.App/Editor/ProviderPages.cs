@@ -113,9 +113,8 @@ public static class ProviderPages
 		FormValues values,
 		EditorDeps deps,
 		CancellationToken ct) =>
-		from providers in deps.Providers(ct)
-		from provider in Find(providers, providerId).AsTask()
-		select EditForm(provider, providers, values.Values.IsEmpty ? Values(provider) : values);
+		from provider in FindAsync(providerId, deps, ct)
+		select EditForm(provider, values.Values.IsEmpty ? Values(provider) : values);
 
 	/// <summary>
 	/// Change a provider, and publish every zone whose file that changes.
@@ -133,12 +132,11 @@ public static class ProviderPages
 		FormValues values,
 		EditorDeps deps,
 		CancellationToken ct) =>
-		from providers in deps.Providers(ct)
-		from provider in Find(providers, providerId).AsTask()
+		from provider in FindAsync(providerId, deps, ct)
 		from submitted in SubmitAsync(
 			Read(values, IsKeyless(provider, values)),
 			x => deps.Publish(new EditProvider(providerId, old => x with { Kind = old.Kind })),
-			EditForm(provider, providers, values))
+			EditForm(provider, values))
 		select submitted;
 
 	/// <summary>
@@ -203,6 +201,11 @@ public static class ProviderPages
 			? ZoneForms.NameInUse(failure, "provider")
 			: failure.WithMessage("{Failure}", failure.ToString());
 
+	private static Task<Result<Provider>> FindAsync(long providerId, EditorDeps deps, CancellationToken ct) =>
+		from providers in deps.Providers(ct)
+		from provider in Find(providers, providerId).AsTask()
+		select provider;
+
 	/// <summary>
 	/// Return the provider with an ID.
 	/// </summary>
@@ -248,7 +251,7 @@ public static class ProviderPages
 	private static string Text(ProviderKind kind) =>
 		kind.ToString();
 
-	private static FormModel EditForm(Provider provider, ImmutableArray<Provider> providers, FormValues values)
+	private static FormModel EditForm(Provider provider, FormValues values)
 	{
 		var url = Links.Provider(provider);
 		var canChange = provider.Kind == ProviderKind.Other;
@@ -265,10 +268,8 @@ public static class ProviderPages
 					: ""),
 				.. provider.SupportsTsig && IsKeyless(provider, values) ? [NoTsig] : ImmutableArray<string>.Empty,
 			],
-			// the last one can't be deleted (#228)
-			More = providers.Length > 1
-				? new FormLink("Delete", Links.ProviderDeletion(provider), Danger: true)
-				: M.None,
+			// there even if it can't be deleted, because that page says why (#228)
+			More = new FormLink("Delete", Links.ProviderDeletion(provider), Danger: true),
 		};
 	}
 
