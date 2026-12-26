@@ -473,6 +473,9 @@ Do steps 6 and 7 again. Each zone has a key of its own at each provider that sup
 you tick the provider. If you untick it, or remove the zone, the key is deleted at once, and ticking it again makes a
 new one.
 
+To stop using a provider for every zone, open it under **Providers** and use **Delete**. That page says what to do first
+at the registrar, and afterwards at the provider and on the remote.
+
 ## The BIND image
 
 BIND runs from `quay.io/bfren/bind`. [Its README](https://github.com/bfren/docker-bind#readme) says how it treats the

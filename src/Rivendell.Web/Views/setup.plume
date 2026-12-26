@@ -6,9 +6,6 @@
         {~@ /if ~}
     </summary>
     <div class="card-body">
-        {~@ if setup.Warning is Some warning ~}
-        <div class="alert alert-warning" role="alert">{~ warning ~}</div>
-        {~@ /if ~}
         {~@ if setup.Refusal is Some refusal ~}
         <div class="alert alert-warning text-break" role="alert">{~ refusal ~}</div>
         {~@ /if ~}

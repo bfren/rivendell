@@ -982,7 +982,7 @@ public class EditorTests
 			var result = await HistoryPages.RestoreAsync(zone.Id, first, fixture.Editor, Ct);
 
 			// Assert
-			Assert.Contains("Only the records come back", form.Warning);
+			Assert.Contains("Only the records come back", Assert.Single(form.Warnings));
 			Assert.Equal($"/zones/{zone.Id}/history/{first}/restore", form.Url);
 			Assert.Equal(before.Serial, unchanged.Serial); // asking changes nothing
 			Assert.Equal($"/zones/{zone.Id}", Url(result));
@@ -1091,6 +1091,18 @@ public class EditorTests
 			Assert.Equal(["/providers/new"], none.Empty.AssertSome().Actions.Select(x => x.Url));
 			one.Empty.AssertNone();
 			Assert.Equal(0, Assert.Single(one.Providers).Zones);
+		}
+
+		// Hetzner and not the first, because the first doesn't support TSIG (#221)
+		[Fact]
+		public void The_Providers_To_Add_Are_In_Order_Of_Name_With_Other_Last_And_Hetzner_Chosen()
+		{
+			var choices = ProviderPages.New(FormValues.Empty).Fields[0].Choices;
+
+			Assert.Equal(
+				["1984", "FreeDNS (afraid.org)", "Hetzner", "Hurricane Electric", "Other"],
+				choices.Select(x => x.Label));
+			Assert.Equal("Hetzner", Assert.Single(choices, x => x.Selected).Label);
 		}
 
 		[Fact]

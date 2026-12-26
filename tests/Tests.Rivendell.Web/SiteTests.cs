@@ -731,7 +731,7 @@ public sealed class SiteTests : IAsyncLifetime
 	{
 		// Arrange
 		var setup = new ProviderSetup(
-			"provider-2", "Hetzner", "See", false, M.None, M.None, [], new PageLink("Make a new key", "/key"));
+			"provider-2", "Hetzner", "See", false, M.None, [], new PageLink("Make a new key", "/key"));
 		var notice = new PageLink("Hetzner needs setting up:", Links.Setup(1, setup.Id));
 		var zone = new ZonePage(
 			"example.com", "1", "1 hour", "Hetzner", Pending: false, new("Checked now", false, []), [notice], [], [],
@@ -754,7 +754,7 @@ public sealed class SiteTests : IAsyncLifetime
 	{
 		// Arrange
 		var setup = new ProviderSetup(
-			"provider-1", "Hetzner", upToDate ? M.None : "See", upToDate, M.None, M.None, [],
+			"provider-1", "Hetzner", upToDate ? M.None : "See", upToDate, M.None, [],
 			new PageLink("Make a new key", "/key"));
 		var page = new SettingsPage(new("Settings", "/settings", "Save", "/", []), Pending: false, [setup]);
 
@@ -769,11 +769,11 @@ public sealed class SiteTests : IAsyncLifetime
 	[Theory]
 	[InlineData(true)]
 	[InlineData(false)]
-	public void A_Provider_Without_TSIG_Has_A_Warning_And_No_Link_To_Make_A_Key(bool supportsTsig)
+	public void A_Provider_Without_TSIG_Has_No_Link_To_Make_A_Key(bool supportsTsig)
 	{
 		// Arrange
 		var setup = new ProviderSetup(
-			"provider-1", "Mine", M.None, true, supportsTsig ? M.None : "It is less safe", M.None, [],
+			"provider-1", "Mine", M.None, true, M.None, [],
 			supportsTsig ? new PageLink("Make a new key", "/key") : M.None);
 		var page = new SettingsPage(new("Settings", "/settings", "Save", "/", []), Pending: false, [setup]);
 
@@ -781,7 +781,6 @@ public sealed class SiteTests : IAsyncLifetime
 		var html = Assert.IsType<HtmlReply>(Reply.Html(Views.Settings(page, "ben")).AssertOk()).Content!;
 
 		// Assert
-		Assert.Equal(!supportsTsig, html.Contains("It is less safe"));
 		Assert.Equal(supportsTsig, html.Contains("href=\"/key\""));
 	}
 
@@ -802,10 +801,36 @@ public sealed class SiteTests : IAsyncLifetime
 
 			// Assert
 			Assert.Contains($"hx-get=\"{url}\"", before);
-			Assert.DoesNotContain("let in by its address alone", before);
-			Assert.Contains("let in by its address alone", after);
+			Assert.DoesNotContain("If someone broke into the remote", before);
+			Assert.Contains("If someone broke into the remote", after);
 			Assert.Contains("value=\"Typed\"", after);
 		}
+	}
+
+	[Fact]
+	public async Task A_Provider_Can_Be_Deleted_From_Its_Page_But_The_Last_One_Cannot()
+	{
+		// Arrange
+		using var client = await StartAsync();
+		using var first = await client.PostAsync("/providers/new", Hetzner(), Ct);
+		using var second = await client.PostAsync("/providers/new", Form(("kind", "NineteenEightyFour")), Ct);
+
+		// Act
+		var edit = await client.GetStringAsync("/providers/1", Ct);
+		var form = await client.GetStringAsync("/providers/1/delete", Ct);
+		using var deleted = await client.PostAsync("/providers/1/delete", Form(), Ct);
+		var list = await client.GetStringAsync("/providers", Ct);
+		var last = await client.GetStringAsync("/providers/2", Ct);
+		var refused = await client.GetStringAsync("/providers/2/delete", Ct);
+
+		// Assert
+		Assert.Contains("<a class=\"btn btn-red-on-hover\" href=\"/providers/1/delete\">Delete</a>", edit);
+		Assert.Contains("type=\"submit\">Delete</button>", form);
+		Assert.DoesNotContain("href=\"/providers/1\"", list);
+		Assert.Contains("href=\"/providers/2\"", list);
+		Assert.Contains("href=\"/providers/2/delete\">Delete</a>", last);
+		Assert.Contains("is the only provider", refused);
+		Assert.DoesNotContain("type=\"submit\">Delete</button>", refused);
 	}
 
 	[Fact]
@@ -859,6 +884,7 @@ public sealed class SiteTests : IAsyncLifetime
 			["/providers"] = "Providers",
 			["/providers/new"] = "Add a provider | Providers",
 			[$"/providers/{provider}"] = "A & B | Providers",
+			[$"/providers/{provider}/delete"] = "Delete A & B | Providers",
 			["/activity"] = "Activity",
 			["/status"] = "Status",
 			["/nowhere"] = "Error 404",
@@ -947,6 +973,7 @@ public sealed class SiteTests : IAsyncLifetime
 	[InlineData("/zones/1/history/1")]
 	[InlineData("/zones/1/history/1/changes/1")]
 	[InlineData("/providers/1")]
+	[InlineData("/providers/1/delete")]
 	public async Task A_Page_About_Something_That_Does_Not_Exist_Is_Not_Found(string path)
 	{
 		// Arrange

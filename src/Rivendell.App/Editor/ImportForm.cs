@@ -177,7 +177,7 @@ public static class ImportForm
 				},
 			])
 		{
-			Warning = ZoneForms.ProvidersWarning(providers),
+			Warnings = ZoneForms.ProvidersWarning(providers),
 		};
 
 	// holds what was previewed, so what is typed into the other form afterwards can't be saved unseen

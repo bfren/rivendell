@@ -272,7 +272,7 @@ public class ProviderSetupTests
 	[InlineData(
 		"Afraid", "./rv provider 69.65.50.192,69.65.50.223", "allow-transfer { 69.65.50.192; };",
 		"Zone", "Primary (master)", "Port")]
-	public async Task A_Known_Provider_Without_TSIG_Has_A_Warning_And_No_Key(
+	public async Task A_Known_Provider_Without_TSIG_Has_A_Warning_Only_When_It_Is_Added_And_No_Key(
 		string kind,
 		string command,
 		string letIn,
@@ -291,9 +291,8 @@ public class ProviderSetupTests
 
 		// Assert
 		Assert.Single(form.Fields); // nothing to fill in
-		Assert.All(
-			[form.Warning, edit.Warning, setup.Warning.AssertSome()],
-			x => Assert.Contains("by its address alone", x));
+		Assert.Contains("doesn't support TSIG", Assert.Single(form.Warnings));
+		Assert.DoesNotContain("doesn't support TSIG", Assert.Single(edit.Warnings)); // it was chosen long ago (#225)
 		Assert.DoesNotContain(edit.Fields, x => x.Key == "supports-tsig"); // it is known not to
 		setup.KeyUrl.AssertNone();
 		Assert.Equal(command, setup.Steps[0].Values[0].Value);
@@ -317,16 +316,17 @@ public class ProviderSetupTests
 
 		// Act
 		var form = ProviderPages.New(Values(("kind", "Other")));
-		var before = (await ZoneForms.SettingsAsync(zone.Id, fixture.Editor, Ct)).AssertOk().Setups[0];
-		await ProviderPages.SaveAsync(id, Values([.. details, ("tsig-asked", "yes")]), fixture.Editor, Ct);
-		var after = (await ZoneForms.SettingsAsync(zone.Id, fixture.Editor, Ct)).AssertOk().Setups[0];
+		var unticked = Values([.. details, ("tsig-asked", "yes")]);
+		var choosing = (await ProviderPages.EditAsync(id, unticked, fixture.Editor, Ct)).AssertOk();
+		await ProviderPages.SaveAsync(id, unticked, fixture.Editor, Ct);
 		var edit = (await ProviderPages.EditAsync(id, FormValues.Empty, fixture.Editor, Ct)).AssertOk();
 
 		// Assert
 		Assert.True(form.Fields.Single(x => x.Key == "supports-tsig").Choices[0].Selected);
-		Assert.DoesNotContain("by its address alone", form.Warning);
-		before.Warning.AssertNone();
-		after.Warning.AssertSome();
+		Assert.Empty(form.Warnings);
+		Assert.Equal(2, choosing.Warnings.Length); // apart, because they are about different things (#225)
+		Assert.Contains("doesn't support TSIG", choosing.Warnings[1]);
+		Assert.Single(edit.Warnings);
 		Assert.False(edit.Fields.Single(x => x.Key == "supports-tsig").Choices[0].Selected);
 		Assert.Contains("allow-transfer { 192.0.2.53; };", fixture.ConfText());
 	}

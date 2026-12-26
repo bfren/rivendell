@@ -129,6 +129,14 @@ public static class Links
 	/// <returns>The address.</returns>
 	public static string Provider(Provider provider) =>
 		string.Create(CultureInfo.InvariantCulture, $"/providers/{provider.Id}");
+
+	/// <summary>
+	/// Return the address of the form that deletes a provider.
+	/// </summary>
+	/// <param name="provider">The provider.</param>
+	/// <returns>The address.</returns>
+	public static string ProviderDeletion(Provider provider) =>
+		Provider(provider) + "/delete";
 }
 
 /// <summary>

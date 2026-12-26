@@ -71,6 +71,13 @@ public sealed record AddProvider(Provider Provider) : PublishRequest;
 public sealed record EditProvider(long ProviderId, Func<Provider, Result<Provider>> Apply) : PublishRequest;
 
 /// <summary>
+/// Take a provider off every zone that uses it, publish them, and delete it. If one of them can't be published, nothing
+/// changes. It is refused if it is the only provider, or the only one of any zone.
+/// </summary>
+/// <param name="ProviderId">The provider's ID.</param>
+public sealed record DeleteProvider(long ProviderId) : PublishRequest;
+
+/// <summary>
 /// Why a zone was published, as kept in its history.
 /// </summary>
 public static class PublishReason
@@ -87,7 +94,7 @@ public static class PublishReason
 	/// <summary>It was imported.</summary>
 	public const string Import = "import";
 
-	/// <summary>A provider that serves it changed.</summary>
+	/// <summary>A provider that serves it changed, or was deleted.</summary>
 	public const string Provider = "provider";
 
 	/// <summary>Nothing changed, but it had gone too long without a new serial (#151).</summary>
@@ -348,7 +355,62 @@ public static class Publish
 				from changed in Using(all, stored, deps).AsTask()
 				from saved in PutAsync(tx, changed, PublishReason.Provider, deps, swaps, ct)
 				select saved,
+			DeleteProvider delete =>
+				from provider in ProviderStore.LoadAsync(tx, delete.ProviderId, ct)
+				from providers in ProviderStore.AllAsync(tx, ct)
+				from all in ZoneStore.AllAsync(tx, ct)
+				from allowed in CheckDeletion(provider, providers, all).AsTask()
+				from saved in PutAsync(tx, Without(all, provider), PublishReason.Provider, deps, swaps, ct)
+				from deleted in ProviderStore.DeleteAsync(tx, provider.Id, ct) // last, because the zones refer to it
+				select saved,
 		};
+
+	/// <summary>
+	/// Check that every zone would still have a provider with a nameserver if one were deleted.
+	/// </summary>
+	/// <param name="provider">The provider to delete.</param>
+	/// <param name="providers">Every provider.</param>
+	/// <param name="zones">Every zone.</param>
+	/// <returns>
+	/// True, or a failure if it is the only provider, or the only one with a nameserver of the zones that the failure
+	/// names.
+	/// </returns>
+	internal static Result<bool> CheckDeletion(
+		Provider provider,
+		ImmutableArray<Provider> providers,
+		ImmutableArray<Zone> zones)
+	{
+		if (providers.All(x => x.Id == provider.Id))
+		{
+			return R
+				.Fail("{Provider} is the only provider, so it can't be deleted. Add another one first.", provider.Name)
+				.WithKind(FailureKind.Invalid);
+		}
+
+		var stranded = zones
+			.Where(zone => zone.Providers.Any(x => x.Provider.Id == provider.Id)
+				&& !zone.Providers.Any(x => x.Provider.Id != provider.Id && x.Provider.NsNames.Length > 0))
+			.Select(x => ZonePages.Display(x.Name))
+			.ToArray();
+		return stranded.Length == 0
+			? R.True
+			: R.Fail(
+				"{Provider} can't be deleted, because these zones have no other provider with a nameserver: " +
+				"{Zones}. In the settings of each one, choose another provider and set it up.",
+				provider.Name,
+				string.Join(", ", stranded))
+				.WithKind(FailureKind.Invalid);
+	}
+
+	// each zone that uses the provider, as it was and without it
+	private static ImmutableArray<(Maybe<Zone> Old, Zone New)> Without(ImmutableArray<Zone> zones, Provider provider) =>
+		[
+			.. zones
+				.Where(zone => zone.Providers.Any(x => x.Provider.Id == provider.Id))
+				.Select(zone => (
+					M.Wrap(zone),
+					zone with { Providers = zone.Providers.RemoveAll(x => x.Provider.Id == provider.Id) })),
+		];
 
 	// the stored serial, because a change may start from an old version of the zone
 	private static Result<Zone> Edit(Zone old, EditZone edit) =>
