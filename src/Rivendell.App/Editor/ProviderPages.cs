@@ -172,7 +172,9 @@ public static class ProviderPages
 			"Provider",
 			kind,
 			[
-				.. KnownProviders.All.Select(x => (Text(x.Kind), x.Name)),
+				.. KnownProviders.All
+					.OrderBy(x => x.Name, StringComparer.OrdinalIgnoreCase)
+					.Select(x => (Text(x.Kind), x.Name)),
 				(Text(ProviderKind.Other), "Other"),
 			]) with
 		{
