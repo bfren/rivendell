@@ -554,6 +554,15 @@ rm docker-compose.override.yml
     # Stopping home for the upgrade can send alerts. The relay that sent them has gone, so nothing will say that they end
     Invoke-In 'check-provider' ': > /tmp/ntfy; chmod 666 /tmp/ntfy' | Out-Null
 
+    # Stopping any part of home for long enough here sends alerts, which aren't those that the next step must send
+    function Clear-Alerts {
+        Wait-For 'the relay sees that home answers' 'check-remote' `
+            '[ "$(docker logs rivendell-relay-relay-1 2>&1 | grep -o "Home answers\|Home did not answer" | tail -n 1)" != "Home did not answer" ] && echo settled' 'settled'
+        Wait-For 'and has told ntfy, if it said that home had stopped' 'check-provider' `
+            'grep -o "has stopped\|is answering" /tmp/ntfy | tail -n 1 | grep -q stopped || echo settled' 'settled'
+        Invoke-In 'check-provider' ': > /tmp/ntfy; chmod 666 /tmp/ntfy' | Out-Null
+    }
+
     Write-Host '== Backing up and restoring' -ForegroundColor Cyan
     $told = Invoke-In 'check-home' $check
     Assert-That 'check looks at the container that makes backups' ($told -match 'backup is running') $told
@@ -593,12 +602,7 @@ ls -A; grep ^NTFY_TOKEN= .env
     Wait-For 'the provider takes the restored records' 'check-provider' `
         "dig +short @$provider www.example.com; dig @$provider later.example.com | grep -o NXDOMAIN" "192\.0\.2\.1\s+NXDOMAIN" 180
 
-    # restoring stops home for long enough here to send alerts, which aren't those that the restarts must send
-    Wait-For 'the relay sees that home answers' 'check-remote' `
-        '[ "$(docker logs rivendell-relay-relay-1 2>&1 | grep -o "Home answers\|Home did not answer" | tail -n 1)" != "Home did not answer" ] && echo settled' 'settled'
-    Wait-For 'and has told ntfy, if it said that home had stopped' 'check-provider' `
-        'grep -o "has stopped\|is answering" /tmp/ntfy | tail -n 1 | grep -q stopped || echo settled' 'settled'
-    Invoke-In 'check-provider' ': > /tmp/ntfy; chmod 666 /tmp/ntfy' | Out-Null
+    Clear-Alerts
 
     Write-Host '== Restarts' -ForegroundColor Cyan
     $soa = "dig +short +tries=1 +time=2 @$remote SOA example.com"
@@ -606,6 +610,7 @@ ls -A; grep ^NTFY_TOKEN= .env
     Wait-For 'the provider gets answers after WireGuard restarts' 'check-provider' $soa 'ns1.example.net'
     Wait-For 'and so does the app' 'check-home' 'wget -S -qO- http://127.0.0.1/ 2>&1' '401'
 
+    Clear-Alerts
     docker stop check-home | Out-Null
     Wait-For 'ntfy is told that home has stopped' 'check-provider' 'cat /tmp/ntfy' 'Bearer check-token Home has stopped'
     docker start check-home | Out-Null
