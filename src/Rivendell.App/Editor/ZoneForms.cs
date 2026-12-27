@@ -28,6 +28,10 @@ public static class ZoneForms
 	private const string Gone =
 		"gone";
 
+	// the nameservers that the settings form shows, ticked or not
+	private const string Shown =
+		"nameservers-shown";
+
 	/// <summary>
 	/// Return the form that adds a zone.
 	/// </summary>
@@ -261,11 +265,11 @@ public static class ZoneForms
 			.Add(ProblemField.Retry, Form.Text(zone.Soa.Retry))
 			.Add(ProblemField.Expire, Form.Text(zone.Soa.Expire))
 			.Add(ProblemField.NegativeTtl, Form.Text(zone.Soa.Minimum))
-			.Add(ProblemField.Providers, string.Join(',', zone.Providers.Select(x => Form.Text(x.Provider.Id))))
-			.Add(ProblemField.Nameservers, string.Join(',', ZoneFile.Nameservers(zone))));
+			.Add(ProblemField.Providers, string.Join(',', zone.Providers.Select(x => Form.Text(x.Provider.Id)))));
 
 	private static FormModel SettingsForm(Zone zone, ImmutableArray<Provider> providers, FormValues values)
 	{
+		var nameservers = Nameservers(zone, values);
 		return new(
 			$"Settings of {ZonePages.Display(zone.Name)}",
 			Links.Settings(zone.Id),
@@ -278,7 +282,8 @@ public static class ZoneForms
 						"once, and can't copy it any more. If you choose it again later, it gets a new " +
 						"key, which you must enter there again.",
 				},
-				Nameservers(zone, values),
+				nameservers,
+				new(Shown, string.Empty, FieldKind.Hidden, string.Join(',', nameservers.Choices.Select(x => x.Value))),
 				Form.Ttl(ProblemField.DefaultTtl, "Default TTL", values[ProblemField.DefaultTtl]) with
 				{
 					Hint = "What a new record starts with. It does not change the records there are.",
@@ -301,26 +306,41 @@ public static class ZoneForms
 
 	private static FormField Nameservers(Zone zone, FormValues values)
 	{
-		var ticked = values.Items(ProblemField.Nameservers);
+		var published = zone.Providers.SelectMany(x => WithNameservers(x, values).Nameservers).ToArray();
 		return new(ProblemField.Nameservers, "Nameservers", FieldKind.Ticks, string.Empty)
 		{
 			Choices =
 			[
-				.. zone.Providers.SelectMany(x => x.Provider.NsNames).Distinct()
-					.Select(x => new Choice(x.Value, ZonePages.Display(x), ticked.Contains(x.Value))),
+				.. from chosen in zone.Providers
+					from name in chosen.Provider.NsNames.Distinct()
+					group chosen.Provider.Name by name into x
+					select new Choice(
+						x.Key.Value,
+						$"{ZonePages.Display(x.Key)} ({string.Join(", ", x)})",
+						published.Contains(x.Key)),
 			],
 			Hint = "The zone's NS records, which the registrar must list too. If it allows only a few, untick the " +
 				"rest: their providers still copy the zone. The first one ticked is named in the SOA record. Those " +
 				"of a provider that you add are ticked once you save. Hurricane Electric refuses a zone until the " +
-				"registrar lists its nameservers, so keep at least one of them if you use it.",
+				"registrar lists its nameservers, so leave some of them ticked if you use it.",
 		};
 	}
 
-	// a provider that has just been chosen wasn't in the list of nameservers, so all of its are published
-	private static ZoneProvider WithNameservers(ZoneProvider chosen, Zone zone, string[] ticked) =>
-		zone.Providers.Any(x => x.Provider.Id == chosen.Provider.Id)
-			? chosen with { Omitted = [.. chosen.Provider.NsNames.Where(x => !ticked.Contains(x.Value))] }
-			: chosen;
+	// one that the form didn't show stays as it was. The form may be older than it, or be sent twice when it adds a
+	// provider, and that provider would then lose all of its NS records (#249)
+	private static ZoneProvider WithNameservers(ZoneProvider chosen, FormValues values)
+	{
+		var shown = values.Items(Shown);
+		var ticked = values.Items(ProblemField.Nameservers);
+		return chosen with
+		{
+			Omitted =
+			[
+				.. chosen.Provider.NsNames.Where(x =>
+					shown.Contains(x.Value) ? !ticked.Contains(x.Value) : chosen.Omitted.Contains(x)),
+			],
+		};
+	}
 
 	private static Result<Zone> ReadSettings(Zone zone, ImmutableArray<Provider> providers, FormValues values)
 	{
@@ -354,7 +374,7 @@ public static class ZoneForms
 					Providers =
 					[
 						.. Form.Chosen(zone.Providers, providers, values)
-							.Select(x => WithNameservers(x, zone, values.Items(ProblemField.Nameservers))),
+							.Select(x => WithNameservers(x, values)),
 					],
 				});
 	}
