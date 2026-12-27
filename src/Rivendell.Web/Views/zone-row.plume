@@ -4,7 +4,7 @@
 </tr>
 {~@ else ~}
 <tr{~ InPlace(row.Actions.Map(x => x.Place)) ~}>
-    <td class="stacked-title stacked-wide">
+    <td class="stacked-title">
         <div class="copy-first">
             {~@ if row.Keep is Some keep ~}
             <input class="form-check-input keep" type="checkbox" form="{~ ImportForm.SaveId ~}" name="{~ ImportForm.Keep ~}" value="{~ keep.Value ~}" aria-label="{~ keep.Label ~}"{~ H.Attr("checked", keep.Selected) ~}>
@@ -13,7 +13,7 @@
             <div>{~ row.Name ~}</div>
         </div>
     </td>
-    <td class="stacked-last text-nowrap">{~ row.Ttl ~}</td>
+    <td class="stacked-last stacked-wide text-nowrap">{~ row.Ttl ~}</td>
     <td class="stacked-wide text-break">
         <div class="copy-first">
             <span>{~ Copy(row.Data, "Copy the data", "copy") ~}</span>
@@ -34,7 +34,7 @@
             </div>
         </div>
     </td>
-    <td class="stacked-last text-nowrap text-end">
+    <td class="stacked-buttons text-nowrap text-end">
         {~@ if row.Actions is Some actions ~}
         {~ OpenLink("btn btn-sm", actions.EditUrl, "Edit", actions.Place) ~}
         <form class="d-inline" method="post" action="{~ actions.DeleteUrl ~}" hx-post="{~ actions.DeleteUrl ~}" hx-target="#main" hx-select="#main" hx-replace-url="true" hx-confirm="{~ actions.Confirm ~}" data-busy="Deleting…" data-confirm-detail="{~ row.Data ~}">
