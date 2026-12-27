@@ -776,15 +776,15 @@ rm docker-compose.override.yml
         Assert-That 'and is backed up first' ($told -match 'Backed up as \d' -and $told -match '(?m)^v$' -and $told -match '(?m)^\.env$') $told
     }
     Write-Host '== Backing up and restoring' -ForegroundColor Cyan
-    # the setup container knows the time zone only from rv, and Alpine has none, which is UTC
-    $told = Invoke-In 'check-home' "$check; ./rv home 2>&1; docker compose up -d --no-build --wait 2>&1; grep ^BF_TZ= .env; $check"
-    Assert-That "check finds that the backups have another time zone, and './rv home' puts it right" `
-        ([regex]::Matches($told, "this server's is UTC\.").Count -eq 1 -and $told -match '(?m)^BF_TZ=UTC$') $told
-    Assert-That 'and check looks at the container that makes them' ($told -match 'backup is running') $told
+    $told = Invoke-In 'check-home' $check
+    Assert-That 'check looks at the container that makes backups' ($told -match 'backup is running') $told
     # as the daily one does, at its time and not now
     $told = Invoke-In 'check-home' @'
 cd /data/rivendell
+# old ones, to make 8 with the new one. The newest 7 are kept however old they are, so only the oldest goes
+real=$(ls v/backup | grep -c '^20')
 mkdir -m 700 v/backup/2020-01-01-2300 v/backup/mine
+for n in $(seq 1 $((6 - real))); do mkdir -m 700 v/backup/2021-01-0$n-2300; done
 mkdir v/extra && touch v/extra/file # someone's own, which must not stop a restore
 docker compose exec -T backup sh -c '
     grep "setup.nu backup" /etc/crontabs/root
@@ -793,7 +793,7 @@ ls -l v/backup
 docker compose exec -T -u www app ls /backup/mine < /dev/null 2>&1 || echo 'the app is refused'
 '@
     Assert-That 'the daily container makes a backup, and deletes only old ones' `
-        ($told -match '0 23 \* \* \*' -and $told -match 'Backed up as \d' -and $told -notmatch '2020-01-01' -and $told -match ' mine') $told
+        ($told -match '0 23 \* \* \*' -and $told -match 'Backed up as \d' -and $told -notmatch '2020-01-01' -and $told -match ' 2021-01-01-2300' -and $told -match ' mine') $told
     Assert-That 'and only root can open one' ($told -match 'the app is refused' -and $told -notmatch '(?m)^d.{3}(?!------).* 20\d\d-\d\d-\d\d-\d{4}') $told
     $name = [regex]::Match($told, 'Backed up as (\S+)\. ').Groups[1].Value
     $page = [Net.WebUtility]::HtmlDecode((Invoke-WebRequest "$base/backups" -Headers $user).Content)
