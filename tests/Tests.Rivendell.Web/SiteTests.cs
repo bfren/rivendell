@@ -244,6 +244,19 @@ public sealed class SiteTests : IAsyncLifetime
 	}
 
 	[Fact]
+	public async Task The_Menu_Has_Backups_Before_Status()
+	{
+		// Arrange
+		using var client = await StartAsync();
+
+		// Act
+		var page = await client.GetStringAsync("/", Ct);
+
+		// Assert
+		Assert.Matches(">Activity</a>\\s*<a [^>]*>Backups</a>\\s*<a [^>]*>Status</a>\\s*</nav>", page);
+	}
+
+	[Fact]
 	public async Task The_Footer_Has_The_Version_Without_The_Commit()
 	{
 		// Arrange
