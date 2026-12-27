@@ -700,6 +700,54 @@ public class EditorTests
 				ZoneFile.Nameservers(await fixture.LoadAsync(zone.Id)));
 		}
 
+		// nobody unticked one that the form didn't show, so it must not be taken out of the zone (#249)
+		[Fact]
+		public async Task Nameservers_That_The_Form_Did_Not_Show_Are_Left_As_They_Were()
+		{
+			// Arrange
+			using var fixture = await PublishFixture.CreateAsync();
+			var zone = await fixture.AddAsync();
+			var hetzner = zone.Providers[0].Provider;
+			await ProviderPages.AddAsync(ProviderValues("1984", "ns0.1984.is"), fixture.Editor);
+			var other = (await fixture.Editor.Providers(Ct)).AssertOk().Single(x => x.Id != hetzner.Id);
+			var form = (await ZoneForms.SettingsAsync(zone.Id, fixture.Editor, Ct)).AssertOk().Form;
+			var sent = Filled(form, $"providers={hetzner.Id},{other.Id}|nameservers={hetzner.NsNames[1]}");
+			Url(await ZoneForms.SaveSettingsAsync(zone.Id, sent, fixture.Editor, Ct));
+			(await fixture.PublishAsync(new EditProvider(
+				hetzner.Id, x => x with { NsNames = [.. x.NsNames, Name("ns9.example.net")] }))).AssertOk();
+
+			// Act: the same form again, which was made before there was a second provider or a third nameserver
+			var refused = Refused(await ZoneForms.SaveSettingsAsync(
+				zone.Id, sent.With(Values("refresh=soon")), fixture.Editor, Ct));
+			Url(await ZoneForms.SaveSettingsAsync(zone.Id, sent, fixture.Editor, Ct));
+
+			// Assert
+			Assert.Equal([false, true, true, true], Ticks(refused));
+			Assert.Equal(
+				[hetzner.NsNames[1], Name("ns9.example.net"), Name("ns0.1984.is")],
+				ZoneFile.Nameservers(await fixture.LoadAsync(zone.Id)));
+		}
+
+		[Fact]
+		public async Task Each_Nameserver_Says_Which_Providers_It_Belongs_To()
+		{
+			// Arrange
+			using var fixture = await PublishFixture.CreateAsync();
+			var zone = await fixture.AddAsync();
+			await ProviderPages.AddAsync(ProviderValues("1984", "ns1.first-ns.de"), fixture.Editor);
+			var ids = string.Join(',', (await fixture.Editor.Providers(Ct)).AssertOk().Select(x => x.Id));
+			var form = (await ZoneForms.SettingsAsync(zone.Id, fixture.Editor, Ct)).AssertOk().Form;
+			Url(await ZoneForms.SaveSettingsAsync(zone.Id, Filled(form, $"providers={ids}"), fixture.Editor, Ct));
+
+			// Act
+			var settings = (await ZoneForms.SettingsAsync(zone.Id, fixture.Editor, Ct)).AssertOk().Form;
+
+			// Assert
+			Assert.Equal(
+				["ns1.first-ns.de (Hetzner, 1984)", "robotns2.second-ns.de (Hetzner)"],
+				settings.Fields.Single(x => x.Key == "nameservers").Choices.Select(x => x.Label));
+		}
+
 		[Fact]
 		public async Task A_Provider_With_No_Nameserver_Ticked_Has_No_Step_For_The_Registrar()
 		{
