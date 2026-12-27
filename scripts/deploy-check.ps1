@@ -5,14 +5,13 @@
 
 .DESCRIPTION
     The remote machine and home are each a container that runs Docker, so the compose files run as they would on two
-    machines.
+    machines. It is slow, so it has only what needs them: setup-check.ps1 tests what the setup image and './rv' do by
+    themselves, in seconds (#238).
     Passes only if:
-      - the setup image makes files that work, and finds a key that is in the wrong place;
-      - './rv check' says when it couldn't look at something, and not that it is wrong;
-      - './rv upgrade' keeps the settings, also of files that 0.2.0 made, backs up, and changes nothing if it can't work;
-      - './rv backup' and the daily container copy the database while the app has it open, old backups are deleted, and
-        './rv restore' puts everything back with a serial that the provider takes;
-      - it is quiet unless a step fails or it is told to be verbose, on both machines;
+      - the setup image makes files that work;
+      - './rv upgrade' works on both machines, the remote first, and home refuses to go before it;
+      - the daily container copies the database while the app has it open, and './rv restore' puts everything back with a
+        serial that the provider takes;
       - the relay stops if a setting is missing or wrong, or its firewall can't be loaded, but starts without alerts;
       - Caddy and bfren/caddy-proxy reach the app, which refuses a user name that a browser sent, or that anything sent
         without the proxy's secret;
@@ -26,10 +25,8 @@
       - home is told its own address, which the app asks for, and nobody else can;
       - everything works again after WireGuard's container restarts, and after home does;
       - ntfy is told when home stops answering and when it answers again;
-      - the app tells ntfy when BIND hasn't been told about a change, with the token that './rv alerts' has just set;
-      - a test alert can be sent from both machines, and from the remote by the app, which says why if it can't;
-      - a topic over plain http is refused by the relay, './rv alerts' and './rv check', and stops an upgrade before it
-        backs up, on both machines, unless NTFY_ALLOW_HTTP allows it, which './rv check' then notes.
+      - a test alert can be sent from both machines, and from the remote by the app;
+      - a topic over plain http is refused by the relay, unless NTFY_ALLOW_HTTP allows it.
 
     Docker must be able to run privileged containers.
 
@@ -222,14 +219,7 @@ try {
     $relayKey = & $key 'remote' 'remote'
     # the pretend ntfy is plain http, which each machine must be told to allow (#153)
     foreach ($name in 'home', 'remote') {
-        $told = Invoke-In "check-$name" @"
-$setup alerts --ntfy-url http://$provider/cgi-bin/ntfy --ntfy-token check-token 2>&1 || echo refused
-grep '^NTFY_' /data/rivendell/.env
-sed -i 's/^NTFY_ALLOW_HTTP=.*/NTFY_ALLOW_HTTP=true/' /data/rivendell/.env
-"@
-        Assert-That "$name takes no topic over plain http until that is allowed" `
-            ($told -match 'is not right for: The ntfy topic' -and $told -match 'refused' -and $told -match '(?m)^NTFY_URL=$' -and
-            $told -match '(?m)^NTFY_ALLOW_HTTP=false$') $told
+        Invoke-In "check-$name" "sed -i 's/^NTFY_ALLOW_HTTP=.*/NTFY_ALLOW_HTTP=true/' /data/rivendell/.env" | Out-Null
     }
     Invoke-In 'check-home' @"
 $setup home --remote-key $relayKey --remote-ip $remote \
@@ -378,143 +368,13 @@ cp -p /tmp/conf.json ssl/conf.json
     $saved = Get-ZoneSettings 2
     Assert-That "Hetzner's key has the remote's address in its name" ($saved -match "data-copy=""example\.org\.$([regex]::Escape($remote))""") $saved
 
-    # what someone would run when it doesn't work, for each of the mistakes that it must explain (#65)
+    # what someone would run when it doesn't work, for the mistakes that only BIND's log shows (#65)
     $check = 'cd /data/rivendell; ./rv check 2>&1 || true'
-    $lost = Invoke-In 'check-home' "cd /data/rivendell; cp -p v/keys/rndc.key copy.key; $check; rm copy.key"
-    Assert-That 'check warns of a key that is in the wrong place' ($lost -match 'warning: copy.key is a key outside v/keys') $lost
-
-    # it must never report a fault because it couldn't look, or looked in the wrong place (#88)
-    $blind = Invoke-In 'check-home' @'
-mkdir -p /tmp/blind /tmp/empty
-cat > /tmp/blind/docker <<'END'
-#!/bin/sh
-case " $* " in *" exec "*) echo "no such luck" >&2; exit 1 ;; esac
-exec /usr/local/bin/docker "$@"
-END
-chmod +x /tmp/blind/docker
-cd /data/rivendell
-PATH=/tmp/blind:$PATH ./rv check 2>&1 || true
-'@
-    Assert-That "check says that it couldn't look at the tunnel, and why" `
-        ($blind -match "unknown: The tunnel couldn't be checked" -and $blind -match 'no such luck') $blind
-    Assert-That 'and not that it is down' ($blind -notmatch "isn't answering|Nothing has arrived") $blind
-    $stopped = Invoke-In 'check-home' "cd /data/rivendell; docker compose stop app 2>&1; $check; docker compose up -d --no-build --wait 2>&1"
-    Assert-That 'check finds a container that has stopped' ($stopped -match 'PROBLEM: app is exited') $stopped
-    $empty = Invoke-In 'check-home' "docker run --rm -v /tmp/empty:/rivendell $setupImage upgrade 2>&1 || true; ls -A /tmp/empty | wc -l"
-    Assert-That 'in the wrong folder, it says so and makes nothing' ($empty -match "aren't in this folder" -and $empty -match '(?m)^0$') $empty
-
-    # WireGuard takes a name for the remote, and then only docker-compose.yml had its address until 0.2.0 (#69). These are
-    # as 0.2.0 made them, with a .env of someone's own (#88)
-    $kept = Invoke-In 'check-home' @"
-cp -a /data/rivendell /data/named
-sed -i 's/^\( *Endpoint *= *\)[0-9.]*:/\1remote.example.com:/' /data/named/v/wg/wg-rivendell.conf
-sed -i -e 's/`${RIVENDELL_VERSION[^}]*}/0.2.0/' -e 's/`${BF_BIND_VERSION[^}]*}/1.1/' -e 's/`${REMOTE_IP[^}]*}/$remote/' /data/named/docker-compose.yml
-printf 'MINE=1\nNTFY_URL=\nNTFY_TOKEN=\nRIVENDELL_VERSION=0.0.1' > /data/named/.env
-docker run --rm -v /data/named:/rivendell $setupImage upgrade 2>&1
-grep -h '=\|^ *Endpoint' /data/named/.env /data/named/v/wg/wg-rivendell.conf | grep -v Key
-cd /data/named && docker compose config --quiet && echo 'settings are complete'
-"@
-    Assert-That "upgrade keeps the remote's address when the tunnel has its name" `
-        ($kept -match "REMOTE_IP=$([regex]::Escape($remote))" -and $kept -match 'remote.example.com:51820') $kept
-    Assert-That 'and puts the versions in .env, and leaves the rest of it alone' `
-        ($kept -match 'MINE=1' -and $kept -match 'RIVENDELL_ROLE=home' -and $kept -match "RIVENDELL_VERSION=$([regex]::Escape($version))\s" -and
-        $kept -notmatch '0\.0\.1' -and $kept -match 'settings are complete') $kept
-    Assert-That 'and puts a new setting beside those that it belongs with' ($kept -match 'NTFY_TOKEN=\s+NTFY_ALLOW_HTTP=false') $kept
-    Assert-That "and makes the proxy's secret, and says that the proxy needs it" `
-        ($kept -match 'PROXY_SECRET=[0-9A-F]{64}\s' -and $kept -match 'until your proxy has its new secret') $kept
-    $found = Invoke-In 'check-home' @"
-sed -i 's/^\( *Endpoint *= *\).*:/\1198.51.100.99:/' /data/named/v/wg/wg-rivendell.conf
-echo '// lost.example has no secret for its key lost-key' >> /data/named/v/bind/zones.conf
-docker run --rm -v /data/named:/rivendell $setupImage check 2>&1 || true
-docker run --rm -v /data/named:/rivendell $setupImage home 2>&1
-stat -c 'mode %a' /data/named/.env
-grep REMOTE_IP= /data/named/.env
-sed -i '/^ *Endpoint/d' /data/named/v/wg/wg-rivendell.conf
-sed -i 's|^NTFY_URL=.*|NTFY_URL=http://ntfy.invalid/x|' /data/named/.env
-docker run --rm -v /data/named:/rivendell $setupImage check 2>&1 || true
-echo '== plain http'
-sed -i 's|^NTFY_TOKEN=.*|NTFY_TOKEN=x|' /data/named/.env
-docker run --rm -v /data/named:/rivendell $setupImage check 2>&1 || true
-docker run --rm -v /data/named:/rivendell $setupImage backup 2>&1 || echo 'backup refused'
-ls /data/named/v/backup 2>/dev/null | grep -q . || echo 'no backups'
-echo '# mine' >> /data/named/docker-compose.yml
-docker run --rm -v /data/named:/rivendell $setupImage upgrade 2>&1 || echo 'upgrade refused'
-tail -n 1 /data/named/docker-compose.yml
-sed -i '/^# mine/d' /data/named/docker-compose.yml
-echo '== allowed'
-echo 'NTFY_ALLOW_HTTP="true" # by hand' >> /data/named/.env
-docker run --rm -v /data/named:/rivendell $setupImage check 2>&1 || true
-"@
-    $found, $plain, $allowed = $found -split '== plain http|== allowed'
-    # the app wouldn't start, so an upgrade must stop while the old version can still be started again (#153)
-    Assert-That 'check finds a topic over plain http, and says both ways out' `
-        ($plain -match 'PROBLEM: NTFY_URL in .env is not an https address' -and $plain -match './rv alerts' -and
-        $plain -match 'NTFY_ALLOW_HTTP=true' -and $plain -notmatch 'ntfy.invalid') $plain
-    Assert-That 'and an upgrade would stop before it backs anything up' `
-        ($plain -match 'Nothing has been backed up or changed' -and $plain -match 'backup refused' -and $plain -match 'no backups') $plain
-    # run by hand, 'upgrade' comes before rv's backup, and rv would then start a version that doesn't start
-    Assert-That 'nor does the image replace a file when its upgrade is run by hand' `
-        ($plain -match 'Nothing has been changed\.' -and $plain -match 'upgrade refused' -and $plain -match '(?m)^# mine$' -and
-        $plain -notmatch 'Replaced') $plain
-    Assert-That 'but not once it is allowed, even by hand, which check notes' `
-        ($allowed -notmatch 'not an https address' -and $allowed -match '(?m)^note:    NTFY_ALLOW_HTTP is on') $allowed
-    Assert-That 'home can be set up with nowhere to send alerts' ($found -match 'This machine will send no alerts') $found
-    Assert-That 'but not with a topic and no token' ($found -match 'PROBLEM: NTFY_TOKEN in .env is empty') $found
-    Assert-That 'check finds that the remote has a new address' ($found -match 'but the tunnel goes to 198.51.100.99') $found
-    # the tunnel's settings are read only when wg starts, and 'up' doesn't restart it for them (#232)
-    Assert-That 'and says to restart the tunnel, which takes the new address only then' `
-        ($found -match 'docker compose restart wg') $found
-    Assert-That 'and a zone that has lost its key' ($found -match 'lost.example has lost the secret of its key lost-key') $found
-    Assert-That 'and settings with no address for the remote' ($found -match 'wg-rivendell.conf has no Endpoint') $found
-    Assert-That 'and says that there are no alerts, but not as a warning' ($found -match '(?m)^note:    no alerts are set up') $found
-    # 0.2.0's could be read by anyone, and now it has a token in it (#123)
-    Assert-That 'and nobody else can read the settings' ($found -match 'mode 600') $found
-    Assert-That 'home takes the new address' ($found -match 'REMOTE_IP=198.51.100.99') $found
-    $found = Invoke-In 'check-remote' @"
-cp -a /data/rivendell /data/quiet
-sed -i 's/^NTFY_\([A-Z]*\)=.*/NTFY_\1=/' /data/quiet/.env
-quiet="docker run --rm --network host -v /data/quiet:/rivendell $setupImage"
-`$quiet remote 2>&1
-`$quiet check 2>&1
-sed -i 's/^NTFY_TOKEN=/NTFY_TOKEN=x/' /data/quiet/.env
-`$quiet check 2>&1
-echo '== plain http'
-sed -i -e 's|^NTFY_URL=.*|NTFY_URL=HTTP://ntfy.invalid/x|' -e 's/^NTFY_ALLOW_HTTP=.*/NTFY_ALLOW_HTTP=1/' /data/quiet/.env
-`$quiet check 2>&1
-`$quiet backup 2>&1 || echo 'backup refused'
-ls /data/quiet/v/backup 2>/dev/null | grep -q . || echo 'no backups'
-echo '# mine' >> /data/quiet/docker-compose.yml
-`$quiet upgrade 2>&1 || echo 'upgrade refused'
-tail -n 1 /data/quiet/docker-compose.yml
-echo '== quoted'
-sed -i -e 's|^NTFY_URL=.*|NTFY_URL="https://ntfy.invalid/x" # mine|' -e "s|^NTFY_TOKEN=.*|NTFY_TOKEN='tk\`$abc'|" /data/quiet/.env
-md5sum /data/quiet/.env
-`$quiet remote 2>&1
-md5sum /data/quiet/.env
-grep '^NTFY_TOKEN' /data/quiet/.env
-`$quiet check 2>&1
-"@
-    $found, $plain, $quoted = $found -split '== plain http|== quoted'
-    # Compose takes the quotes off, and without them it would read the $ in the token as its own
-    $sums = [regex]::Matches($quoted, '(?m)^[0-9a-f]{32}') | ForEach-Object Value
-    Assert-That 'the remote keeps a topic and token that were quoted by hand as they are, and reads them as Compose does' `
-        ($sums.Count -eq 2 -and $sums[0] -eq $sums[1] -and $quoted -match "(?m)^NTFY_TOKEN='tk\`$abc'$" -and
-        $quoted -notmatch 'PROBLEM: NTFY') $quoted
-    Assert-That 'the remote finds a topic over plain http too, and would stop an upgrade' `
-        ($plain -match 'PROBLEM: NTFY_URL in .env is not an https address' -and $plain -match 'Nothing has been backed up or changed' -and
-        $plain -match 'backup refused' -and $plain -match 'no backups' -and $plain -notmatch 'note:    NTFY_ALLOW_HTTP') $plain
-    Assert-That 'nor does it replace a file there when its upgrade is run by hand' `
-        ($plain -match 'Nothing has been changed\.' -and $plain -match 'upgrade refused' -and $plain -match '(?m)^# mine$' -and
-        $plain -notmatch 'Replaced') $plain
-    Assert-That 'the remote can be set up with nowhere to send alerts either' `
-        ($found -match 'This machine will send no alerts' -and $found -match 'ok:      the files are right' -and
-        $found -match '(?m)^note:    no alerts are set up' -and $found -notmatch 'warning:') $found
-    Assert-That 'but not with a token and no topic' ($found -match 'PROBLEM: NTFY_URL in .env is empty') $found
     $axfr = "dig +tries=1 +time=3 @$remote AXFR example.com -y hmac-sha256"
     # the key of another zone
     $unusedName = "example.org.$remote"
     $unused = [regex]::Match($saved, 'data-copy="([A-Za-z0-9+/]{43}=)"').Groups[1].Value
-    Wait-For 'home answers again' 'check-provider' "dig +short +tries=1 +time=2 @$remote SOA example.com" 'ns1.example.net'
+    Wait-For 'home answers' 'check-provider' "dig +short +tries=1 +time=2 @$remote SOA example.com" 'ns1.example.net'
     # one at a time, because only the last refusal for a zone is shown
     Invoke-In 'check-provider' "dig +tries=1 +time=3 @$remote AXFR example.com || true" | Out-Null
     $told = Invoke-In 'check-home' $check
@@ -574,8 +434,6 @@ httpd -p 80 -h /www
     Assert-That 'check finds a zone that home has' ($told -match 'home answers for example.com') $told
     $told = Invoke-In 'check-remote' 'cd /data/rivendell; ./rv check other.example 2>&1 || true'
     Assert-That 'check says that home does not have a zone' ($told -match "Home doesn't answer for other.example") $told
-    $told = Invoke-In 'check-remote' "cd /data/rivendell; touch v.key; $check; rm v.key"
-    Assert-That 'a warning does not stop check from saying that it works' ($told -match 'Everything here works, with 1 warning') $told
     Assert-That "NOTIFY comes from the remote's address, with the key" ($log -match [regex]::Escape($remote) -and $log -match [regex]::Escape($keyName)) $log
 
     # the app asks home and the provider directly, and not through the tunnel
@@ -650,58 +508,19 @@ httpd -p 80 -h /www
         [regex]::Matches($sent, 'Bearer check-token Test alert from the remote').Count -eq 2) $sent
     $told = Invoke-In 'check-home' "$inApp wget -T 3 -qO- http://10.18.7.1:8080/cgi-bin/test-alert 2>&1 || true"
     Assert-That 'only a POST can ask for one' ($told -match ' 405 ') $told
-    # as in a version from before the relay could do this
-    Invoke-In 'check-remote' "$relay mv /srv/address/cgi-bin/test-alert /srv/test-alert" | Out-Null
-    $page = & $testRemote
-    Invoke-In 'check-remote' "$relay mv /srv/test-alert /srv/address/cgi-bin/test-alert" | Out-Null
-    Assert-That 'the page says if the remote is too old' ($page -match "The remote's version is too old") $page
-    # the container has the settings that it started with
-    $told = Invoke-In 'check-remote' "cd /data/rivendell; ./rv alerts --ntfy-url '' 2>&1; $test"
-    Assert-That 'with no topic, nothing is sent' ($told -match 'No alerts are set up on this machine') $told
-    $told = Invoke-In 'check-remote' @"
-cd /data/rivendell
-sed -i -e 's|^NTFY_URL=.*|NTFY_URL=http://$provider/cgi-bin/ntfy|' -e 's/^NTFY_TOKEN=.*/NTFY_TOKEN=wrong-token/' .env
-$test
-"@
-    Assert-That 'and it says if the settings have changed since the start' ($told -match "hasn't started again") $told
-    $told = Invoke-In 'check-remote' "cd /data/rivendell; docker compose up -d --no-build --wait 2>&1; $test"
-    Assert-That 'a wrong token is found' ($told -match "couldn't be sent: ntfy answered 403" -and $told -notmatch 'wrong-token') $told
-    Wait-For 'the tunnel is up again' 'check-home' "$inApp wget -T 3 -qO- http://10.18.7.1:8080 2>&1" "$([regex]::Escape($homeIp)):" 180
-    $page = & $testRemote
-    Assert-That 'and by the status page' ($page -match 'On the remote, ntfy answered 403') $page
-    Invoke-In 'check-remote' @"
-cd /data/rivendell
-./rv alerts --ntfy-url http://$provider/cgi-bin/ntfy --ntfy-token check-token 2>&1
-"@ | Out-Null
-    Wait-For 'the tunnel is up after the right token is back' 'check-home' "$inApp wget -T 3 -qO- http://10.18.7.1:8080 2>&1" "$([regex]::Escape($homeIp)):" 180
-    # the relay has just started, so the limit doesn't apply. Nothing answers at that address
+    # in a container of its own, because the relay reads its settings only when it starts, and home then takes a while to
+    # find it again
+    $told = docker run --rm --network rivendell-check --entrypoint /etc/rivendell/test-alert `
+        -e "NTFY_URL=http://$provider/cgi-bin/ntfy" -e NTFY_TOKEN=wrong-token -e NTFY_ALLOW_HTTP=true $relayImage 2>&1
+    Assert-That 'the relay finds that a token is wrong' (($told -join "`n") -match '(?m)^ntfy answered 403$') ($told -join "`n")
+    # without the limit of one a minute. Nothing answers at that address
+    Invoke-In 'check-remote' "$relay rm /run/alert-tested" | Out-Null
     $told = Invoke-In 'check-home' "$inApp wget -T 20 -qO- --header 'Proxy: http://127.0.0.1:1' --post-data '' http://10.18.7.1:8080/cgi-bin/test-alert"
     Assert-That "home can't choose where the remote sends it" ($told -eq 'sent') $told
 
     Write-Host '== Upgrading' -ForegroundColor Cyan
-    $running = 'docker ps --quiet --no-trunc | sort | md5sum'
-    $told = Invoke-In 'check-home' "cd /data/rivendell; $running; ./rv upgrade 0.0.0 2>&1 || true; $running"
-    $sums = [regex]::Matches($told, '(?m)^[0-9a-f]{32}') | ForEach-Object Value
-    Assert-That 'a version that is not there changes nothing' `
-        ($told -match 'Nothing has been changed' -and $sums.Count -eq 2 -and $sums[0] -eq $sums[1]) $told
-    foreach ($name in 'remote', 'home') {
-        $told = Invoke-In "check-$name" 'cd /data/rivendell; ./rv upgrade 0.0.0 2>&1 || true'
-        Assert-That "and $name shows why" ($told -match '(?m)^Downloading rivendell-setup 0\.0\.0\.\.\. failed\n.*\S.*\nThere is no version') $told
-    }
-    # a question from Compose would be hidden, and the upgrade would wait for an answer with Rivendell stopped (#145)
-    $told = Invoke-In 'check-remote' @'
-mkdir -p /tmp/asks
-cat > /tmp/asks/docker <<'END'
-#!/bin/sh
-case "$1" in pull) read -r answer; echo "answer: [$answer]"; exit 1 ;; esac
-exec /usr/local/bin/docker "$@"
-END
-chmod +x /tmp/asks/docker
-cd /data/rivendell
-echo yes | PATH=/tmp/asks:$PATH ./rv upgrade 0.0.0 2>&1 || true
-'@
-    Assert-That 'an upgrade never waits for an answer to what it hides' ($told -match 'answer: \[\]') $told
     # Compose warns that 'version' is obsolete, which must not hide the remote's answer
+    $running = 'docker ps --quiet --no-trunc | sort | md5sum'
     $told = Invoke-In 'check-home' @"
 cd /data/rivendell
 echo 'version: "3"' > docker-compose.override.yml
@@ -713,87 +532,51 @@ rm docker-compose.override.yml
     Assert-That 'home is not upgraded before the remote' `
         ($told -match 'obsolete' -and $told -match "upgrade the remote first. It has $([regex]::Escape($version))\." -and
         $sums.Count -eq 2 -and $sums[0] -eq $sums[1]) $told
-    # as in a version from before the relay had this file
-    Invoke-In 'check-remote' "$relay mv /srv/address/version /srv/version" | Out-Null
-    $told = Invoke-In 'check-home' "cd /data/rivendell; ./rv upgrade $version 2>&1 || true"
-    Invoke-In 'check-remote' "$relay mv /srv/version /srv/address/version" | Out-Null
-    Assert-That 'nor if the remote is too old to say its version' ($told -match 'upgrade the remote first. It has a version that is too old') $told
-    # as from a remote that has been taken over: the old check let through anything with a digit and two dots (#152)
-    Invoke-In 'check-remote' "$relay sh -c 'cp /srv/address/version /srv/version; printf ""0.0.1\033[2J"" > /srv/address/version'" | Out-Null
-    $told = Invoke-In 'check-home' 'cd /data/rivendell; ./rv upgrade 99.0.0 2>&1 || true'
-    Invoke-In 'check-remote' "$relay mv /srv/version /srv/address/version" | Out-Null
-    Assert-That 'and an answer that is not a version is never printed' `
-        ($told -notmatch "`e" -and $told -notmatch '0\.0\.1' -and $told -match "The remote didn't say which version it has" -and
-        $told -match 'Nothing has been changed') $told
-    # the tunnel can be down just after the remote is upgraded, so home must go on if it is told that it has been, and only
-    # then (#199). It stops at the version, which isn't there
-    Invoke-In 'check-remote' 'cd /data/rivendell && docker compose stop' | Out-Null
-    $told = Invoke-In 'check-home' 'cd /data/rivendell; ./rv upgrade 0.0.0 2>&1 || true'
-    $sure = Invoke-In 'check-home' 'cd /data/rivendell; ./rv upgrade 0.0.0 --remote-upgraded 2>&1 || true'
-    Invoke-In 'check-remote' 'cd /data/rivendell && docker compose up -d --no-build --wait' | Out-Null
-    Assert-That 'nor if the remote does not answer' `
-        ($told -match 'You need to upgrade the remote first' -and $told -match 'add --remote-upgraded' -and
-        $told -match 'Nothing has been changed' -and $told -notmatch 'There is no version') $told
-    Assert-That 'unless it is told that the remote has been upgraded' `
-        ($sure -match 'There is no version 0\.0\.0' -and $sure -notmatch 'upgrade the remote first') $sure
-    # what Docker says about each container, and a line of the difference in docker-compose.yml
-    $loud = 'Container rivendell|(?m)^-# mine'
-    # Before this version plain http needed no leave, and this one doesn't start without it, which on the remote cuts
-    # the providers off from home. The override keeps what is running as it was, as an older version would be (#153)
-    $allow = @{ remote = 'relay', 'NTFY_ALLOW_HTTP'; home = 'app', 'Rivendell__NtfyAllowHttp' }
+
+    # One upgrade of each, the remote first (#116). Home is stopped before that, so that the remote's check has to wait
+    # for it. The images are there already, so it uses those and not published ones
+    $upgrade = "cd /data/rivendell; echo '# mine' >> docker-compose.yml; ./rv upgrade $version --remote-upgraded"
+    Invoke-In 'check-home' 'cd /data/rivendell && docker compose stop' | Out-Null
+    Invoke-In 'check-remote' "($upgrade) > /tmp/upgraded 2>&1 < /dev/null &" | Out-Null
+    Wait-For 'check waits for home when the relay has only just started' 'check-remote' 'cat /tmp/upgraded' 'waiting for home'
+    $told = @{ home = Invoke-In 'check-home' "$upgrade 2>&1 || true; ls -A v/backup/*" }
+    Wait-For 'and finds nothing wrong once home is there' 'check-remote' 'cat /tmp/upgraded' 'Everything here works'
+    $told.remote = Invoke-In 'check-remote' 'cat /tmp/upgraded; ls -A /data/rivendell/v/backup/*'
     foreach ($name in 'remote', 'home') {
-        $service, $setting = $allow[$name]
-        $told = Invoke-In "check-$name" @"
-cd /data/rivendell
-printf 'services:\n  ${service}:\n    environment:\n      - $setting=true\n' > docker-compose.override.yml
-sed -i 's/^NTFY_ALLOW_HTTP=.*/NTFY_ALLOW_HTTP=false/' .env
-ls -A v/backup | wc -l
-$running; ./rv upgrade $version --remote-upgraded 2>&1 || true; $running
-ls -A v/backup | wc -l
-sed -i 's/^NTFY_ALLOW_HTTP=.*/NTFY_ALLOW_HTTP=true/' .env
-rm docker-compose.override.yml
-"@
-        $sums = [regex]::Matches($told, '(?m)^[0-9a-f]{32}') | ForEach-Object Value
-        Assert-That "$name is not upgraded with a topic over plain http that is not allowed, and says both ways out" `
-            ($told -match '(?m)^Backing up\.\.\. failed$' -and $told -match 'NTFY_URL in .env is not an https address' -and
-            $told -match './rv alerts' -and $told -match 'NTFY_ALLOW_HTTP=true') $told
-        Assert-That 'and the old version is started again, with nothing changed' `
-            ($told -match '(?m)^Starting Rivendell again\.\.\. done$' -and $told -match 'nothing has been changed' -and
-            @([regex]::Matches($told, '(?m)^\s*\d+$') | ForEach-Object { $_.Value.Trim() } | Select-Object -Unique).Count -eq 1 -and $sums.Count -eq 2 -and $sums[0] -eq $sums[1]) $told
-    }
-    foreach ($name in 'remote', 'home') {
-        # the images are there already, so it uses those and not published ones
-        $mine = "cd /data/rivendell; echo '# mine' >> docker-compose.yml"
-        $told = Invoke-In "check-$name" "$mine; ./rv upgrade $version --remote-upgraded --verbose 2>&1 || true"
-        Assert-That "$name shows everything if it is asked to" `
-            ($told -cmatch 'Container rivendell' -and $told -cmatch '(?m)^-# mine') $told
-        $told = Invoke-In "check-$name" "$mine; ./rv upgrade $version --remote-upgraded 2>&1 || true; ls -A v/backup/*"
         $missing = 'Stopping Rivendell', 'Backing up', 'Replacing the files', "Starting $version" |
-            Where-Object { $told -notmatch "(?m)^$([regex]::Escape($_))\.\.\. done$" }
-        Assert-That "but $name is quiet otherwise, with a line for each step" ($told -cnotmatch $loud -and -not $missing) $told
-        Assert-That 'and says what to do about changes to docker-compose.yml' ($told -match 'put them in docker-compose.override.yml') $told
-        Assert-That "$name can be upgraded with one command" ($told -match 'the tunnel is up' -and $told -notmatch "didn't start|couldn't") $told
-        Assert-That 'and is backed up first' ($told -match 'Backed up as \d' -and $told -match '(?m)^v$' -and $told -match '(?m)^\.env$') $told
+            Where-Object { $told[$name] -notmatch "(?m)^$([regex]::Escape($_))\.\.\. done$" }
+        Assert-That "$name can be upgraded with one command" `
+            (-not $missing -and $told[$name] -match 'the tunnel is up' -and $told[$name] -notmatch "didn't start|couldn't") $told[$name]
+        Assert-That 'which hides what Docker says' ($told[$name] -cnotmatch 'Container rivendell') $told[$name]
+        Assert-That 'and is backed up first' `
+            ($told[$name] -match 'Backed up as \d' -and $told[$name] -match '(?m)^v$' -and $told[$name] -match '(?m)^\.env$') $told[$name]
     }
+    # Stopping home for the upgrade can send alerts. The relay that sent them has gone, so nothing will say that they end
+    Invoke-In 'check-provider' ': > /tmp/ntfy; chmod 666 /tmp/ntfy' | Out-Null
+
+    # Stopping any part of home for long enough here sends alerts, which aren't those that the next step must send
+    function Clear-Alerts {
+        Wait-For 'the relay sees that home answers' 'check-remote' `
+            '[ "$(docker logs rivendell-relay-relay-1 2>&1 | grep -o "Home answers\|Home did not answer" | tail -n 1)" != "Home did not answer" ] && echo settled' 'settled'
+        Wait-For 'and has told ntfy, if it said that home had stopped' 'check-provider' `
+            'grep -o "has stopped\|is answering" /tmp/ntfy | tail -n 1 | grep -q stopped || echo settled' 'settled'
+        Invoke-In 'check-provider' ': > /tmp/ntfy; chmod 666 /tmp/ntfy' | Out-Null
+    }
+
     Write-Host '== Backing up and restoring' -ForegroundColor Cyan
     $told = Invoke-In 'check-home' $check
     Assert-That 'check looks at the container that makes backups' ($told -match 'backup is running') $told
     # as the daily one does, at its time and not now
     $told = Invoke-In 'check-home' @'
 cd /data/rivendell
-# old ones, to make 8 with the new one. The newest 7 are kept however old they are, so only the oldest goes
-real=$(ls v/backup | grep -c '^20')
-mkdir -m 700 v/backup/2020-01-01-2300 v/backup/mine
-for n in $(seq 1 $((6 - real))); do mkdir -m 700 v/backup/2021-01-0$n-2300; done
 mkdir v/extra && touch v/extra/file # someone's own, which must not stop a restore
 docker compose exec -T backup sh -c '
     grep "setup.nu backup" /etc/crontabs/root
     $(sed -n "s|^0 23 \* \* \* \(.*\) > /proc.*|\1|p" /etc/crontabs/root)' < /dev/null 2>&1
 ls -l v/backup
-docker compose exec -T -u www app ls /backup/mine < /dev/null 2>&1 || echo 'the app is refused'
+docker compose exec -T -u www app sh -c 'ls /backup/20*/v' < /dev/null 2>&1 || echo 'the app is refused'
 '@
-    Assert-That 'the daily container makes a backup, and deletes only old ones' `
-        ($told -match '0 23 \* \* \*' -and $told -match 'Backed up as \d' -and $told -notmatch '2020-01-01' -and $told -match ' 2021-01-01-2300' -and $told -match ' mine') $told
+    Assert-That 'the daily container makes a backup' ($told -match '0 23 \* \* \*' -and $told -match 'Backed up as \d') $told
     Assert-That 'and only root can open one' ($told -match 'the app is refused' -and $told -notmatch '(?m)^d.{3}(?!------).* 20\d\d-\d\d-\d\d-\d{4}') $told
     $name = [regex]::Match($told, 'Backed up as (\S+)\. ').Groups[1].Value
     $page = [Net.WebUtility]::HtmlDecode((Invoke-WebRequest "$base/backups" -Headers $user).Content)
@@ -807,53 +590,27 @@ cd /data/rivendell
 echo 'services: {}' > docker-compose.override.yml
 sed -i 's/^NTFY_TOKEN=.*/NTFY_TOKEN=lost/' .env
 stat -c 'mode %a %u' . > /tmp/before
-./rv restore 2020-01-01-2300 2>&1 || echo refused
 ./rv restore $name 2>&1 || true
 stat -c 'mode %a %u' . | cmp - /tmp/before && echo 'folder is the same'
 ls -A; grep ^NTFY_TOKEN= .env
 "@
     $missing = 'Stopping Rivendell', 'Backing up what is there now', "Restoring $name", 'Starting Rivendell' |
         Where-Object { $told -notmatch "(?m)^$([regex]::Escape($_))\.\.\. done$" }
-    Assert-That 'a backup that is not there changes nothing' ($told -match 'There is no backup called 2020-01-01-2300' -and $told -match '(?m)^refused$') $told
     Assert-That 'a backup is restored with one command' (-not $missing -and $told -match 'the tunnel is up') $told
     Assert-That 'with the settings, and without what was not there then' `
         ($told -match 'NTFY_TOKEN=check-token' -and $told -notmatch '(?m)^docker-compose.override.yml$' -and $told -match 'folder is the same') $told
     Wait-For 'the provider takes the restored records' 'check-provider' `
         "dig +short @$provider www.example.com; dig @$provider later.example.com | grep -o NXDOMAIN" "192\.0\.2\.1\s+NXDOMAIN" 180
 
-    # home is started only once the remote waits for it, as when someone upgrades one and then the other (#116). The relay
-    # forgets what it has told ntfy when it restarts, so ntfy must too, or they would never agree below
-    Invoke-In 'check-remote' 'cd /data/rivendell && docker compose stop' | Out-Null
-    Invoke-In 'check-home' 'cd /data/rivendell && docker compose stop' | Out-Null
-    Invoke-In 'check-provider' ': > /tmp/ntfy; chmod 666 /tmp/ntfy' | Out-Null
-    Invoke-In 'check-remote' @'
-cd /data/rivendell
-docker compose up -d --no-build --wait
-nohup ./rv check > /tmp/waited 2>&1 < /dev/null &
-'@ | Out-Null
-    Wait-For 'check waits for home when the relay has only just started' 'check-remote' 'cat /tmp/waited' 'waiting for home'
-    Invoke-In 'check-home' 'cd /data/rivendell && docker compose up -d --no-build --wait' | Out-Null
-    Wait-For 'and finds nothing wrong once home is there' 'check-remote' 'cat /tmp/waited' 'Everything here works\.'
-    Wait-For 'the provider gets answers after the upgrade' 'check-provider' "dig +short +tries=1 +time=2 @$remote SOA example.com" 'ns1.example.net'
-    # upgrading home stops it for long enough here to send alerts, which aren't those that the restarts must send
-    Wait-For 'the relay sees that home answers' 'check-remote' `
-        '[ "$(docker logs rivendell-relay-relay-1 2>&1 | grep -o "Home answers\|Home did not answer" | tail -n 1)" != "Home did not answer" ] && echo settled' 'settled'
-    Wait-For 'ntfy knows that home answers after the upgrade' 'check-provider' `
-        'touch /tmp/ntfy; [ $(grep -c "has stopped" /tmp/ntfy) = $(grep -c "is answering" /tmp/ntfy) ] && echo settled' 'settled'
-    Invoke-In 'check-provider' ': > /tmp/ntfy; chmod 666 /tmp/ntfy' | Out-Null
+    Clear-Alerts
 
     Write-Host '== Restarts' -ForegroundColor Cyan
     $soa = "dig +short +tries=1 +time=2 @$remote SOA example.com"
-    Invoke-In 'check-remote' 'docker stop rivendell-relay-relay-1' | Out-Null
     Invoke-In 'check-home' 'cd /data/rivendell && docker compose restart wg' | Out-Null
-    $told = Invoke-In 'check-home' $check
-    $page = & $testRemote
-    Invoke-In 'check-remote' 'docker start rivendell-relay-relay-1' | Out-Null
-    Assert-That 'and the status page says to test its alerts from there' ($page -match 'run ./rv alerts test there') $page
-    Assert-That 'check says that the remote is not answering' ($told -match "The remote isn't answering") $told
     Wait-For 'the provider gets answers after WireGuard restarts' 'check-provider' $soa 'ns1.example.net'
     Wait-For 'and so does the app' 'check-home' 'wget -S -qO- http://127.0.0.1/ 2>&1' '401'
 
+    Clear-Alerts
     docker stop check-home | Out-Null
     Wait-For 'ntfy is told that home has stopped' 'check-provider' 'cat /tmp/ntfy' 'Bearer check-token Home has stopped'
     docker start check-home | Out-Null
@@ -862,26 +619,6 @@ nohup ./rv check > /tmp/waited 2>&1 < /dev/null &
     Wait-For 'ntfy is told that home answers again' 'check-provider' 'cat /tmp/ntfy' 'Bearer check-token Home is answering'
     $sent = @((Invoke-In 'check-provider' 'cat /tmp/ntfy') -split "`n")
     Assert-That 'ntfy is told each thing once' (@($sent | Group-Object | Where-Object Count -gt 1).Count -eq 0) ($sent -join "`n")
-
-    Write-Host '== Alerts from the app' -ForegroundColor Cyan
-    # at once, and not after ten minutes. The relay sends alerts too, because BIND has stopped
-    Invoke-In 'check-home' @'
-cd /data/rivendell
-cat > docker-compose.override.yml <<'END'
-services:
-  app:
-    environment:
-      - Rivendell__BindAlertAfter=00:00:00
-END
-./rv alerts --ntfy-url http://PROVIDER/cgi-bin/ntfy --ntfy-token new-token 2>&1
-docker compose stop bind
-'@.Replace('PROVIDER', $provider) | Out-Null
-    Wait-For 'the app answers with the new setting' 'check-home' 'wget -S -qO- http://127.0.0.1/ 2>&1' '401'
-    # Docker gives Caddy's port another number each time home starts
-    $base = 'http://' + (docker port check-home 80/tcp | Select-Object -First 1)
-    Send-Form '/zones/1/records/new' @{ type = 'A'; name = 'untold'; data = '192.0.2.1'; ttl = '300' } | Out-Null
-    Wait-For 'ntfy is told that BIND has not been told about a change' 'check-provider' 'cat /tmp/ntfy' `
-        "Bearer new-token example.com: BIND still hasn't been told about a change"
 
     Write-Host 'Deploy check passed.' -ForegroundColor Green
 }

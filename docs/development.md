@@ -82,15 +82,22 @@ build. GitHub runs it on every pull request.
 ## Deploy check
 
 ```pwsh
+./scripts/setup-check.ps1
 ./scripts/deploy-check.ps1
 ```
 
-This runs both ends of the tunnel from the files in `deploy/`, with a pretend provider, and tests them. Docker must be
-able to run privileged containers. `-NoBuild` uses the images that are already there.
+The first tests the setup image and `./rv` by themselves, with a pretend Docker. It takes seconds and lists everything
+that fails, so run it first, and put a test there unless it needs two machines.
 
-GitHub runs it on a pull request that changes `deploy/`, `overlay/`, `Dockerfile`, `.dockerignore`, `Version` or the
-script, and on `main` when `src/` or `Directory.Packages.props` changes too, unless a pull request's check has passed on
-the same files. It isn't a required check, so look at its result before merging.
+The second runs both ends of the tunnel from the files in `deploy/`, with a pretend provider, and tests them. Docker
+must be able to run privileged containers. It takes minutes, and stops at the first failure.
+
+With either, `-NoBuild` uses the images that are already there.
+
+GitHub runs both on a pull request that changes `deploy/`, `overlay/`, `Dockerfile`, `.dockerignore`, `Version` or one
+of the scripts, and on `main` when `src/` or `Directory.Packages.props` changes too. On `main` it leaves out the second
+if a pull request's check has passed on the same files. They aren't required checks, so look at their results before
+merging.
 
 When `Version` changes, change it in both `.env.example` files and `deploy/README.md` too. A test fails if they differ.
 

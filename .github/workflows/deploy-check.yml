@@ -10,6 +10,7 @@ on:
       - "deploy/**"
       - "overlay/**"
       - "scripts/deploy-check.ps1"
+      - "scripts/setup-check.ps1"
   push: # and after a merge, what is in the app, which can break it too, such as the login header (#74)
     branches: [main]
     paths:
@@ -21,6 +22,7 @@ on:
       - "deploy/**"
       - "overlay/**"
       - "scripts/deploy-check.ps1"
+      - "scripts/setup-check.ps1"
       - "src/**"
   workflow_dispatch:
 
@@ -33,6 +35,17 @@ permissions:
   contents: read
 
 jobs:
+  setup-check: # beside the slow one, so that a mistake in ./rv or the setup image shows in about a minute (#238)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+    -
+      name: Checkout
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+    -
+      name: Build the setup image and test it with a pretend Docker
+      run: pwsh scripts/setup-check.ps1
+
   deploy-check:
     runs-on: ubuntu-latest
     timeout-minutes: 20
