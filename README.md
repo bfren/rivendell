@@ -178,7 +178,8 @@ afterwards.
 | `NTFY_URL` | both | The ntfy topic for [alerts](deploy/README.md#alerts). If empty, that machine sends none | `./rv alerts` |
 | `NTFY_TOKEN` | both | The token for that topic, which it needs | `./rv alerts` |
 | `NTFY_ALLOW_HTTP` | both | `true` allows a topic [over plain HTTP](deploy/README.md#a-topic-over-plain-http), on your own network. The default is `false` | Edit `.env` |
-| `BF_TZ` | home | The time zone of the daily backup | `./rv home` sets it to the server's |
+| `BF_TZ` | home | The time zone of the daily backup. The default is `Europe/London` | Edit `.env` |
+| `BACKUP_KEEP_FOR` | both | How long [backups](deploy/README.md#backups) are kept, such as `14day`. The default is `28day` | Edit `.env` |
 
 Two more settings, at home, are environment variables of the app:
 

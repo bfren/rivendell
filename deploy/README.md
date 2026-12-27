@@ -434,17 +434,17 @@ the database, `.env`, every key, and the Compose, BIND, firewall and tunnel file
 - **To see them:** open **Backups** in Rivendell, which has the command to restore each.
 - **To restore one:** `./rv restore 2026-12-26-2300`, with the name of yours.
 
+The time is in the time zone `BF_TZ` in `.env`. To keep backups for longer or shorter, set `BACKUP_KEEP_FOR` there, such as
+`14day`. The newest 7 are always kept, however old they are.
+
 `./rv restore` stops Rivendell, backs up what is there now, puts everything back and starts it again. Changes made since
 then are lost, but are in the backup that it has just made. If you changed a zone's key at a provider since then, enter the
 restored one there: the zone's settings show it.
 
 ### Keep a copy somewhere else
 
-Backups go in `v/backup`, on the same disk as Rivendell, so **losing the disk loses them too**. Do one of these:
-
-- Mount a folder on another disk at `v/backup`, then run `docker compose restart`. It must let root set the owners of
-  files, and others list it.
-- Copy them to another machine yourself, with `sudo`, because only root can open them.
+Backups go in `v/backup`, on the same disk as Rivendell, so **losing the disk loses them too**. Copy them to another
+disk or machine, with `sudo`, because only root can open them. A backup of the whole server does that.
 
 Keep them as safe as a password. They hold every key, and someone with a zone's key who also controls the remote could
 give that provider false records.
