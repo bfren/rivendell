@@ -13,7 +13,6 @@ const database = "/rivendell/v/data/rivendell.db"
 const backups = "/rivendell/v/backup"
 # The app shows only names that look like this (Backups.cs), and nothing else is ever deleted
 const backup_name = '^\d{4}-\d{2}-\d{2}-\d{4}(-\d+)?$'
-const keep_backups = 28day
 const ntfy_keys = [NTFY_URL NTFY_TOKEN]
 # What an upgrade replaces in each folder, from the folder of the same machine in deploy/
 const files = {
@@ -65,8 +64,6 @@ def "main home" [
     for file in $files.home.names { add_file $"primary/($file)" $file "644" }
     add_settings home
     make_secret
-    let zone = server_zone
-    if $zone != null { write_env BF_TZ $zone }
     add_file rv rv "755"
     folders [v v/keys v/named] "0:0" "755"
     folders [v/data v/bind] "1000:1000" "755"
@@ -365,11 +362,12 @@ def copy_data [to: string] {
 
 # Delete backups that are too old, and what is left of any that were cut off. Call this only once there is a new one
 def delete_old_backups [] {
-    let oldest = (date now) - $keep_backups | format date "%Y-%m-%d-%H%M"
+    let oldest = (date now) - (keep_for | default 28day) | format date "%Y-%m-%d-%H%M"
     let cut_off = (date now) - 1day | format date ".%Y-%m-%d-%H%M"
     let parts = ls --all --short-names $backups | where type == dir and name starts-with "." | get name
         | where {|x| ($x | str substring 1..) =~ $backup_name and $x < $cut_off }
-    for name in ((backup_names | where $it < $oldest) ++ $parts) {
+    # never the newest 7, so that a clock that is months ahead can't delete them all
+    for name in ((backup_names | drop 7 | where $it < $oldest) ++ $parts) {
         # it matches $backup_name, so it can't be the folder itself or be outside it
         ^rm -rf $"($backups)/($name)"
     }
@@ -391,10 +389,12 @@ def raise_serials [database: string] {
     ^sqlite3 -bail $database $"UPDATE zone SET serial = max\(serial, ($today)\) + 1"
 }
 
-# The server's time zone, which rv finds, if this image knows it
-def server_zone []: nothing -> any {
-    let zone = $env.TZ? | default ""
-    if $zone =~ '^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*$' and ($"/usr/share/zoneinfo/($zone)" | path exists) { $zone } else { null }
+# How long backups are kept: BACKUP_KEEP_FOR in .env, written as Nushell writes a time, or nothing if it isn't one
+def keep_for []: nothing -> any {
+    try {
+        let given = compose_env BACKUP_KEEP_FOR | into duration
+        if $given >= 0sec { $given } else { null }
+    } catch { null }
 }
 
 # Replace the files with this version's, and keep the keys and settings
@@ -608,11 +608,9 @@ def check_versions [role: string]: nothing -> list<string> {
 # As long as the app waits before it sends an alert (Alerter.cs)
 def check_backups []: nothing -> list<string> {
     mut found = []
-    let zone = server_zone
-    let mine = compose_env BF_TZ
-    if $zone != null and $mine != $zone {
-        $found ++= [$"The daily backup uses the time zone ($mine), but this server's is ($zone).
-         Run ./rv home, then docker compose up -d --wait."]
+    let keep = compose_env BACKUP_KEEP_FOR
+    if $keep != "" and (keep_for) == null {
+        $found ++= [$"BACKUP_KEEP_FOR in .env is ($keep), which isn't a time such as 28day, so backups are kept for 28 days."]
     }
     let newest = backup_names | reverse | get --optional 0
     let limit = (date now) - 36hr | format date "%Y-%m-%d-%H%M"

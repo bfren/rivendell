@@ -14,10 +14,8 @@ version=$(get RIVENDELL_VERSION)
 image=quay.io/bfren/rivendell-setup:$version
 role=$(get RIVENDELL_ROLE)
 
-# This machine's time zone, for the names of backups and the time of the daily one, or nothing if it can't be found
-zone=$(readlink /etc/localtime | sed -n 's|.*/zoneinfo/||p')
-[ -n "$zone" ] || zone=$(cat /etc/timezone 2> /dev/null)
-[ -n "$zone" ] || [ -e /etc/localtime ] || zone=UTC
+# The time zone of the daily backup, so that the names of all backups are in it
+zone=$(get BF_TZ)
 
 setup() {
     # the host's network, so that it can see the machine's own address

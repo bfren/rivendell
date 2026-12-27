@@ -3,7 +3,7 @@
         <h1 class="card-title">Backups</h1>
     </div>
     <div class="card-body">
-        <p>Rivendell backs up everything at home every day at 23:00 and before each upgrade, and keeps each backup for 28 days. To make one now, run this in Rivendell's folder at home:</p>
+        <p>Rivendell backs up everything at home every day at 23:00 and before each upgrade, and deletes old ones. To make one now, run this in Rivendell's folder at home:</p>
         <div class="setup-value">
             {~ Copy(GetBackups.BackupCommand, "Copy the command", "copy") ~}
             <code>{~ GetBackups.BackupCommand ~}</code>
