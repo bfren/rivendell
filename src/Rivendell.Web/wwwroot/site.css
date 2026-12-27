@@ -239,7 +239,7 @@ tr:has(.keep:not(:checked)) > td:not(:first-child) {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
-    gap: 0.75rem 1rem; /* room for the larger copy buttons, so that one does not cover part of the one below it */
+    gap: 0.5rem 1rem;
     padding: 0.75rem var(--tblr-card-spacer-x);
     border-bottom: var(--tblr-border-width) solid var(--tblr-border-color);
   }
@@ -274,17 +274,18 @@ tr:has(.keep:not(:checked)) > td:not(:first-child) {
     overflow-wrap: anywhere;
   }
 
-  /* A record's TTL goes beside its buttons, although its data is between them in the table */
+  /* A record's TTL goes under its data, although it is before it in the table */
   .stacked > tbody > tr > .stacked-last {
     order: 1;
-    align-self: end;
     color: var(--tblr-secondary);
   }
 
-  /* The buttons are taller than the TTL, so they reach up into the gap above it, or they would push it away from the
-     data. They line up with it at the bottom */
-  .stacked > tbody > tr > .stacked-last.text-end:has(.btn) {
-    margin-top: -0.75rem;
+  /* A record's buttons go beside its name. They are taller, and the margins take that back, or they would push the data
+     away from the name */
+  .stacked > tbody > tr > .stacked-buttons {
+    grid-area: 1 / 2;
+    align-self: start;
+    margin-block: -0.375rem;
   }
 
   /* The name, the data and the TTL line up, although they have two copy buttons, one and none */
@@ -292,13 +293,8 @@ tr:has(.keep:not(:checked)) > td:not(:first-child) {
     width: calc(2 * var(--copy-size) + var(--copy-gap));
   }
 
-  .can-copy .stacked.stacked > tbody > tr > .stacked-last:not(.text-end) {
+  .can-copy .stacked.stacked > tbody > tr > .stacked-last {
     padding-left: var(--copy-indent);
-  }
-
-  /* or it would go under the buttons on the narrowest phones */
-  .stacked .stacked-last:not(.text-end) {
-    white-space: normal !important;
   }
 
   /* The buttons at the top of a card go under its title if they don't fit beside it */
@@ -310,5 +306,12 @@ tr:has(.keep:not(:checked)) > td:not(:first-child) {
   .card-header > .card-actions {
     margin: 0 0 0 auto;
     padding: 0;
+  }
+}
+
+/* Room for the larger copy buttons, so that one does not cover part of the one below it */
+@media (max-width: 767.98px) and (pointer: coarse) {
+  .stacked > tbody > tr {
+    row-gap: 0.75rem;
   }
 }
