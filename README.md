@@ -54,7 +54,7 @@ There are two machines: one at home, with Rivendell and [BIND](https://www.isc.o
 records, and a remote one with a public address, which only passes packets on.
 
 ```mermaid
-flowchart LR
+flowchart TB
     you([You]) --> proxy
     subgraph home [Home]
         proxy["Your proxy,<br>which logs you in"] --> app[Rivendell] --> bind["BIND,<br>your DNS server"]
