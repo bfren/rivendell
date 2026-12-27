@@ -96,6 +96,14 @@ public static class ZoneRules
 		{
 			yield return new(M.None, ProblemField.Providers, "Choose at least one provider with a nameserver");
 		}
+		else if (ZoneFile.Nameservers(zone).IsEmpty)
+		{
+			// this can be shown on a provider's form too, so it names the zone
+			yield return new(
+				M.None,
+				ProblemField.Nameservers,
+				$"At least one nameserver must be ticked in the settings of {zone.Name.Value.TrimEnd('.')}");
+		}
 	}
 
 	private static IEnumerable<Problem> ProviderErrors(Provider provider)

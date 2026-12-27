@@ -17,7 +17,9 @@ namespace Rivendell.Domain;
 /// <param name="DefaultTtl">The TTL for new records, one of <see cref="RecordTtl.Allowed"/>.</param>
 /// <param name="Soa">The SOA timers and contact.</param>
 /// <param name="Dnssec">Where the zone is in the DNSSEC lifecycle.</param>
-/// <param name="Providers">The secondaries that serve the zone. The first nameserver of the first is the MNAME.</param>
+/// <param name="Providers">
+/// The secondaries that serve the zone. The first nameserver that is published is the MNAME.
+/// </param>
 /// <param name="Records">The records, without the generated SOA and apex NS.</param>
 public sealed record Zone(
 	long Id,
@@ -65,7 +67,7 @@ public sealed record Soa(DomainName Rname, uint Refresh, uint Retry, uint Expire
 /// <param name="Id">The database ID, or 0 for a provider that has not been saved.</param>
 /// <param name="Kind">Which provider it is, if it is one that Rivendell knows.</param>
 /// <param name="Name">The name shown to people.</param>
-/// <param name="NsNames">The nameservers to publish as the zone's NS records.</param>
+/// <param name="NsNames">Its nameservers. A zone can leave some out of its NS records.</param>
 /// <param name="NsAddresses">The addresses of those nameservers, for status checks.</param>
 /// <param name="TransferIps">
 /// The addresses it transfers from, or none if they are the same as <paramref name="NsAddresses"/>. They are in
@@ -131,7 +133,21 @@ public enum ProviderKind
 /// The key. A provider can have a different one for each zone (#69). It is <see cref="TsigKey.NotMade"/> if the
 /// provider doesn't support TSIG.
 /// </param>
-public sealed record ZoneProvider(Provider Provider, TsigKey Key);
+public sealed record ZoneProvider(Provider Provider, TsigKey Key)
+{
+	/// <summary>
+	/// Gets the names of the nameservers to leave out of the zone's NS records, because some registrars list only a
+	/// few. These are kept, and not those to publish, so that one the provider adds later is published (#249).
+	/// </summary>
+	public ImmutableArray<DomainName> Omitted { get; init; } =
+		[];
+
+	/// <summary>
+	/// Gets the provider's nameservers to publish as the zone's NS records.
+	/// </summary>
+	public ImmutableArray<DomainName> Nameservers =>
+		[.. Provider.NsNames.Except(Omitted)];
+}
 
 /// <summary>
 /// Where a zone is in the DNSSEC lifecycle (#122).

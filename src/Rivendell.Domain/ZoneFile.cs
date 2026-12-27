@@ -24,7 +24,9 @@ public static class ZoneFile
 	/// </summary>
 	/// <param name="zone">A zone that <see cref="ZoneRules.Validate"/> found no errors in.</param>
 	/// <returns>The file, with LF line endings.</returns>
-	/// <exception cref="InvalidOperationException">No provider has a nameserver, which validation rejects.</exception>
+	/// <exception cref="InvalidOperationException">
+	/// No provider has a nameserver to publish, which validation rejects.
+	/// </exception>
 	public static string Render(Zone zone)
 	{
 		var nameservers = Nameservers(zone);
@@ -62,9 +64,9 @@ public static class ZoneFile
 	/// Return the nameservers to publish for a zone, which the registrar must list too.
 	/// </summary>
 	/// <param name="zone">The zone.</param>
-	/// <returns>Its providers' nameservers, in order and without duplicates.</returns>
+	/// <returns>Its providers' nameservers, in order, without duplicates and those that the zone leaves out.</returns>
 	public static ImmutableArray<DomainName> Nameservers(Zone zone) =>
-		[.. zone.Providers.SelectMany(p => p.Provider.NsNames).Distinct()];
+		[.. zone.Providers.SelectMany(p => p.Nameservers).Distinct()];
 
 	private static string Line(OwnerName name, uint ttl, string type, string data) =>
 		string.Create(CultureInfo.InvariantCulture, $"{name} {ttl} IN {type} {data}\n");
