@@ -1,28 +1,35 @@
-# <picture><img src="docs/logo/logo-light.svg" alt="Rivendell" height="64"></picture>
+# <picture><source media="(prefers-color-scheme: dark)" srcset="docs/logo/logo-dark.svg"><img src="docs/logo/logo-light.svg" alt="Rivendell" height="64"></picture>
 
-Manage the DNS records of your domains from a web page at home, and let DNS providers serve them to the world.
+Self-host your DNS safely at home, and publish it to public nameservers.
 
 [Releases](https://github.com/bfren/rivendell/releases) - [Deployment guide](deploy/README.md) -
 [Design](docs/design.md) - [Development](docs/development.md)
 
 ## Introduction
 
-Rivendell is a small web app that you run at home to manage the DNS records of your domains. You change a record on its
-web page, and it does the rest: it checks the change, updates your own DNS server, and shows you when every provider has
-the new version.
+**Rivendell is a web app for managing DNS records with [BIND](https://www.isc.org/bind/).** Your authoritative DNS
+records live at home, not in someone else's control panel.
 
-Your DNS server stays hidden at home. DNS providers such as Hetzner and Hurricane Electric copy your records from it, and
-answer everyone else's queries. So you keep control of your records, and your domains go on working when home is offline.
+Your server stays hidden, like the valley that Rivendell is named after. It publishes your records to DNS providers, such
+as Hetzner and Hurricane Electric, whose public nameservers keep a copy and answer for your domains. **You keep control of
+your records, and your domains go on working when home is offline.**
+
+**You open no ports at home.** Rivendell starts an encrypted WireGuard tunnel to a small relay on a remote machine, such
+as a cloud server, and the providers copy your records through that.
+
+When you change a record, Rivendell checks it, updates BIND, and shows you when every provider has the new version.
+
+![The records of example.com in Rivendell, grouped by type, each with buttons to edit and delete it](docs/records.png)
 
 It might suit you if:
 
-- you run a server at home, and want to keep your DNS records there and not in a provider's control panel;
+- you already run a server at home;
 - you want more than one DNS provider for a domain, and to change a record in only one place;
 - you have names that must follow your home's changing IP address;
 - you want a history of your DNS records, and a way to undo a mistake.
 
 It won't suit you if you need accounts or permissions for several people, or can't get a second machine with a
-public IPv4 address, which the providers reach your home through. A small cloud server is enough.
+public IPv4 address for the relay.
 
 > [!NOTE]
 > Versions before 1.0 may change without notice, so read the [release notes](https://github.com/bfren/rivendell/releases)
@@ -47,7 +54,7 @@ There are two machines: one at home, with Rivendell and [BIND](https://www.isc.o
 records, and a remote one with a public address, which only passes packets on.
 
 ```mermaid
-flowchart LR
+flowchart TB
     you([You]) --> proxy
     subgraph home [Home]
         proxy["Your proxy,<br>which logs you in"] --> app[Rivendell] --> bind["BIND,<br>your DNS server"]
@@ -56,7 +63,7 @@ flowchart LR
         relay[Relay]
     end
     bind <-->|WireGuard| relay
-    relay <-->|copies of your records| providers[DNS providers]
+    relay <-->|copies of your records| providers["Nameserver providers<br>for your domains"]
     world([Everyone else]) -->|DNS queries| providers
 ```
 
@@ -151,9 +158,6 @@ in Rivendell's folder on each machine, the remote first, with that version in pl
    the tunnel is down.
 2. **Home, terminal:** the same command. If it asks whether you have already upgraded the remote, say yes. It ends with a
    check, which must say `Everything here works`.
-
-   From 0.6.0 or earlier, Rivendell then says "You're not logged in" until you have
-   [given your proxy its secret](deploy/README.md#the-proxys-secret).
 3. **Remote, terminal:** `./rv check example.com`, with one of your domains. It must say
    `home answers for example.com`.
 

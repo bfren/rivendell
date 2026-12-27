@@ -358,8 +358,8 @@ Rivendell lets nobody in until your proxy sends it the secret that is in Rivende
    docker compose exec proxy proxy-regenerate
    ```
 
-If you are upgrading, open Rivendell: it lets you in again. If you are setting it up, go back to the step that you came
-from.
+If you are setting Rivendell up, go back to the step that you came from. If you have changed the secret, open Rivendell:
+it lets you in again.
 
 ### With Caddy itself
 
@@ -419,11 +419,6 @@ the app nor the relay starts with one.
 If your ntfy is on your own network and has only `http`, allow it on each machine that sends to it: set
 `NTFY_ALLOW_HTTP=true` in `.env` there, then run `./rv alerts` to give the topic, or `docker compose up -d --wait` if it
 is there already. Only `true` turns it on. `./rv check` then says in a note that it is on.
-
-**When you upgrade from 0.6.0 or earlier,** which took `http` without asking: `./rv upgrade` stops while it backs up if
-`NTFY_URL` in `.env` isn't `https`, starts the old version again and changes nothing. Either give an `https` topic with
-`./rv alerts`, or add the line `NTFY_ALLOW_HTTP=true` to `.env`, and upgrade again. Do this on each machine that it
-stops on.
 
 ## Backups
 
@@ -558,13 +553,3 @@ Each upgrade makes a [backup](#backups) first, and says what it is called. To go
 ```
 
 That puts back everything, because a new version can change the database. Changes made since then are lost.
-
-Upgrades to 0.9.0 and earlier put a copy in `backups` instead. `./rv restore` can't use those, and nothing deletes them.
-Remove them with `sudo` once you no longer need them, because they have your keys in them.
-
-### Keys from earlier versions
-
-**From a version that kept the zones' keys in `v/keys`:** Rivendell reads them from there when it starts, so nothing
-changes at the providers. You can delete them once no zone's settings say that Rivendell doesn't have the secret of a
-key, but keep `rndc.key`. A green status isn't enough, because a provider that has lost its key goes on serving what it
-has.
