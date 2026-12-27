@@ -196,6 +196,9 @@ The steps in Rivendell say when to do this for each provider, with its nameserve
   can take up to an hour to start answering after it copies a zone.
 - **Any other provider:** wait until the zone's status is green for it in Rivendell, and then list its nameservers.
 
+If your registrar allows only a few nameservers, untick the others under **Nameservers** in the zone's **Settings**.
+Rivendell then leaves them out of the zone's NS records and of the steps. Their providers still copy the zone.
+
 **Your registrar's website:** if the domain has a DS record, even a spare one, remove that first and wait for it to
 age out, which can take a day or two. If the domain is in use, check that every record is in Rivendell before you change
 its nameservers. When you list the first provider's, remove those of the old host.
