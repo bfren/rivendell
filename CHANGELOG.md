@@ -4,6 +4,33 @@ All notable changes to Rivendell are listed here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-27
+
+### Added
+
+- Home backs up everything every day at 23:00, and `./rv backup` does it at any time on either machine. Backups are kept for 28 days, and are on the same disk as Rivendell, so [keep a copy somewhere else](deploy/README.md#keep-a-copy-somewhere-else) ([#236](https://github.com/bfren/rivendell/issues/236)).
+- `./rv restore NAME` puts everything back from a backup, after backing up what is there now ([#236](https://github.com/bfren/rivendell/issues/236)).
+- A new **Backups** page lists home's backups, with the command that restores each ([#236](https://github.com/bfren/rivendell/issues/236)).
+- An alert is sent when home has had no backup for 36 hours, and `./rv check` warns when the newest is older than that ([#236](https://github.com/bfren/rivendell/issues/236)).
+- New settings in `.env`, which an upgrade adds: `BACKUP_KEEP_FOR` is how long backups are kept, and `BF_TZ`, at home, is the time zone of the daily one. Change `BF_TZ` if yours isn't `Europe/London` ([#236](https://github.com/bfren/rivendell/issues/236)).
+- A provider can be deleted, which takes it off its zones and publishes them again. The page says what to do first at the registrar, and it is refused if a zone would be left with no nameservers ([#228](https://github.com/bfren/rivendell/issues/228)).
+- Records of any type can be added, edited and deleted: **NS** is for delegations, and **Other** is for types with no fields of their own, such as TLSA ([#229](https://github.com/bfren/rivendell/issues/229)).
+- When you import a zone, you can choose which records to bring in. A record that breaks one of Rivendell's rules no longer stops the rest: untick it ([#227](https://github.com/bfren/rivendell/issues/227)).
+- The list of zones can show only those at one provider, from the provider's mark or its number of zones ([#226](https://github.com/bfren/rivendell/issues/226)).
+
+### Changed
+
+- `./rv upgrade` makes the same backup first, in `v/backup` and not in `backups`, and `./rv restore` goes back to it. Copies from earlier upgrades stay in `backups` with your keys in them, so delete them with `sudo` once you no longer need them ([#236](https://github.com/bfren/rivendell/issues/236)).
+- The warning about a provider that doesn't support TSIG is plainer, and is shown only when you choose one ([#225](https://github.com/bfren/rivendell/issues/225)).
+- The providers that you can add are in order of name, with **Other** last ([#221](https://github.com/bfren/rivendell/issues/221)).
+- Each page has its own title, so that tabs and bookmarks can be told apart ([#223](https://github.com/bfren/rivendell/issues/223)).
+- The list of zones doesn't show the serial on a phone. It is still on the zone's page ([#224](https://github.com/bfren/rivendell/issues/224)).
+- In the footer, **bfren** links to Rivendell's repository ([#222](https://github.com/bfren/rivendell/issues/222)).
+
+### Fixed
+
+- When the remote's address has changed, `./rv check` says to restart the tunnel too, which would otherwise go on using the old address ([#232](https://github.com/bfren/rivendell/issues/232)).
+
 ## [0.9.0] - 2026-12-26
 
 ### Added
@@ -220,7 +247,8 @@ The first release. Versions before 1.0 may change without notice. It runs on Mer
 - `deploy/` has the files to run the relay on galadriel, and WireGuard, BIND (`quay.io/bfren/bind:1.0`) and the app at home (#34, #36, #45). See [deploy/README.md](deploy/README.md).
 - Publishing a release builds the `rivendell`, `rivendell-relay` and `rivendell-tunnel` images for amd64 and arm64, and pushes them to Quay.io and Docker Hub. The compose files in `deploy/` use them, pinned to the version (#61).
 
-[Unreleased]: https://github.com/bfren/rivendell/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/bfren/rivendell/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/bfren/rivendell/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/bfren/rivendell/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/bfren/rivendell/compare/v0.7.1...v0.8.0
 [0.7.1]: https://github.com/bfren/rivendell/compare/v0.7.0...v0.7.1
