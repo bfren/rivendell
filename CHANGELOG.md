@@ -4,6 +4,12 @@ All notable changes to Rivendell are listed here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+## [0.10.1] - 2026-12-27
+
+### Changed
+
+- In the menu, **Backups** comes before **Status**, which is now last ([#244](https://github.com/bfren/rivendell/issues/244)).
+
 ## [0.10.0] - 2026-12-27
 
 ### Added
@@ -247,7 +253,8 @@ The first release. Versions before 1.0 may change without notice. It runs on Mer
 - `deploy/` has the files to run the relay on galadriel, and WireGuard, BIND (`quay.io/bfren/bind:1.0`) and the app at home (#34, #36, #45). See [deploy/README.md](deploy/README.md).
 - Publishing a release builds the `rivendell`, `rivendell-relay` and `rivendell-tunnel` images for amd64 and arm64, and pushes them to Quay.io and Docker Hub. The compose files in `deploy/` use them, pinned to the version (#61).
 
-[Unreleased]: https://github.com/bfren/rivendell/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/bfren/rivendell/compare/v0.10.1...HEAD
+[0.10.1]: https://github.com/bfren/rivendell/compare/v0.10.0...v0.10.1
 [0.10.0]: https://github.com/bfren/rivendell/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/bfren/rivendell/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/bfren/rivendell/compare/v0.7.1...v0.8.0
