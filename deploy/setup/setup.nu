@@ -10,6 +10,7 @@ const env_file = "/rivendell/.env"
 const zones_conf = "/rivendell/v/bind/zones.conf"
 const compose = "/rivendell/docker-compose.yml"
 const database = "/rivendell/v/data/rivendell.db"
+const backups = "/rivendell/v/backup"
 # The app shows only names that look like this (Backups.cs), and nothing else is ever deleted
 const backup_name = '^\d{4}-\d{2}-\d{2}-\d{4}(-\d+)?$'
 const keep_backups = 28day
@@ -227,7 +228,13 @@ def "main restorable" [
 ] {
     need_root
     find_backup $name | ignore
-    let from = backups | path join $name
+    # a restore moves what is in v and then deletes it, which would empty a disk of someone's own
+    let disks = open --raw /proc/self/mountinfo | into string | lines | each { split row " " | get 4 }
+        | where $it =~ '^/rivendell/v/' and $it !~ '^/rivendell/v/backup(/|$)' | str replace "/rivendell/" ""
+    if ($disks | is-not-empty) {
+        stop $"Another disk or folder is mounted at ($disks | str join ', '), and a restore would delete what is on it. Unmount it first. Nothing has been changed."
+    }
+    let from = $backups | path join $name
     print_images $"($from)/docker-compose.yml" $"($from)/.env"
 }
 
@@ -245,7 +252,6 @@ def "main restore" [
     # everything that can fail for want of space or a good backup is done beside what is there, before any of that goes.
     # The paths that are deleted are written out in full, so that a mistake can't delete anything else
     ^rm -rf /rivendell/v/.restore /rivendell/v/.replaced
-    mkdir /rivendell/v
     try {
         ^cp -a $"($from)/v" /rivendell/v/.restore
         if $role == "home" { raise_serials /rivendell/v/.restore/data/rivendell.db }
@@ -270,14 +276,9 @@ def "main restore" [
     print $"Restored ($name)."
 }
 
-# The folder that backups are in. An rv from before they had a place of their own doesn't mount one
-def backups []: nothing -> string {
-    if ("/backup" | path exists) { "/backup" } else { "/rivendell/v/backup" }
-}
-
 # The folder of a backup, once it is known to be whole
 def find_backup [name: string]: nothing -> string {
-    let path = backups | path join $name
+    let path = $backups | path join $name
     # the name first, because it becomes part of a path
     if $name !~ $backup_name or not ($path | path exists) {
         stop $"There is no backup called ($name). Nothing has been changed.\nThe newest are: (backup_names | last 5 | str join ', ')"
@@ -295,8 +296,8 @@ def find_backup [name: string]: nothing -> string {
 }
 
 def backup_names []: nothing -> list<string> {
-    if not (backups | path exists) { return [] }
-    ls --short-names (backups) | where type == dir and name =~ $backup_name | get name | sort
+    if not ($backups | path exists) { return [] }
+    ls --short-names $backups | where type == dir and name =~ $backup_name | get name | sort
 }
 
 # Whether SQLite can read a copy of the database. It is read from another place, because opening it can write beside it
@@ -313,12 +314,11 @@ def is_whole [path: string]: nothing -> bool {
 # Copy everything to a new folder, and return its name. It has another name until it is finished, so that half a backup
 # is never listed or restored
 def make_backup [stopped: bool]: nothing -> string {
-    let folder = backups
-    mkdir $folder $"($root)/v"
+    mkdir $backups
     let now = date now | format date "%Y-%m-%d-%H%M"
     # there can be two in a minute, and in the hour that a clock goes back
-    let name = [$now] ++ (2..99 | each {|x| $"($now)-($x)" }) | where {|x| not ($folder | path join $x | path exists) } | first
-    let part = $folder | path join $".($name)"
+    let name = [$now] ++ (2..99 | each {|x| $"($now)-($x)" }) | where {|x| not ($backups | path join $x | path exists) } | first
+    let part = $backups | path join $".($name)"
     # outside the try, because if it is there already, another backup is making it
     ^mkdir -m 700 $part
     try {
@@ -328,13 +328,11 @@ def make_backup [stopped: bool]: nothing -> string {
         }
         # not the other backups. The database can't be copied as a file while the app has it open
         let skip = [backup .restore .replaced] ++ (if $stopped { [] } else { [data] })
-        let own = ^stat -c "%d:%i" $folder
         for item in (ls --all --short-names $"($root)/v" | get name | where $it not-in $skip) {
-            # BACKUP_PATH can be another folder in v, and copying it into itself would never end
-            if (^stat -c "%d:%i" $"($root)/v/($item)") != $own { copy_item $"($root)/v/($item)" $"($part)/v/($item)" }
+            copy_item $"($root)/v/($item)" $"($part)/v/($item)"
         }
         if not $stopped and ($"($root)/v/data" | path exists) { copy_data $"($part)/v/data" }
-        ^mv $part $"($folder)/($name)"
+        ^mv $part $"($backups)/($name)"
     } catch {|e|
         # $part always ends with a dot and a date
         ^rm -rf $part
@@ -367,14 +365,13 @@ def copy_data [to: string] {
 
 # Delete backups that are too old, and what is left of any that were cut off. Call this only once there is a new one
 def delete_old_backups [] {
-    let folder = backups
     let oldest = (date now) - $keep_backups | format date "%Y-%m-%d-%H%M"
     let cut_off = (date now) - 1day | format date ".%Y-%m-%d-%H%M"
-    let parts = ls --all --short-names $folder | where type == dir and name starts-with "." | get name
+    let parts = ls --all --short-names $backups | where type == dir and name starts-with "." | get name
         | where {|x| ($x | str substring 1..) =~ $backup_name and $x < $cut_off }
     for name in ((backup_names | where $it < $oldest) ++ $parts) {
         # it matches $backup_name, so it can't be the folder itself or be outside it
-        ^rm -rf $"($folder)/($name)"
+        ^rm -rf $"($backups)/($name)"
     }
 }
 
