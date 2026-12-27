@@ -4,6 +4,16 @@ All notable changes to Rivendell are listed here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-27
+
+### Added
+
+- Each zone can choose which of its providers' nameservers to use, under **Nameservers** in its **Settings**, for a registrar that allows only a few. Those that you untick are left out of the zone's NS records, and Rivendell doesn't expect the registrar to list them. All are ticked until you change them ([#249](https://github.com/bfren/rivendell/issues/249)).
+
+### Changed
+
+- On a phone, **Edit** and **Delete** are beside a record's name, its TTL has a line of its own, and the spacing is even ([#248](https://github.com/bfren/rivendell/pull/248)).
+
 ## [0.10.1] - 2026-12-27
 
 ### Changed
@@ -253,7 +263,8 @@ The first release. Versions before 1.0 may change without notice. It runs on Mer
 - `deploy/` has the files to run the relay on galadriel, and WireGuard, BIND (`quay.io/bfren/bind:1.0`) and the app at home (#34, #36, #45). See [deploy/README.md](deploy/README.md).
 - Publishing a release builds the `rivendell`, `rivendell-relay` and `rivendell-tunnel` images for amd64 and arm64, and pushes them to Quay.io and Docker Hub. The compose files in `deploy/` use them, pinned to the version (#61).
 
-[Unreleased]: https://github.com/bfren/rivendell/compare/v0.10.1...HEAD
+[Unreleased]: https://github.com/bfren/rivendell/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/bfren/rivendell/compare/v0.10.1...v0.11.0
 [0.10.1]: https://github.com/bfren/rivendell/compare/v0.10.0...v0.10.1
 [0.10.0]: https://github.com/bfren/rivendell/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/bfren/rivendell/compare/v0.8.0...v0.9.0
