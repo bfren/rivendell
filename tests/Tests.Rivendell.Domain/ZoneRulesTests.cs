@@ -53,6 +53,17 @@ public class ZoneRulesTests
 		AssertErrors(With() with { Providers = [Use(Hetzner with { NsNames = [] })] }, (0, ProblemField.Providers));
 	}
 
+	[Fact]
+	public void Needs_A_Nameserver_That_Is_Not_Left_Out()
+	{
+		var some = Use(Hetzner) with { Omitted = Hetzner.NsNames[..1] };
+		var none = Use(Hetzner) with { Omitted = Hetzner.NsNames };
+
+		AssertErrors(With() with { Providers = [some] });
+		AssertErrors(With() with { Providers = [none, Use(FreeDns)] });
+		AssertErrors(With() with { Providers = [none] }, (0, ProblemField.Nameservers));
+	}
+
 	[Theory]
 	[InlineData("a\"; }; include \"/etc/passwd")] // must be safe in zones.conf
 	[InlineData("RNDC-key")] // named.conf defines it, and BIND ignores case

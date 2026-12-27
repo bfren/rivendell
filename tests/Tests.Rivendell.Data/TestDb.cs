@@ -55,12 +55,14 @@ internal sealed class TestDb : IDisposable
 	{
 		var known = (await ReadAsync(tx => ProviderStore.AllAsync(tx, Ct))).AssertOk();
 		var providers = new List<ZoneProvider>();
-		foreach (var (provider, key) in zone.Providers)
+		foreach (var chosen in zone.Providers)
 		{
-			providers.Add(new(
-				known.FirstOrDefault(x => x.Name == provider.Name)
+			var provider = chosen.Provider;
+			providers.Add(chosen with
+			{
+				Provider = known.FirstOrDefault(x => x.Name == provider.Name)
 					?? (await WriteAsync(tx => ProviderStore.SaveAsync(tx, provider with { Id = 0 }, Ct))).AssertOk(),
-				key));
+			});
 		}
 
 		var ready = zone with { Providers = [.. providers] };

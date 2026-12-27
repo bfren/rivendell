@@ -108,7 +108,6 @@ public class MigratorTests
 			INSERT INTO zone_provider (zone_id, provider_id, position, tsig_key, tsig_secret)
 			VALUES (1, 7, 0, '', NULL), (1, 3, 1, 'a-key', 'a+b/c=');
 			""");
-		var before = await db.LoadAsync(1);
 
 		// Act
 		(await Migrator.MigrateAsync(db.ConnectionString, TestDb.Ct)).AssertOk();
@@ -116,8 +115,14 @@ public class MigratorTests
 
 		// Assert
 		Assert.Equal([7, 3], after.Providers.Select(x => x.Provider.Id));
-		Assert.Equal(before.Providers.Select(x => x.Key), after.Providers.Select(x => x.Key));
-		Assert.Equal(before.Providers.Select(x => Text(x.Provider)), after.Providers.Select(x => Text(x.Provider)));
+		Assert.All(after.Providers, x => Assert.Empty(x.Omitted)); // or a zone would lose NS records (#249)
+		Assert.Equal([Domain.TsigKey.NotMade, new("a-key", "a+b/c=")], after.Providers.Select(x => x.Key));
+		Assert.Equal(
+			[
+				"7 Other Mine False ns1.example.net. 192.0.2.4",
+				"3 HurricaneElectric HE True ns1.he.net. 192.0.2.1 192.0.2.2 192.0.2.3",
+			],
+			after.Providers.Select(x => Text(x.Provider)));
 		Assert.Equal(0, await db.ScalarAsync("SELECT count(*) FROM pragma_foreign_key_check"));
 
 		static string Text(Domain.Provider x) =>

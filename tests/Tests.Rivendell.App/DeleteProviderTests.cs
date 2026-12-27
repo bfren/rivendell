@@ -185,6 +185,26 @@ public class DeleteProviderTests
 		Assert.Contains("example.com", Assert.Single(form.Problems));
 	}
 
+	// a zone whose only nameservers left were unticked would have no NS records (#249)
+	[Fact]
+	public async Task Another_Provider_Whose_Nameservers_Are_All_Left_Out_Is_Not_Enough()
+	{
+		// Arrange
+		using var fixture = await PublishFixture.CreateAsync();
+		var (hetzner, freeDns) = (await SaveAsync(fixture, Hetzner), await SaveAsync(fixture, FreeDns));
+		var zone = await AddWithAsync(fixture, "example.com", hetzner, freeDns);
+		(await fixture.PublishAsync(new EditZone(
+			zone.Id,
+			x => x with { Providers = [x.Providers[0], x.Providers[1] with { Omitted = freeDns.NsNames }] },
+			PublishReason.Edit))).AssertOk();
+
+		// Act
+		var result = await fixture.PublishAsync(new DeleteProvider(hetzner.Id));
+
+		// Assert
+		Assert.Contains("no other provider with a nameserver: example.com.", result.AssertFailure().ToString());
+	}
+
 	private static async Task<Provider> SaveAsync(PublishFixture fixture, Provider provider) =>
 		(await fixture.WriteAsync(tx => ProviderStore.SaveAsync(tx, provider with { Id = 0 }, Ct))).AssertOk();
 
