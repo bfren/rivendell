@@ -69,6 +69,8 @@ public class AlerterTests
 
 	private Func<long, Maybe<Observation>> seen;
 
+	private Func<Result<Maybe<DateTimeOffset>>> newestBackup;
+
 	private DateTimeOffset now =
 		Now;
 
@@ -96,6 +98,7 @@ public class AlerterTests
 	{
 		seenByAll = _ => Seen(theirs, others);
 		seen = seenByAll;
+		newestBackup = () => R.Wrap(M.Wrap(now)); // so that only its own tests send about it
 		alerter = Start();
 	}
 
@@ -105,6 +108,7 @@ public class AlerterTests
 			Pending: _ => pending.AsTask(),
 			Loaded: (_, _) => loaded.AsTask(),
 			Seen: id => seen(id),
+			NewestBackup: () => newestBackup(),
 			Send: (text, _) =>
 			{
 				messages.Add(text);
@@ -416,6 +420,7 @@ public class AlerterTests
 			Seen: _ => M.None,
 			Send: (_, _) => R.True.AsTask(),
 			Now: () => now,
+			NewestBackup: () => R.Wrap(M.Wrap(Now)),
 			BindLimit: TimeSpan.Zero));
 
 		// Act
@@ -886,6 +891,83 @@ public class AlerterTests
 
 		// Assert: alone, it is as if there were no nameservers. With others, one of them answers and one does not
 		Assert.Equal(alone ? [] : [OtherSilent], messages);
+	}
+
+	private const string NoBackup =
+		"Rivendell has seen no new backup of home for 36 hours. The Backups page may say why.";
+
+	private const string BackedUp =
+		"Home has been backed up.";
+
+	// the time counts from the backup and not from the first look, so a restart doesn't put it off (#236)
+	[Fact]
+	public async Task An_Old_Backup_Is_Sent_Once_And_So_Is_A_New_One()
+	{
+		// Arrange
+		var made = now;
+		newestBackup = () => R.Wrap(M.Wrap(made));
+
+		// Act
+		await CheckAfterAsync(Alerter.BackupLimit - TimeSpan.FromMinutes(1));
+		var early = messages.Count;
+		alerter = Start();
+		await CheckAfterAsync(TimeSpan.FromMinutes(1));
+		await CheckAfterAsync(TimeSpan.FromMinutes(1));
+		made = now;
+		await CheckAfterAsync(TimeSpan.FromMinutes(1));
+		await CheckAfterAsync(TimeSpan.FromMinutes(1));
+
+		// Assert
+		Assert.Equal(0, early);
+		Assert.Equal([NoBackup, BackedUp], messages);
+	}
+
+	// a new installation has none until 23:00, but if the first never comes, or the folder can't be read, nothing else
+	// says so
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task With_No_Backups_The_Time_Counts_From_The_First_Look(bool readable)
+	{
+		// Arrange
+		newestBackup = () => readable ? R.Wrap<Maybe<DateTimeOffset>>(M.None) : R.Fail("no permission");
+
+		// Act
+		await CheckAfterAsync(TimeSpan.Zero);
+		await CheckAfterAsync(Alerter.BackupLimit - TimeSpan.FromMinutes(1));
+		var early = messages.Count;
+		await CheckAfterAsync(TimeSpan.FromMinutes(1));
+
+		// Assert
+		Assert.Equal(0, early);
+		Assert.Equal([NoBackup], messages);
+	}
+
+	// one that isn't finished has another name, and must not count as a backup
+	[Fact]
+	public async Task The_Newest_Backup_Is_Found_By_When_It_Was_Made()
+	{
+		// Arrange
+		using var fixture = await CreateAsync();
+		var folder = fixture.Settings.BackupDirectory;
+		var made = new DateTimeOffset(2026, 12, 25, 23, 0, 0, TimeSpan.Zero);
+		foreach (var (name, time) in new[]
+		{
+			("2026-12-25-2300", made),
+			("2026-12-24-2300", made.AddDays(-1)),
+			(".2026-12-26-2300", made.AddDays(1)),
+		})
+		{
+			Directory.CreateDirectory(Path.Combine(folder, name)).LastWriteTimeUtc = time.UtcDateTime;
+		}
+
+		var topic = new Bind.NtfyTopic(new("https://ntfy.invalid/topic"), "token");
+
+		// Act
+		var newest = Deps.ForAlerts(fixture.Settings, topic, new(Deps.ForCheck(fixture.Settings))).NewestBackup();
+
+		// Assert
+		Assert.Equal(made, newest.AssertOk().AssertSome());
 	}
 
 	// with nowhere to send alerts nothing looks, so nothing is counted either

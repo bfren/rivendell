@@ -14,10 +14,14 @@ version=$(get RIVENDELL_VERSION)
 image=quay.io/bfren/rivendell-setup:$version
 role=$(get RIVENDELL_ROLE)
 
+# The time zone of the daily backup, so that the names of all backups are in it
+zone=$(get BF_TZ)
+
 setup() {
     # the host's network, so that it can see the machine's own address
     # not a flag: an image that didn't know it would fail, once an upgrade has already stopped Rivendell (#145)
-    docker run --rm $tty --network host -e RIVENDELL_VERBOSE="$verbose" -v "$PWD:/rivendell" "$image" "$@"
+    docker run --rm $tty --network host -e RIVENDELL_VERBOSE="$verbose" ${zone:+-e "TZ=$zone"} \
+        -v "$PWD:/rivendell" "$image" "$@"
 }
 
 verbose=
@@ -80,7 +84,7 @@ check_running() {
     fi
     [ -n "$states" ] || { bad "Nothing is running. Run: docker compose up -d --wait"; return 1; }
 
-    if [ "$role" = remote ]; then services=relay; else services="wg app bind"; fi
+    if [ "$role" = remote ]; then services=relay; else services="wg app bind backup"; fi
     for service in $services; do
         state=$(echo "$states" | sed -n "s/^$service //p")
         case "$state" in
@@ -226,6 +230,34 @@ check_home() {
     done <<END
 $found
 END
+}
+
+# Go back to a backup. Everything that can be checked or downloaded comes before anything is stopped
+restore() {
+    [ -n "$1" ] || stop "Say which backup, such as: ./rv restore 2026-12-26-2200
+They are listed on the Backups page in Rivendell, and are in v/backup"
+    images=$(setup restorable "$1") || exit 1 # it has said why
+    for each in $images; do
+        fetch "$each" || stop "$each couldn't be downloaded. Nothing has been changed."
+    done
+
+    # on a new machine there are no containers, and Docker would make folders in place of the files that aren't there
+    # yet. Stopped ones count, because a restore that failed has left them so
+    running=$(docker compose ps --all --quiet 2> /dev/null)
+    step "Stopping Rivendell" docker compose stop || stop "Rivendell couldn't be stopped. No files have been changed."
+    if ! step "Backing up what is there now" setup backup --stopped; then
+        [ -z "$running" ] || step "Starting Rivendell again" docker compose up -d --wait
+        stop "That backup failed, so nothing has been changed."
+    fi
+    said
+    step "Restoring $1" setup restore "$1" ||
+        stop "The backup couldn't be restored, and Rivendell is stopped. Put right what it says, then run this again."
+    said
+    # an older version may not have all of the containers that this one has
+    step "Starting Rivendell" docker compose up -d --wait --remove-orphans ||
+        stop "Rivendell didn't start. To see why: docker compose logs --tail 30"
+    echo
+    exec ./rv check # the restored one
 }
 
 # Get the images before anything is changed or stopped, so that a wrong version or a broken download does no harm. A
@@ -388,7 +420,7 @@ fetch() {
 main() {
     if [ -z "$version" ] || { [ "$role" != home ] && [ "$role" != remote ]; }; then
         stop "RIVENDELL_VERSION or RIVENDELL_ROLE is missing from .env in $PWD, or this user can't read it.
-If .env has gone, copy it back from the newest folder in 'backups'."
+If .env has gone, copy it back from the newest folder in v/backup."
     fi
     case "${1:-help}" in
         home | remote) use_terminal; setup "$@" ;;
@@ -403,6 +435,8 @@ If .env has gone, copy it back from the newest folder in 'backups'."
                 setup "$@" && docker compose up -d --wait && offer_test
             fi ;;
         check) check "$2" ;;
+        backup) setup backup --alone ;;
+        restore) restore "$2" ;;
         upgrade) shift; upgrade "$@" ;;
         *) setup ;;
     esac

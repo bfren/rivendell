@@ -47,6 +47,14 @@ public static class Deps
 			TestRemote: ct => Relay.TestAlertAsync(settings.Relay, ct));
 
 	/// <summary>
+	/// Return the dependencies of <see cref="GetBackups"/>: the real folder.
+	/// </summary>
+	/// <param name="settings">App settings.</param>
+	/// <returns>Functions that run each effect when called.</returns>
+	public static BackupsDeps ForBackups(Settings settings) =>
+		new(Names: () => R.Try<ImmutableArray<string>>(() => [.. BackupFolders(settings).Select(x => x.Name)]));
+
+	/// <summary>
 	/// Return what <see cref="StatusLog"/> saves its entries with: the real database.
 	/// </summary>
 	/// <param name="settings">App settings.</param>
@@ -102,7 +110,8 @@ public static class Deps
 			Now: () => DateTimeOffset.UtcNow);
 
 	/// <summary>
-	/// Return the dependencies of <see cref="Alerter"/>: the real database, BIND, ntfy, and what the checker last found.
+	/// Return the dependencies of <see cref="Alerter"/>: the real database, BIND, the backups, ntfy, and what the
+	/// checker last found.
 	/// </summary>
 	/// <param name="settings">App settings.</param>
 	/// <param name="topic">Where to send alerts.</param>
@@ -114,6 +123,12 @@ public static class Deps
 			Pending: ct => Db.ReadAsync(settings.ConnectionString, tx => PendingStore.AllAsync(tx, ct), ct),
 			Loaded: (zone, ct) => Rndc.LoadedSerialAsync(Proc.RunAsync, zone, ct),
 			Seen: checker.Find,
+			// when the folder was written and not its name, which is in the server's time zone
+			NewestBackup: () => R.Try(() => BackupFolders(settings)
+				.Where(x => GetBackups.IsBackup(x.Name))
+				.Select(x => new DateTimeOffset(x.LastWriteTimeUtc))
+				.OrderDescending()
+				.FirstOrNone()),
 			Send: (text, ct) => Ntfy.SendAsync(topic, text, ct),
 			Now: () => DateTimeOffset.UtcNow,
 			BindLimit: settings.BindAlertAfter);
@@ -230,6 +245,11 @@ public static class Deps
 			RequestCheck: requestCheck,
 			Now: () => DateTimeOffset.UtcNow);
 	}
+
+	private static IEnumerable<DirectoryInfo> BackupFolders(Settings settings) =>
+		Directory.Exists(settings.BackupDirectory)
+			? new DirectoryInfo(settings.BackupDirectory).EnumerateDirectories()
+			: [];
 
 	private static string MakeSecret() =>
 		Convert.ToBase64String(RandomNumberGenerator.GetBytes(KeyBytes));

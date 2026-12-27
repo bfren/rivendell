@@ -79,6 +79,23 @@ public sealed class SiteTests : IAsyncLifetime
 		Assert.Equal(["/healthz"], answered);
 	}
 
+	[Fact]
+	public async Task The_Backups_Page_Has_A_Button_To_Copy_Each_Command()
+	{
+		// Arrange
+		using var client = await StartAsync();
+
+		// Act
+		var none = await client.GetStringAsync("/backups", Ct);
+		folder.CreateSubdirectory("backup/2026-12-26-2200");
+		var one = await client.GetStringAsync("/backups", Ct);
+
+		// Assert
+		Assert.Contains("There are no backups yet", none);
+		Assert.Contains("data-copy=\"./rv backup\"", none);
+		Assert.Contains("data-copy=\"./rv restore 2026-12-26-2200\"", one);
+	}
+
 	// Guard refuses every other file too, so a page that asked for one would look broken (#66)
 	[Fact]
 	public async Task The_Page_For_No_User_Says_What_To_Do_And_Needs_Nothing_Else()
@@ -1046,6 +1063,7 @@ public sealed class SiteTests : IAsyncLifetime
 			$"--Rivendell:DevUser={standIn}",
 			$"--Rivendell:ProxySecret={secret}",
 			$"--Rivendell:Relay={NoRelay}",
+			$"--Rivendell:BackupDirectory={Path.Combine(folder.FullName, "backup")}",
 		]);
 		app.Builder.Logging.ClearProviders();
 

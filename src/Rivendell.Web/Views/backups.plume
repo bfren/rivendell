@@ -1,0 +1,42 @@
+<div class="card mb-3">
+    <div class="card-header">
+        <h1 class="card-title">Backups</h1>
+    </div>
+    <div class="card-body">
+        <p>Rivendell backs up everything at home every day at 23:00 and before each upgrade, and deletes old ones. To make one now, run this in Rivendell's folder at home:</p>
+        <div class="setup-value">
+            {~ Copy(GetBackups.BackupCommand, "Copy the command", "copy") ~}
+            <code>{~ GetBackups.BackupCommand ~}</code>
+        </div>
+    </div>
+</div>
+<div class="card">
+    <div class="card-header">
+        <h2 class="card-title">Restore a backup</h2>
+    </div>
+    {~@ if page.Rows.IsEmpty ~}
+    <div class="empty">
+        <p class="empty-title">There are no backups yet</p>
+    </div>
+    {~@ else ~}
+    <div class="card-body">
+        <p class="mb-0">Run its command in the same folder. It stops Rivendell, backs up what is there now, puts everything back as it was then and starts Rivendell again. Your DNS providers go on answering meanwhile.</p>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-hover card-table stacked">
+            <thead><tr><th>When (server time)</th><th class="w-75">Command</th></tr></thead>
+            <tbody>
+                {~@ each row in page.Rows ~}
+                <tr>
+                    <td class="stacked-title stacked-wide">{~ row.Time ~}</td>
+                    <td class="stacked-wide">
+                        {~ Copy(row.Command, "Copy the command", "copy") ~}
+                        <code class="text-break">{~ row.Command ~}</code>
+                    </td>
+                </tr>
+                {~@ /each ~}
+            </tbody>
+        </table>
+    </div>
+    {~@ /if ~}
+</div>

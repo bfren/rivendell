@@ -17,6 +17,7 @@ namespace Rivendell.App;
 /// <param name="Pending">Lists the zones BIND has not been told about.</param>
 /// <param name="Loaded">Asks BIND for the serial of the file it has loaded for a zone.</param>
 /// <param name="Seen">Returns what the last status check found about a zone, given its ID.</param>
+/// <param name="NewestBackup">Returns when the newest backup was made, or <c>None</c> if there are none.</param>
 /// <param name="Send">Sends an alert.</param>
 /// <param name="Now">The time.</param>
 /// <param name="BindLimit">How long BIND can be behind before an alert is sent.</param>
@@ -25,13 +26,14 @@ public sealed record AlertDeps(
 	Func<CancellationToken, Task<Result<ImmutableArray<DomainName>>>> Pending,
 	Func<DomainName, CancellationToken, Task<Result<Maybe<uint>>>> Loaded,
 	Func<long, Maybe<Observation>> Seen,
+	Func<Result<Maybe<DateTimeOffset>>> NewestBackup,
 	Func<string, CancellationToken, Task<Result<bool>>> Send,
 	Func<DateTimeOffset> Now,
 	TimeSpan BindLimit);
 
 /// <summary>
 /// Sends an alert when a zone has been wrong at BIND or at a provider for too long, or a provider's nameserver has not
-/// answered for too long, and another when it is right again.
+/// answered for too long, or there has been no backup for too long, and another when it is right again.
 /// A class and not a function, because it holds what is wrong and what it has sent. That is not saved, so after a restart
 /// the time starts again, and an alert can be repeated.
 /// </summary>
@@ -65,6 +67,12 @@ public sealed class Alerter(AlertDeps deps)
 	public static readonly TimeSpan SilentLimit =
 		ProviderLimit;
 
+	/// <summary>
+	/// How old the newest backup can be before an alert is sent. There is one every day, so this is half a day late.
+	/// </summary>
+	public static readonly TimeSpan BackupLimit =
+		TimeSpan.FromHours(36);
+
 	// ntfy refuses or cuts a message over 4096 bytes, and one that is refused would be tried again for ever
 	private const int MaxLines =
 		12;
@@ -79,6 +87,7 @@ public sealed class Alerter(AlertDeps deps)
 		Provider,
 		Answers,
 		Home,
+		Backup,
 	}
 
 	/// <summary>
@@ -151,6 +160,7 @@ public sealed class Alerter(AlertDeps deps)
 		var findings = ImmutableArray.CreateBuilder<Finding>();
 
 		// first, because a long message is cut short, and these are about every zone
+		findings.Add(Backup());
 		findings.AddRange(Answers(zones));
 
 		// BIND may not have been told that a zone was removed, so these can be of zones that are no longer there
@@ -168,6 +178,20 @@ public sealed class Alerter(AlertDeps deps)
 		}
 
 		return findings.ToImmutable();
+	}
+
+	// the time since a backup was made counts from then, also while the app was stopped. With none, as on a new
+	// installation, it counts from the app's first look. A folder that can't be read counts as none, or nobody would be
+	// told that the backups can't be watched (#236)
+	private Finding Backup()
+	{
+		var newest = deps.NewestBackup().UnwrapOr(M.None);
+		return new(
+			new(Part.Backup, M.None, M.None),
+			!newest.IsSomeAnd(x => deps.Now() - x < BackupLimit),
+			newest is None ? BackupLimit : TimeSpan.Zero,
+			$"Rivendell has seen no new backup of home for {Time(BackupLimit)}. The Backups page may say why.",
+			"Home has been backed up.");
 	}
 
 	private Finding Told(DomainName zone, Result<ImmutableArray<DomainName>> pending) =>

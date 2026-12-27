@@ -9,7 +9,10 @@ const named = "/rivendell/named.conf"
 const env_file = "/rivendell/.env"
 const zones_conf = "/rivendell/v/bind/zones.conf"
 const compose = "/rivendell/docker-compose.yml"
-const backups = "/rivendell/backups"
+const database = "/rivendell/v/data/rivendell.db"
+const backups = "/rivendell/v/backup"
+# The app shows only names that look like this (Backups.cs), and nothing else is ever deleted
+const backup_name = '^\d{4}-\d{2}-\d{2}-\d{4}(-\d+)?$'
 const ntfy_keys = [NTFY_URL NTFY_TOKEN]
 # What an upgrade replaces in each folder, from the folder of the same machine in deploy/
 const files = {
@@ -32,6 +35,8 @@ def main [] {
     print "  alerts test                 send a test alert from this machine"
     print "  check                       look for anything that is wrong, and say what to do about it"
     print "  check DOMAIN                on the remote: the same, and whether home answers for that domain"
+    print "  backup                      back up everything. At home this is also done every day at 23:00"
+    print "  restore NAME                stop, put back everything from that backup, and start again"
     print "  upgrade VERSION             back up, change to that version, start it and check it"
     print "  upgrade VERSION --verbose   the same, and show what Docker says and what is different in the files"
     print ""
@@ -168,7 +173,7 @@ def "main check" [] {
     let problems = (if $role == "home" { check_home } else { check_remote }) ++ (check_alerts)
     for problem in $problems { print $"PROBLEM: ($problem)" }
     if ($problems | is-empty) { print "ok:      the files are right" }
-    for warning in ((check_strays) ++ (check_versions $role)) { print $"warning: ($warning)" }
+    for warning in ((check_strays) ++ (check_versions $role) ++ (if $role == "home" { check_backups } else { [] })) { print $"warning: ($warning)" }
     # a choice, so it isn't a warning (#146)
     if ($ntfy_keys | all {|x| (read_env (settings) $x) == "" }) {
         print "note:    no alerts are set up. To add them: ./rv alerts"
@@ -183,28 +188,213 @@ def "main images" [
     role: string    # home or remote
 ] {
     let from = $files | get $role | get from
-    let example = open --raw $"/setup/($from)/.env.example"
-    open --raw $"/setup/($from)/docker-compose.yml"
+    print_images $"/setup/($from)/docker-compose.yml" $"/setup/($from)/.env.example"
+}
+
+def print_images [compose: string, env_file: string] {
+    let settings = open --raw $env_file | into string
+    open --raw $compose
     | parse --regex '(?m)^\s*image: (?<name>[^$\s]+)\$\{(?<key>\w+)'
-    | each {|x| print $"($x.name)(read_env $example $x.key)" }
+    | each {|x| print $"($x.name)(read_env $settings $x.key)" }
     | ignore
 }
 
-# Copy everything that an upgrade can change. Rivendell must not be running, or the database could change meanwhile
-def "main backup" [] {
+# Back up everything that a complete restore needs. Every rv runs it without a flag before it upgrades, also those from
+# before this version
+def "main backup" [
+    --alone      # Not before an upgrade, so a topic that would stop the new version doesn't matter
+    --stopped    # Before a restore: Rivendell isn't running, and no old backup is deleted, or it could be the one to restore
+] {
     need_root
     role | ignore
     # rv then starts the old version again. This one wouldn't start, and without the relay the providers can't reach
     # home. An rv from before this version runs it too, so the check has to be here and not in rv (#153)
-    for problem in (check_topic) {
-        stop $"($problem)\nNothing has been backed up or changed. Put it right, then upgrade again."
+    if not ($alone or $stopped) {
+        for problem in (check_topic) {
+            stop $"($problem)\nNothing has been backed up or changed. Put it right, then upgrade again."
+        }
     }
-    let version = read_env (settings) RIVENDELL_VERSION | default --empty "old"
-    let name = $"(date now | format date '%Y-%m-%d-%H%M%S')-($version)"
-    ^install -d -m 700 -o 0 -g 0 $backups $"($backups)/($name)"
-    let all = ["v" ".env" "rv"] ++ $files.home.names
-    for file in ($all | where {|x| $root | path join $x | path exists }) { ^cp -a $"($root)/($file)" $"($backups)/($name)/" }
-    print $"Backed up to backups/($name). It has your keys in it, so keep it private."
+    let name = make_backup $stopped
+    if not $stopped { delete_old_backups }
+    print $"Backed up as ($name). It has your keys in it, so keep it private.\nTo go back to it: ./rv restore ($name)"
+}
+
+# Check that a backup can be restored, and list the images that it needs, for rv to get before it stops anything
+def "main restorable" [
+    name: string    # The backup's name
+] {
+    need_root
+    find_backup $name | ignore
+    # a restore moves what is in v and then deletes it, which would empty a disk of someone's own
+    let disks = open --raw /proc/self/mountinfo | into string | lines | each { split row " " | get 4 }
+        | where $it =~ '^/rivendell/v/' and $it !~ '^/rivendell/v/backup(/|$)' | str replace "/rivendell/" ""
+    if ($disks | is-not-empty) {
+        stop $"Another disk or folder is mounted at ($disks | str join ', '), and a restore would delete what is on it. Unmount it first. Nothing has been changed."
+    }
+    let from = $backups | path join $name
+    print_images $"($from)/docker-compose.yml" $"($from)/.env"
+}
+
+# Put back everything from a backup. rv has stopped Rivendell and backed up what is there now
+def "main restore" [
+    name: string    # The backup's name
+] {
+    need_root
+    let role = role
+    let from = find_backup $name
+
+    # what the providers may have now, which the serials must be higher than
+    for file in (glob $"($database)*") { ^cp $file /tmp/ }
+
+    # everything that can fail for want of space or a good backup is done beside what is there, before any of that goes.
+    # The paths that are deleted are written out in full, so that a mistake can't delete anything else
+    ^rm -rf /rivendell/v/.restore /rivendell/v/.replaced
+    try {
+        ^cp -a $"($from)/v" /rivendell/v/.restore
+        if $role == "home" { raise_serials /rivendell/v/.restore/data/rivendell.db }
+    } catch {|e|
+        ^rm -rf /rivendell/v/.restore
+        stop $"The backup couldn't be copied, so no files have been changed: ($e.msg)"
+    }
+
+    # moved, which needs no space. What is there goes first, because a folder can't replace one that has files in it
+    let new = ls --all --short-names /rivendell/v/.restore | get name
+    mkdir /rivendell/v/.replaced
+    for item in ([bind data keys named wg] ++ $new | uniq) {
+        if ($"/rivendell/v/($item)" | path exists) { ^mv $"/rivendell/v/($item)" /rivendell/v/.replaced/ }
+    }
+    for item in $new { ^mv $"/rivendell/v/.restore/($item)" /rivendell/v/ }
+    ^rm -rf /rivendell/v/.restore /rivendell/v/.replaced
+    # it may not have been there then, and Docker would go on reading it
+    ^rm -f /rivendell/docker-compose.override.yml
+    # each by itself, because copying the folder would give this one its mode, and only root can open a backup
+    for item in (ls --all --short-names $from | get name | where $it != "v") { ^cp -a $"($from)/($item)" $"($root)/" }
+
+    print $"Restored ($name)."
+}
+
+# The folder of a backup, once it is known to be whole
+def find_backup [name: string]: nothing -> string {
+    let path = $backups | path join $name
+    # the name first, because it becomes part of a path
+    if $name !~ $backup_name or not ($path | path exists) {
+        stop $"There is no backup called ($name). Nothing has been changed.\nThe newest are: (backup_names | last 5 | str join ', ')"
+    }
+    for file in [.env docker-compose.yml rv] {
+        if not ($path | path join $file | path exists) { stop $"($name) has no ($file), so it isn't a whole backup. Nothing has been changed." }
+    }
+    let theirs = read_env (open --raw $"($path)/.env" | into string) RIVENDELL_ROLE
+    if $theirs not-in ["" (role)] { stop $"($name) is a backup of the other machine: ($theirs). Nothing has been changed." }
+    let copy = $path | path join "v/data/rivendell.db"
+    if ($copy | path exists) and not (is_whole $copy) {
+        stop $"The database in ($name) is damaged. Choose another backup. Nothing has been changed."
+    }
+    $path
+}
+
+def backup_names []: nothing -> list<string> {
+    if not ($backups | path exists) { return [] }
+    ls --short-names $backups | where type == dir and name =~ $backup_name | get name | sort
+}
+
+# Whether SQLite can read a copy of the database. It is read from another place, because opening it can write beside it
+def is_whole [path: string]: nothing -> bool {
+    # deleted afterwards, because the daily container runs for months, and the keys are in it
+    ^rm -rf /tmp/check
+    mkdir /tmp/check
+    for file in (glob $"($path)*") { ^cp $file /tmp/check/ }
+    let checked = do { ^sqlite3 /tmp/check/rivendell.db "PRAGMA quick_check" } | complete
+    ^rm -rf /tmp/check
+    $checked.exit_code == 0 and ($checked.stdout | str trim) == "ok"
+}
+
+# Copy everything to a new folder, and return its name. It has another name until it is finished, so that half a backup
+# is never listed or restored
+def make_backup [stopped: bool]: nothing -> string {
+    mkdir $backups
+    let now = date now | format date "%Y-%m-%d-%H%M"
+    # there can be two in a minute, and in the hour that a clock goes back
+    let name = [$now] ++ (2..99 | each {|x| $"($now)-($x)" }) | where {|x| not ($backups | path join $x | path exists) } | first
+    let part = $backups | path join $".($name)"
+    # outside the try, because if it is there already, another backup is making it
+    ^mkdir -m 700 $part
+    try {
+        ^install -d -m 755 -o 0 -g 0 $"($part)/v"
+        for file in ([.env rv docker-compose.override.yml] ++ ($files | get (role) | get names)) {
+            if ($root | path join $file | path exists) { ^cp -a $"($root)/($file)" $"($part)/" }
+        }
+        # not the other backups. The database can't be copied as a file while the app has it open
+        let skip = [backup .restore .replaced] ++ (if $stopped { [] } else { [data] })
+        for item in (ls --all --short-names $"($root)/v" | get name | where $it not-in $skip) {
+            copy_item $"($root)/v/($item)" $"($part)/v/($item)"
+        }
+        if not $stopped and ($"($root)/v/data" | path exists) { copy_data $"($part)/v/data" }
+        ^mv $part $"($backups)/($name)"
+    } catch {|e|
+        # $part always ends with a dot and a date
+        ^rm -rf $part
+        stop $"The backup failed: ($e.msg)"
+    }
+    $name
+}
+
+# Copy a file or a folder. The app and BIND may be replacing files in it, and cp fails if one goes before it is copied
+def copy_item [from: string, to: string] {
+    for left in [2 1 0] {
+        let copied = do { ^cp -a $from $to } | complete
+        if $copied.exit_code == 0 { return }
+        if $left == 0 { error make {msg: ($copied.stderr | str trim)} }
+        ^rm -rf $to
+        sleep 1sec
+    }
+}
+
+# Copy the database while the app may be writing to it
+def copy_data [to: string] {
+    ^install -d -m 755 -o 1000 -g 1000 $to
+    if not ($database | path exists) { return }
+    let copy = $"($to)/rivendell.db"
+    # made first, so that nobody else can read it at any time
+    ^install -m 600 -o 1000 -g 1000 /dev/null $copy
+    ^sqlite3 $database ".timeout 10000" $".backup '($copy)'"
+    if not (is_whole $copy) { error make {msg: "the copy of the database is damaged"} }
+}
+
+# Delete backups that are too old, and what is left of any that were cut off. Call this only once there is a new one
+def delete_old_backups [] {
+    let oldest = (date now) - (keep_for | default 28day) | format date "%Y-%m-%d-%H%M"
+    let cut_off = (date now) - 1day | format date ".%Y-%m-%d-%H%M"
+    let parts = ls --all --short-names $backups | where type == dir and name starts-with "." | get name
+        | where {|x| ($x | str substring 1..) =~ $backup_name and $x < $cut_off }
+    # never the newest 7, so that a clock that is months ahead can't delete them all
+    for name in ((backup_names | drop 7 | where $it < $oldest) ++ $parts) {
+        # it matches $backup_name, so it can't be the folder itself or be outside it
+        ^rm -rf $"($backups)/($name)"
+    }
+}
+
+# Give every restored zone a higher serial than the providers can have, or they would ignore its records. This is here
+# and not in the app, because the app that is restored may be from before backups. The app starts a day at 00, so 99 is
+# past any that it gave today unless a zone changed 100 times. A restore goes past that too, so the database that was
+# here counts as well, if it can be read
+def raise_serials [database: string] {
+    if not ($database | path exists) { return }
+    let today = "CAST(strftime('%Y%m%d', 'now') AS INTEGER) * 100 + 99"
+    let was = "ATTACH '/tmp/rivendell.db' AS was;
+        UPDATE zone SET serial = max(serial, coalesce((SELECT serial FROM was.zone x WHERE x.name = zone.name), 0))"
+    if ("/tmp/rivendell.db" | path exists) {
+        let done = do { ^sqlite3 -bail $database $was } | complete
+        if $done.exit_code != 0 { print "The database that was here couldn't be read, so the serials go by today's date." }
+    }
+    ^sqlite3 -bail $database $"UPDATE zone SET serial = max\(serial, ($today)\) + 1"
+}
+
+# How long backups are kept: BACKUP_KEEP_FOR in .env, written as Nushell writes a time, or nothing if it isn't one
+def keep_for []: nothing -> any {
+    try {
+        let given = compose_env BACKUP_KEEP_FOR | into duration
+        if $given >= 0sec { $given } else { null }
+    } catch { null }
 }
 
 # Replace the files with this version's, and keep the keys and settings
@@ -374,7 +564,7 @@ def check_remote []: nothing -> list<string> {
 
 # Keys that Rivendell doesn't use. They do no harm to it, but someone could find them there
 def check_strays []: nothing -> list<string> {
-    let known = [v/keys v/named src backups] | each {|x| [-not -path $"($root)/($x)/*"] } | flatten
+    let known = [v/keys v/named v/backup src backups] | each {|x| [-not -path $"($root)/($x)/*"] } | flatten
     ^find $root -name "*.key" ...$known
     | lines
     | each {|x| $"($x | path relative-to $root) is a key outside v/keys, which Rivendell doesn't use.
@@ -413,6 +603,22 @@ def check_versions [role: string]: nothing -> list<string> {
     | where {|x| $root | path join $x | path exists }
     | where {|x| (open --raw ($root | path join $x) | into string) != (open --raw $"/setup/($mine.from)/($x)") }
     | each {|x| $"($x) isn't the one that this version comes with. To replace it: ./rv upgrade ($version)" }
+}
+
+# As long as the app waits before it sends an alert (Alerter.cs)
+def check_backups []: nothing -> list<string> {
+    mut found = []
+    let keep = compose_env BACKUP_KEEP_FOR
+    if $keep != "" and (keep_for) == null {
+        $found ++= [$"BACKUP_KEEP_FOR in .env is ($keep), which isn't a time such as 28day, so backups are kept for 28 days."]
+    }
+    let newest = backup_names | reverse | get --optional 0
+    let limit = (date now) - 36hr | format date "%Y-%m-%d-%H%M"
+    if $newest != null and $newest < $limit {
+        $found ++= [$"The newest backup is ($newest), but there should be one every day.
+         Run ./rv backup, and if that works, to see why: docker compose logs --tail 30 backup"]
+    }
+    $found
 }
 
 def check_tunnel []: nothing -> list<string> {

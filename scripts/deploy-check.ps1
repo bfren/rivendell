@@ -10,6 +10,8 @@
       - the setup image makes files that work, and finds a key that is in the wrong place;
       - './rv check' says when it couldn't look at something, and not that it is wrong;
       - './rv upgrade' keeps the settings, also of files that 0.2.0 made, backs up, and changes nothing if it can't work;
+      - './rv backup' and the daily container copy the database while the app has it open, old backups are deleted, and
+        './rv restore' puts everything back with a serial that the provider takes;
       - it is quiet unless a step fails or it is told to be verbose, on both machines;
       - the relay stops if a setting is missing or wrong, or its firewall can't be loaded, but starts without alerts;
       - Caddy and bfren/caddy-proxy reach the app, which refuses a user name that a browser sent, or that anything sent
@@ -434,7 +436,7 @@ echo '== plain http'
 sed -i 's|^NTFY_TOKEN=.*|NTFY_TOKEN=x|' /data/named/.env
 docker run --rm -v /data/named:/rivendell $setupImage check 2>&1 || true
 docker run --rm -v /data/named:/rivendell $setupImage backup 2>&1 || echo 'backup refused'
-[ -e /data/named/backups ] || echo 'no backups'
+ls /data/named/v/backup 2>/dev/null | grep -q . || echo 'no backups'
 echo '# mine' >> /data/named/docker-compose.yml
 docker run --rm -v /data/named:/rivendell $setupImage upgrade 2>&1 || echo 'upgrade refused'
 tail -n 1 /data/named/docker-compose.yml
@@ -480,7 +482,7 @@ echo '== plain http'
 sed -i -e 's|^NTFY_URL=.*|NTFY_URL=HTTP://ntfy.invalid/x|' -e 's/^NTFY_ALLOW_HTTP=.*/NTFY_ALLOW_HTTP=1/' /data/quiet/.env
 `$quiet check 2>&1
 `$quiet backup 2>&1 || echo 'backup refused'
-[ -e /data/quiet/backups ] || echo 'no backups'
+ls /data/quiet/v/backup 2>/dev/null | grep -q . || echo 'no backups'
 echo '# mine' >> /data/quiet/docker-compose.yml
 `$quiet upgrade 2>&1 || echo 'upgrade refused'
 tail -n 1 /data/quiet/docker-compose.yml
@@ -745,8 +747,9 @@ rm docker-compose.override.yml
 cd /data/rivendell
 printf 'services:\n  ${service}:\n    environment:\n      - $setting=true\n' > docker-compose.override.yml
 sed -i 's/^NTFY_ALLOW_HTTP=.*/NTFY_ALLOW_HTTP=false/' .env
+ls -A v/backup | wc -l
 $running; ./rv upgrade $version --remote-upgraded 2>&1 || true; $running
-ls -A
+ls -A v/backup | wc -l
 sed -i 's/^NTFY_ALLOW_HTTP=.*/NTFY_ALLOW_HTTP=true/' .env
 rm docker-compose.override.yml
 "@
@@ -756,7 +759,7 @@ rm docker-compose.override.yml
             $told -match './rv alerts' -and $told -match 'NTFY_ALLOW_HTTP=true') $told
         Assert-That 'and the old version is started again, with nothing changed' `
             ($told -match '(?m)^Starting Rivendell again\.\.\. done$' -and $told -match 'nothing has been changed' -and
-            $told -notmatch '(?m)^backups$' -and $sums.Count -eq 2 -and $sums[0] -eq $sums[1]) $told
+            @([regex]::Matches($told, '(?m)^\s*\d+$') | ForEach-Object { $_.Value.Trim() } | Select-Object -Unique).Count -eq 1 -and $sums.Count -eq 2 -and $sums[0] -eq $sums[1]) $told
     }
     foreach ($name in 'remote', 'home') {
         # the images are there already, so it uses those and not published ones
@@ -764,14 +767,60 @@ rm docker-compose.override.yml
         $told = Invoke-In "check-$name" "$mine; ./rv upgrade $version --remote-upgraded --verbose 2>&1 || true"
         Assert-That "$name shows everything if it is asked to" `
             ($told -cmatch 'Container rivendell' -and $told -cmatch '(?m)^-# mine') $told
-        $told = Invoke-In "check-$name" "$mine; ./rv upgrade $version --remote-upgraded 2>&1 || true; ls -A backups/*"
+        $told = Invoke-In "check-$name" "$mine; ./rv upgrade $version --remote-upgraded 2>&1 || true; ls -A v/backup/*"
         $missing = 'Stopping Rivendell', 'Backing up', 'Replacing the files', "Starting $version" |
             Where-Object { $told -notmatch "(?m)^$([regex]::Escape($_))\.\.\. done$" }
         Assert-That "but $name is quiet otherwise, with a line for each step" ($told -cnotmatch $loud -and -not $missing) $told
         Assert-That 'and says what to do about changes to docker-compose.yml' ($told -match 'put them in docker-compose.override.yml') $told
         Assert-That "$name can be upgraded with one command" ($told -match 'the tunnel is up' -and $told -notmatch "didn't start|couldn't") $told
-        Assert-That 'and is backed up first' ($told -match 'Backed up to backups/' -and $told -match '(?m)^v$' -and $told -match '(?m)^\.env$') $told
+        Assert-That 'and is backed up first' ($told -match 'Backed up as \d' -and $told -match '(?m)^v$' -and $told -match '(?m)^\.env$') $told
     }
+    Write-Host '== Backing up and restoring' -ForegroundColor Cyan
+    $told = Invoke-In 'check-home' $check
+    Assert-That 'check looks at the container that makes backups' ($told -match 'backup is running') $told
+    # as the daily one does, at its time and not now
+    $told = Invoke-In 'check-home' @'
+cd /data/rivendell
+# old ones, to make 8 with the new one. The newest 7 are kept however old they are, so only the oldest goes
+real=$(ls v/backup | grep -c '^20')
+mkdir -m 700 v/backup/2020-01-01-2300 v/backup/mine
+for n in $(seq 1 $((6 - real))); do mkdir -m 700 v/backup/2021-01-0$n-2300; done
+mkdir v/extra && touch v/extra/file # someone's own, which must not stop a restore
+docker compose exec -T backup sh -c '
+    grep "setup.nu backup" /etc/crontabs/root
+    $(sed -n "s|^0 23 \* \* \* \(.*\) > /proc.*|\1|p" /etc/crontabs/root)' < /dev/null 2>&1
+ls -l v/backup
+docker compose exec -T -u www app ls /backup/mine < /dev/null 2>&1 || echo 'the app is refused'
+'@
+    Assert-That 'the daily container makes a backup, and deletes only old ones' `
+        ($told -match '0 23 \* \* \*' -and $told -match 'Backed up as \d' -and $told -notmatch '2020-01-01' -and $told -match ' 2021-01-01-2300' -and $told -match ' mine') $told
+    Assert-That 'and only root can open one' ($told -match 'the app is refused' -and $told -notmatch '(?m)^d.{3}(?!------).* 20\d\d-\d\d-\d\d-\d{4}') $told
+    $name = [regex]::Match($told, 'Backed up as (\S+)\. ').Groups[1].Value
+    $page = [Net.WebUtility]::HtmlDecode((Invoke-WebRequest "$base/backups" -Headers $user).Content)
+    Assert-That 'and the app shows the command that restores it' ($page -match "data-copy=""\./rv restore $name""") $page
+
+    # a record that the backup doesn't have, which the provider must lose again
+    Send-Form '/zones/1/records/new' @{ type = 'A'; name = 'later'; data = '192.0.2.9'; ttl = '300' } | Out-Null
+    Wait-For 'the provider has a record from after the backup' 'check-provider' "dig +short @$provider later.example.com" '192.0.2.9' 60
+    $told = Invoke-In 'check-home' @"
+cd /data/rivendell
+echo 'services: {}' > docker-compose.override.yml
+sed -i 's/^NTFY_TOKEN=.*/NTFY_TOKEN=lost/' .env
+stat -c 'mode %a %u' . > /tmp/before
+./rv restore 2020-01-01-2300 2>&1 || echo refused
+./rv restore $name 2>&1 || true
+stat -c 'mode %a %u' . | cmp - /tmp/before && echo 'folder is the same'
+ls -A; grep ^NTFY_TOKEN= .env
+"@
+    $missing = 'Stopping Rivendell', 'Backing up what is there now', "Restoring $name", 'Starting Rivendell' |
+        Where-Object { $told -notmatch "(?m)^$([regex]::Escape($_))\.\.\. done$" }
+    Assert-That 'a backup that is not there changes nothing' ($told -match 'There is no backup called 2020-01-01-2300' -and $told -match '(?m)^refused$') $told
+    Assert-That 'a backup is restored with one command' (-not $missing -and $told -match 'the tunnel is up') $told
+    Assert-That 'with the settings, and without what was not there then' `
+        ($told -match 'NTFY_TOKEN=check-token' -and $told -notmatch '(?m)^docker-compose.override.yml$' -and $told -match 'folder is the same') $told
+    Wait-For 'the provider takes the restored records' 'check-provider' `
+        "dig +short @$provider www.example.com; dig @$provider later.example.com | grep -o NXDOMAIN" "192\.0\.2\.1\s+NXDOMAIN" 180
+
     # home is started only once the remote waits for it, as when someone upgrades one and then the other (#116). The relay
     # forgets what it has told ntfy when it restarts, so ntfy must too, or they would never agree below
     Invoke-In 'check-remote' 'cd /data/rivendell && docker compose stop' | Out-Null

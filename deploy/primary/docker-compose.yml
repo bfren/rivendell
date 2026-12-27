@@ -44,6 +44,7 @@ services:
       - ./v/bind:/var/lib/rivendell/bind
       - ./v/keys/rndc.key:/etc/bind/rndc.key:ro
       - ./v/keys:/etc/bind/keys:ro # keys made before Rivendell made them itself, which it reads when it starts (#69)
+      - ./v/backup:/backup:ro # it lists their names. Only root can open one
     restart: unless-stopped
 
   bind:
@@ -60,6 +61,16 @@ services:
       - ./v/keys:/etc/bind/keys:ro
       - ./v/named:/var/lib/bind
       - ./v/bind:/var/lib/rivendell/bind
+    restart: unless-stopped
+
+  backup: # does what './rv backup' does, every day at 23:00
+    image: quay.io/bfren/rivendell-setup:${RIVENDELL_VERSION:?set it in .env}
+    entrypoint: /init # the image runs one command and stops, unless it is started with its services
+    network_mode: none # it can read every key, and needs nothing from outside
+    environment:
+      - BF_TZ=${BF_TZ:-Europe/London}
+    volumes:
+      - .:/rivendell
     restart: unless-stopped
 
 networks:

@@ -394,9 +394,10 @@ Each is sent once, and another says when it is right again.
 | Home | BIND hasn't been told about a change, or hasn't loaded the latest zone file, for 10 minutes |
 | Home | A provider's nameserver hasn't answered home, about any zone, for 4 hours. Only its IPv4 addresses are looked at, because home has no IPv6 |
 | Home | None of the providers' nameservers has answered home for 4 hours, so home may be offline. This is sent in place of one for each nameserver, and also when there is only one nameserver |
+| Home | Home has had no [backup](#backups) for 36 hours |
 
 If a provider or BIND doesn't answer home, that doesn't show whether it is out of date, so no alert says that it is.
-Restarting Rivendell starts the times again, and can repeat an alert.
+Restarting Rivendell starts the times again, except for backups, and can repeat an alert.
 
 While none of the nameservers answers, nothing is known about any one of them. So a nameserver that still doesn't answer
 once others do gets its own alert 4 hours after that. If home is offline, its alert can't reach ntfy either: it is sent
@@ -426,22 +427,47 @@ stops on.
 
 ## Backups
 
-Back up `v/data` at home, which has the database. Stop Rivendell while you copy it, because a copy of a database in use
-may be damaged. Your providers go on answering meanwhile. In Rivendell's folder, with your own place for the copy, which
-gets a new folder each time:
+Home backs itself up every day at 23:00 and before each upgrade, and keeps each backup for 28 days. A backup is complete:
+the database, `.env`, every key, and the Compose, BIND, firewall and tunnel files. Rivendell goes on running meanwhile.
 
-```sh
-docker compose stop
-sudo cp -a v/data "/path/to/your/backups/$(date +%F-%H%M)"
-docker compose up -d --wait
-```
+- **To make one now:** `./rv backup`, in Rivendell's folder.
+- **To see them:** open **Backups** in Rivendell, which has the command to restore each.
+- **To restore one:** `./rv restore 2026-12-26-2300`, with the name of yours.
 
-`v/bind` is written again from the database. The other keys, and the ntfy token on the remote, can be made again if they
-are lost. Rivendell can't sign zones with DNSSEC yet ([#122](https://github.com/bfren/rivendell/issues/122)). Once it
-can, back up `v/named/keys` as well, because the keys of a signed zone can't be made again.
+The time is in the time zone `BF_TZ` in `.env`. To keep backups for longer or shorter, set `BACKUP_KEEP_FOR` there, such as
+`14day`. The newest 7 are always kept, however old they are.
 
-The database holds the secret of each zone's keys, so keep its backups as safe as a password. Someone with a secret
-who also controls the remote could give that provider false records for the zone.
+`./rv restore` stops Rivendell, backs up what is there now, puts everything back and starts it again. Changes made since
+then are lost, but are in the backup that it has just made. If you changed a zone's key at a provider since then, enter the
+restored one there: the zone's settings show it.
+
+### Keep a copy somewhere else
+
+Backups go in `v/backup`, on the same disk as Rivendell, so **losing the disk loses them too**. Copy them to another
+disk or machine, with `sudo`, because only root can open them. A backup of the whole server does that.
+
+Keep them as safe as a password. They hold every key, and someone with a zone's key who also controls the remote could
+give that provider false records.
+
+### Restore onto a new machine
+
+1. Install Docker, make a folder for Rivendell, as in [step 2](#step-2-make-the-files), and go to it.
+2. With your own name and place for the backup:
+
+   ```sh
+   name=2026-12-26-2300
+   sudo mkdir -p v/backup
+   sudo cp -a "/path/to/your/copies/$name" v/backup/
+   sudo cp -a "v/backup/$name/.env" "v/backup/$name/rv" "v/backup/$name/docker-compose.yml" .
+   sudo ./rv restore "$name"
+   ```
+3. [Connect the proxy](#step-4-connect-the-proxy-to-rivendell) again, if it is new too.
+
+### The remote
+
+It has no daily backup, because it holds no DNS data, only its tunnel key and settings. `./rv upgrade` backs it up first,
+and `./rv backup` and `./rv restore` work there too, but Rivendell's page lists only home's. If you lose the machine, set
+up a new one with [steps 1 to 3](#step-1-get-these-ready).
 
 ## Moving a domain that is in use
 
@@ -525,21 +551,16 @@ shows that, and what is different in the files.
 
 ### Going back
 
-Each upgrade puts a copy of `v`, `.env` and the other files in `backups`, in a folder with the date and the old version in
-its name. A new version can change the database, so go back to all of it, and not only the old images. With the name of
-yours:
+Each upgrade makes a [backup](#backups) first, and says what it is called. To go back to the old version, restore it:
 
 ```sh
-docker compose down
-sudo mv v v.failed
-sudo cp -a backups/2026-01-31-120000-0.4.0/. .
-docker compose up -d --wait
+./rv restore 2026-12-26-2200
 ```
 
-Changes made in Rivendell since then are lost.
+That puts back everything, because a new version can change the database. Changes made since then are lost.
 
-The backups have your keys in them, and only root can read them. Delete old ones when you no longer need them. They are on
-the same disk, so they don't replace those in [Backups](#backups).
+Upgrades to 0.9.0 and earlier put a copy in `backups` instead. `./rv restore` can't use those, and nothing deletes them.
+Remove them with `sudo` once you no longer need them, because they have your keys in them.
 
 ### Keys from earlier versions
 
