@@ -63,7 +63,7 @@ flowchart TB
         relay[Relay]
     end
     bind <-->|WireGuard| relay
-    relay <-->|copies of your records| providers[DNS providers]
+    relay <-->|copies of your records| providers["Nameserver providers<br>for your domains"]
     world([Everyone else]) -->|DNS queries| providers
 ```
 
