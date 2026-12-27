@@ -52,6 +52,7 @@ dotnet test --solution Rivendell.slnx
 ./scripts/run.ps1                               # the app at http://127.0.0.1:8099, in a container with BIND's tools
 ./scripts/aot-check.ps1                         # tests + Alpine Native AOT build + smoke test (linux/amd64)
 ./scripts/aot-check.ps1 -Platform linux/arm64   # run on an arm64 machine; emulated AOT builds are unreliable
+./scripts/setup-check.ps1                       # the setup image and ./rv, with a pretend Docker; takes seconds
 ./scripts/deploy-check.ps1                      # both ends of the tunnel from deploy/, with a pretend provider
 ```
 
