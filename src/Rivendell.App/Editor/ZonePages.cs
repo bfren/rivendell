@@ -259,14 +259,14 @@ public static class ZonePages
 	}
 
 	private static IEnumerable<(string Type, RecordRow Row)> Nameservers(Zone zone) =>
-		from provider in zone.Providers.Select(x => x.Provider)
-		from name in provider.NsNames
+		from chosen in zone.Providers
+		from name in chosen.Nameservers
 		select ("NS", new RecordRow(
 			OwnerName.Apex.Value,
 			Display(zone.Name),
 			Form.Duration(ZoneFile.ApexNsTtl),
 			name.Value,
-			$"From {provider.Name}",
+			$"From {chosen.Provider.Name}",
 			Ddns: false,
 			Actions: M.None));
 

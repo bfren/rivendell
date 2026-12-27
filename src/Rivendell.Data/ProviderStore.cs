@@ -121,13 +121,16 @@ public static class ProviderStore
 		CancellationToken ct) =>
 		Sql.TryAsync(() => tx.QueryAsync(
 			$"""
-			SELECT {Columns}, zp.tsig_key, zp.tsig_secret
+			SELECT {Columns}, zp.tsig_key, zp.tsig_secret, zp.omitted_ns
 			FROM provider p
 			JOIN zone_provider zp ON zp.provider_id = p.id
 			WHERE zp.zone_id = $zone_id
 			ORDER BY zp.position
 			""",
-			row => Map(row).Map(x => new ZoneProvider(x, new(row.GetString(8), M.Wrap(row.GetText(9))))),
+			row =>
+				from provider in Map(row)
+				from omitted in FromJson(row.GetString(10), DomainName.Parse)
+				select new ZoneProvider(provider, new(row.GetString(8), M.Wrap(row.GetText(9)))) { Omitted = omitted },
 			ct,
 			("$zone_id", zoneId)));
 
@@ -173,7 +176,13 @@ public static class ProviderStore
 	private static Result<IPAddress> Address(string text) =>
 		R.Parse<IPAddress>(text, CultureInfo.InvariantCulture);
 
-	private static string ToJson<T>(ImmutableArray<T> items)
+	/// <summary>
+	/// Return a list as its column holds it.
+	/// </summary>
+	/// <typeparam name="T">The type of an item.</typeparam>
+	/// <param name="items">The items.</param>
+	/// <returns>A JSON array of the text of each.</returns>
+	internal static string ToJson<T>(ImmutableArray<T> items)
 		where T : class =>
 		JsonSerializer.Serialize([.. items.Select(x => $"{x}")], Json.Default.StringArray);
 

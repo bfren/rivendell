@@ -632,6 +632,153 @@ public class EditorTests
 			Assert.Empty((await fixture.Editor.Zones(Ct)).AssertOk());
 		}
 
+		// some registrars list only a few, and the NS records must match what they list (#249)
+		[Fact]
+		public async Task Nameservers_That_Are_Unticked_Are_Not_Published_Or_Expected_At_The_Registrar()
+		{
+			// Arrange
+			using var fixture = await PublishFixture.CreateAsync();
+			var zone = await AddWithKeyAsync(fixture);
+			var (first, second) = (Hetzner.NsNames[0], Hetzner.NsNames[1]);
+			var before = (await ZoneForms.SettingsAsync(zone.Id, fixture.Editor, Ct)).AssertOk().Form;
+
+			// Act
+			var saved = await ZoneForms.SaveSettingsAsync(
+				zone.Id, Filled(before, $"nameservers={second}"), fixture.Editor, Ct);
+			var after = await fixture.LoadAsync(zone.Id);
+			fixture.Seen = new Observation(
+				after.Serial,
+				M.Wrap(after.Serial),
+				ImmutableDictionary<IPAddress, Result<Maybe<uint>>>.Empty,
+				ImmutableArray.Create(second),
+				DateTimeOffset.UnixEpoch);
+			var settings = (await ZoneForms.SettingsAsync(zone.Id, fixture.Editor, Ct)).AssertOk();
+			var page = (await ZonePages.ViewAsync(zone.Id, fixture.Editor, Ct)).AssertOk();
+
+			// Assert
+			Url(saved);
+			Assert.Equal([true, true], Ticks(before));
+			Assert.Equal([false, true], Ticks(settings.Form));
+			Assert.Equal(zone.Serial + 1, after.Serial);
+			Assert.DoesNotContain(first.Value, fixture.ZoneText());
+			Assert.Contains($"IN SOA {second} ", fixture.ZoneText());
+			Assert.Equal([second.Value], page.Groups.Single(x => x.Type == "NS").Rows.Select(x => x.Data));
+			Assert.Equal("✓", page.Status.Rows.Single(x => x.Name == "Registrar").Pill.Text);
+			Assert.DoesNotContain(page.Notices, x => x.Label.StartsWith("The registrar", StringComparison.Ordinal));
+			Assert.Equal(
+				[ZonePages.Display(second)],
+				settings.Setups[0].Steps
+					.SelectMany(x => x.Values)
+					.Where(x => x.Label == "Nameserver")
+					.Select(x => x.Value));
+		}
+
+		[Fact]
+		public async Task Unticked_Nameservers_Stay_So_And_New_Ones_Start_Ticked()
+		{
+			// Arrange
+			using var fixture = await PublishFixture.CreateAsync();
+			var zone = await fixture.AddAsync();
+			var hetzner = zone.Providers[0].Provider;
+			var form = (await ZoneForms.SettingsAsync(zone.Id, fixture.Editor, Ct)).AssertOk().Form;
+			await ProviderPages.AddAsync(ProviderValues("1984", "ns0.1984.is"), fixture.Editor);
+			var other = (await fixture.Editor.Providers(Ct)).AssertOk().Single(x => x.Id != hetzner.Id);
+
+			// Act: a new provider, a new key and a new nameserver
+			Url(await ZoneForms.SaveSettingsAsync(
+				zone.Id,
+				Filled(form, $"providers={hetzner.Id},{other.Id}|nameservers={hetzner.NsNames[1]}"),
+				fixture.Editor,
+				Ct));
+			Url(await ProviderSetups.SaveKeyAsync(zone.Id, hetzner.Id, FormValues.Empty, fixture.Editor, Ct));
+			(await fixture.PublishAsync(new EditProvider(
+				hetzner.Id, x => x with { NsNames = [.. x.NsNames, Name("ns9.example.net")] }))).AssertOk();
+
+			// Assert
+			Assert.Equal(
+				[hetzner.NsNames[1], Name("ns9.example.net"), Name("ns0.1984.is")],
+				ZoneFile.Nameservers(await fixture.LoadAsync(zone.Id)));
+		}
+
+		// nobody unticked one that the form didn't show, so it must not be taken out of the zone (#249)
+		[Fact]
+		public async Task Nameservers_That_The_Form_Did_Not_Show_Are_Left_As_They_Were()
+		{
+			// Arrange
+			using var fixture = await PublishFixture.CreateAsync();
+			var zone = await fixture.AddAsync();
+			var hetzner = zone.Providers[0].Provider;
+			await ProviderPages.AddAsync(ProviderValues("1984", "ns0.1984.is"), fixture.Editor);
+			var other = (await fixture.Editor.Providers(Ct)).AssertOk().Single(x => x.Id != hetzner.Id);
+			var form = (await ZoneForms.SettingsAsync(zone.Id, fixture.Editor, Ct)).AssertOk().Form;
+			var sent = Filled(form, $"providers={hetzner.Id},{other.Id}|nameservers={hetzner.NsNames[1]}");
+			Url(await ZoneForms.SaveSettingsAsync(zone.Id, sent, fixture.Editor, Ct));
+			(await fixture.PublishAsync(new EditProvider(
+				hetzner.Id, x => x with { NsNames = [.. x.NsNames, Name("ns9.example.net")] }))).AssertOk();
+
+			// Act: the same form again, which was made before there was a second provider or a third nameserver
+			var refused = Refused(await ZoneForms.SaveSettingsAsync(
+				zone.Id, sent.With(Values("refresh=soon")), fixture.Editor, Ct));
+			Url(await ZoneForms.SaveSettingsAsync(zone.Id, sent, fixture.Editor, Ct));
+
+			// Assert
+			Assert.Equal([false, true, true, true], Ticks(refused));
+			Assert.Equal(
+				[hetzner.NsNames[1], Name("ns9.example.net"), Name("ns0.1984.is")],
+				ZoneFile.Nameservers(await fixture.LoadAsync(zone.Id)));
+		}
+
+		[Fact]
+		public async Task Each_Nameserver_Says_Which_Providers_It_Belongs_To()
+		{
+			// Arrange
+			using var fixture = await PublishFixture.CreateAsync();
+			var zone = await fixture.AddAsync();
+			await ProviderPages.AddAsync(ProviderValues("1984", "ns1.first-ns.de"), fixture.Editor);
+			var ids = string.Join(',', (await fixture.Editor.Providers(Ct)).AssertOk().Select(x => x.Id));
+			var form = (await ZoneForms.SettingsAsync(zone.Id, fixture.Editor, Ct)).AssertOk().Form;
+			Url(await ZoneForms.SaveSettingsAsync(zone.Id, Filled(form, $"providers={ids}"), fixture.Editor, Ct));
+
+			// Act
+			var settings = (await ZoneForms.SettingsAsync(zone.Id, fixture.Editor, Ct)).AssertOk().Form;
+
+			// Assert
+			Assert.Equal(
+				["ns1.first-ns.de (Hetzner, 1984)", "robotns2.second-ns.de (Hetzner)"],
+				settings.Fields.Single(x => x.Key == "nameservers").Choices.Select(x => x.Label));
+		}
+
+		[Fact]
+		public async Task A_Provider_With_No_Nameserver_Ticked_Has_No_Step_For_The_Registrar()
+		{
+			// Arrange
+			using var fixture = await PublishFixture.CreateAsync();
+			var zone = await AddWithKeyAsync(fixture);
+			await ProviderPages.AddAsync(ProviderValues("1984", "ns0.1984.is"), fixture.Editor);
+			var ids = string.Join(',', (await fixture.Editor.Providers(Ct)).AssertOk().Select(x => x.Id));
+			var form = (await ZoneForms.SettingsAsync(zone.Id, fixture.Editor, Ct)).AssertOk().Form;
+			Url(await ZoneForms.SaveSettingsAsync(zone.Id, Filled(form, $"providers={ids}"), fixture.Editor, Ct));
+
+			// Act
+			Url(await ZoneForms.SaveSettingsAsync(
+				zone.Id, Filled(form, $"providers={ids}|nameservers=ns0.1984.is."), fixture.Editor, Ct));
+			var setups = (await ZoneForms.SettingsAsync(zone.Id, fixture.Editor, Ct)).AssertOk().Setups;
+
+			// Assert
+			Assert.Equal(
+				[false, true],
+				setups.Select(x => x.Steps.Any(s => s.Values.Any(v => v.Label == "Nameserver"))));
+		}
+
+		// the example zone's key has a name that Hetzner wouldn't give it, so its steps would say only to make another
+		private static async Task<Zone> AddWithKeyAsync(PublishFixture fixture)
+		{
+			var zone = await fixture.AddAsync();
+			Url(await ProviderSetups.SaveKeyAsync(
+				zone.Id, zone.Providers[0].Provider.Id, FormValues.Empty, fixture.Editor, Ct));
+			return await fixture.LoadAsync(zone.Id);
+		}
+
 		[Fact]
 		public async Task Settings_That_Are_Refused_Are_Reported_Beside_Their_Fields()
 		{
@@ -646,7 +793,11 @@ public class EditorTests
 			var invalid = await ZoneForms.SaveSettingsAsync(
 				zone.Id, Filled(form, "providers=|refresh=1|expire=1"), fixture.Editor, Ct);
 
+			var bare = await ZoneForms.SaveSettingsAsync(
+				zone.Id, Filled(form, "nameservers="), fixture.Editor, Ct);
+
 			// Assert
+			Assert.Equal(["nameservers"], Wrong(bare));
 			Assert.Equal(["contact", "retry"], Wrong(unreadable));
 			Assert.Equal(["providers", "refresh", "expire"], Wrong(invalid));
 			Assert.Single(Assert.IsType<Again<SettingsPage>>(invalid.AssertOk()).Page.Setups); // as saved, not as typed
@@ -1541,6 +1692,9 @@ public class EditorTests
 				: x.Value);
 		return new(changes.Length == 0 ? sent : sent.SetItems(Values(changes).Values));
 	}
+
+	private static IEnumerable<bool> Ticks(FormModel form) =>
+		form.Fields.Single(x => x.Key == "nameservers").Choices.Select(x => x.Selected);
 
 	private static FormModel Open(Result<ZonePage> result)
 	{

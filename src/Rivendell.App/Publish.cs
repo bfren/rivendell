@@ -366,14 +366,14 @@ public static class Publish
 		};
 
 	/// <summary>
-	/// Check that every zone would still have a provider with a nameserver if one were deleted.
+	/// Check that every zone would still have a nameserver to publish if one were deleted.
 	/// </summary>
 	/// <param name="provider">The provider to delete.</param>
 	/// <param name="providers">Every provider.</param>
 	/// <param name="zones">Every zone.</param>
 	/// <returns>
-	/// True, or a failure if it is the only provider, or the only one with a nameserver of the zones that the failure
-	/// names.
+	/// True, or a failure if it is the only provider, or the only one with a nameserver to publish of the zones
+	/// that the failure names.
 	/// </returns>
 	internal static Result<bool> CheckDeletion(
 		Provider provider,
@@ -389,14 +389,15 @@ public static class Publish
 
 		var stranded = zones
 			.Where(zone => zone.Providers.Any(x => x.Provider.Id == provider.Id)
-				&& !zone.Providers.Any(x => x.Provider.Id != provider.Id && x.Provider.NsNames.Length > 0))
+				&& !zone.Providers.Any(x => x.Provider.Id != provider.Id && x.Nameservers.Length > 0))
 			.Select(x => ZonePages.Display(x.Name))
 			.ToArray();
 		return stranded.Length == 0
 			? R.True
 			: R.Fail(
 				"{Provider} can't be deleted, because these zones have no other provider with a nameserver: " +
-				"{Zones}. In the settings of each one, choose another provider and set it up.",
+				"{Zones}. In the settings of each one, choose another provider and set it up, or tick a nameserver " +
+				"of another that it has.",
 				provider.Name,
 				string.Join(", ", stranded))
 				.WithKind(FailureKind.Invalid);
@@ -446,7 +447,7 @@ public static class Publish
 		(!provider.SupportsTsig ? TsigKey.NotMade
 			: chosen.Key == TsigKey.NotMade ? deps.MakeKey(provider.Kind, zone)
 			: chosen.Key)
-		.Map(key => new ZoneProvider(provider, key));
+		.Map(key => chosen with { Provider = provider, Key = key });
 
 	// each zone that uses the provider, as it was and with the provider's new details
 	private static Result<ImmutableArray<(Maybe<Zone> Old, Zone New)>> Using(

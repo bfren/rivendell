@@ -155,7 +155,7 @@ public static class ProviderSetups
 		Maybe<string> notice = problem is Some<string> ? $"{provider.Name} needs setting up:"
 			: refused is Some<TransferEntry> ? $"Home refused {provider.Name}:"
 			: Unserved(provider, seen) is Some<string>(var unserved) ? unserved
-			: Unlisted(provider, seen);
+			: Unlisted(chosen, seen);
 		return new(
 			string.Create(CultureInfo.InvariantCulture, $"provider-{provider.Id}"),
 			provider.Name,
@@ -168,7 +168,7 @@ public static class ProviderSetups
 					fFail: f => M.Wrap($"BIND's log can't be read, so a refusal would not be shown here. {f}"),
 					fOk: _ => refused.Map(x => Explain(x, provider, shared))),
 			problem.Match(
-				fNone: () => Steps(zone, provider, key.Name, key.Secret.UnwrapOr(""), primary),
+				fNone: () => Steps(zone, chosen, primary),
 				fSome: text => [new(text, [])]),
 			provider.SupportsTsig ? new PageLink("Make a new key", Links.ZoneKey(zone.Id, provider.Id)) : M.None);
 	}
@@ -237,14 +237,15 @@ public static class ProviderSetups
 	// it is never asked for a zone that it doesn't have (#112)
 	private static ImmutableArray<SetupStep> Steps(
 		Zone zone,
-		Provider provider,
-		string keyName,
-		string secret,
+		ZoneProvider chosen,
 		Maybe<IPAddress> primary)
 	{
+		var (provider, (keyName, storedSecret)) = chosen;
+		var secret = storedSecret.UnwrapOr("");
 		var name = ZonePages.Display(zone.Name);
 		var listedFirst = provider.Kind == ProviderKind.HurricaneElectric;
-		ImmutableArray<SetupStep> registrar = [AtRegistrar(provider, listedFirst)];
+		ImmutableArray<SetupStep> registrar =
+			chosen.Nameservers.IsEmpty ? [] : [AtRegistrar(chosen, listedFirst)];
 		var keyNamed = new SetupValue("TSIG key name", keyName);
 		var algorithm = new SetupValue("TSIG algorithm", "hmac-sha256");
 		// in the order of the provider's own form, and with its words (#191)
@@ -287,23 +288,23 @@ public static class ProviderSetups
 		];
 	}
 
-	private static SetupStep AtRegistrar(Provider provider, bool listedFirst) =>
+	private static SetupStep AtRegistrar(ZoneProvider chosen, bool listedFirst) =>
 		new(
 			listedFirst
 				? "If the domain has a DS record at your registrar, remove it first and wait for it to age " +
 					"out, which can take a day or two. If it is in use, get another provider green and listed " +
-					$"there before this one. Then add these nameservers there, because {provider.Name} refuses a " +
-					"zone until they are listed. They can't answer for it until the next step is done, so do that " +
-					"as soon as Registrar, under Status on the zone's page, no longer says to add them. If the " +
-					$"zone is still refused, the change may not have reached {provider.Name} yet, so wait and try " +
-					"again."
+					$"there before this one. Then add these nameservers there, because {chosen.Provider.Name} " +
+					"refuses a zone until they are listed. They can't answer for it until the next step is done, so " +
+					"do that as soon as Registrar, under Status on the zone's page, no longer says to add them. If " +
+					$"the zone is still refused, the change may not have reached {chosen.Provider.Name} yet, so wait " +
+					"and try again."
 				: "If the domain has a DS record at your registrar, remove it first and wait for it to age " +
 					"out, which can take a day or two. If it is in use, check that every record is in Rivendell. " +
 					"Once the provider's nameservers are green, add these at your registrar, and remove the old " +
 					"host's. Registrar, under Status on the zone's page, says what is left to do. If it lists " +
 					"another provider's nameservers too, leave those until the steps for that provider say to add " +
 					"them.",
-			[.. provider.NsNames.Select(x => new SetupValue("Nameserver", ZonePages.Display(x)))]);
+			[.. chosen.Nameservers.Select(x => new SetupValue("Nameserver", ZonePages.Display(x)))]);
 
 	/// <summary>
 	/// Return the addresses that the relay must let in for a provider.
@@ -355,9 +356,9 @@ public static class ProviderSetups
 
 	// listing them is the last step, so the steps stay open for it (#112). If the registrar couldn't be checked, they
 	// may have been listed long ago
-	private static Maybe<string> Unlisted(Provider provider, Maybe<Observation> seen) =>
-		seen.IsSomeAnd(x => x.Registrar.IsOkAnd(listed => provider.NsNames.Except(listed).Any()))
-			? $"The registrar doesn't list all of {provider.Name}'s nameservers yet:"
+	private static Maybe<string> Unlisted(ZoneProvider chosen, Maybe<Observation> seen) =>
+		seen.IsSomeAnd(x => x.Registrar.IsOkAnd(listed => chosen.Nameservers.Except(listed).Any()))
+			? $"The registrar doesn't list all of {chosen.Provider.Name}'s nameservers yet:"
 			: M.None;
 
 	// one address is enough, because the provider copies the zone once and then shares it out. What was seen before the

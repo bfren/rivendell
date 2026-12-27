@@ -63,7 +63,7 @@ public static class ProblemField
 	/// <summary>The zone's providers.</summary>
 	public const string Providers = "providers";
 
-	/// <summary>The names of a provider's nameservers.</summary>
+	/// <summary>The names of a provider's nameservers, or those that a zone publishes.</summary>
 	public const string Nameservers = "nameservers";
 
 	/// <summary>The addresses of a provider's nameservers.</summary>

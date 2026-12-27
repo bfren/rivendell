@@ -87,6 +87,20 @@ public class ZoneStoreTests
 	}
 
 	[Fact]
+	public async Task The_Nameservers_That_A_Zone_Leaves_Out_Round_Trip()
+	{
+		using var db = await TestDb.CreateAsync();
+		var omitted = Hetzner.NsNames[..1];
+
+		var saved = await db.AddAsync(
+			With() with { Providers = [Use(Hetzner) with { Omitted = omitted }, Use(FreeDns)] });
+		var loaded = await db.LoadAsync(saved.Id);
+
+		Assert.Equal(omitted, loaded.Providers[0].Omitted);
+		Assert.Empty(loaded.Providers[1].Omitted);
+	}
+
+	[Fact]
 	public async Task Each_Zone_Has_Its_Own_Key_At_The_Same_Provider()
 	{
 		// Arrange

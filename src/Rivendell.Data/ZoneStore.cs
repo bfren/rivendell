@@ -167,19 +167,20 @@ public static class ZoneStore
 		CancellationToken ct)
 	{
 		await tx.ExecuteAsync("DELETE FROM zone_provider WHERE zone_id = $zone_id", ct, ("$zone_id", zoneId));
-		foreach (var (position, (provider, key)) in providers.Index())
+		foreach (var (position, chosen) in providers.Index())
 		{
 			await tx.ExecuteAsync(
 				"""
-				INSERT INTO zone_provider (zone_id, provider_id, position, tsig_key, tsig_secret)
-				VALUES ($zone_id, $provider_id, $position, $tsig_key, $tsig_secret)
+				INSERT INTO zone_provider (zone_id, provider_id, position, tsig_key, tsig_secret, omitted_ns)
+				VALUES ($zone_id, $provider_id, $position, $tsig_key, $tsig_secret, $omitted_ns)
 				""",
 				ct,
 				("$zone_id", zoneId),
-				("$provider_id", provider.Id),
+				("$provider_id", chosen.Provider.Id),
 				("$position", position),
-				("$tsig_key", key.Name),
-				("$tsig_secret", key.Secret.OrNull()));
+				("$tsig_key", chosen.Key.Name),
+				("$tsig_secret", chosen.Key.Secret.OrNull()),
+				("$omitted_ns", ProviderStore.ToJson(chosen.Omitted)));
 		}
 
 		return R.True;
