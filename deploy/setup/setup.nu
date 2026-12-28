@@ -30,7 +30,7 @@ def main [] {
     print "  home                        make the files at home"
     print "  remote                      make the files on the remote machine"
     print "  provider hurricane          on the remote: let Hurricane Electric in"
-    print "  provider ADDRESS,ADDRESS    on the remote: let any other provider in. Hetzner is let in already"
+    print "  provider ADDRESS,ADDRESS    on the remote: let any other provider in. Hetzner is let in at first"
     print "  alerts                      change where alerts are sent, or send none"
     print "  alerts test                 send a test alert from this machine"
     print "  check                       look for anything that is wrong, and say what to do about it"
