@@ -84,7 +84,7 @@ The providers believe that their primary is the remote. Every packet they send t
 | The remote is taken over | Updates can be stopped, and the address of DDNS records chosen. At a provider without TSIG, zones can be copied and any record changed. Nothing else (see above). | Set it up again with new WireGuard keys, and check the DDNS records and what providers without TSIG serve |
 | Bad data is published | BIND's checker stops mistakes in syntax, but not in meaning | Restore an earlier version from History |
 | A provider is out of date or down | The others answer. Rivendell sends an alert if one is out of date, or a nameserver of one hasn't answered, for 4 hours | If it lasts, remove its nameservers at the registrar |
-| A provider changes the addresses it transfers from | The remote drops its transfers, and Rivendell sends an alert that it is out of date | Change the provider in Rivendell, and `SECONDARIES` on the remote |
+| A provider changes the addresses it transfers from | The remote drops its transfers, and Rivendell sends an alert that it is out of date | Change the provider in Rivendell, then do what its status page says to on the remote |
 
 ## What was left out
 

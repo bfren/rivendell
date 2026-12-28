@@ -178,7 +178,7 @@ afterwards.
 | `REMOTE_IP` | home | The remote's public IPv4 address | [These steps](#if-the-remotes-address-changes) |
 | `PROXY_SECRET` | home | What your proxy sends to show that a request came through it | [These steps](deploy/README.md#to-change-it) |
 | `RELAY_IP` | remote | The remote's own IPv4 address, which behind NAT isn't its public one | Edit `.env` |
-| `SECONDARIES` | remote | The providers' addresses that the relay lets in | `./rv provider` adds one. To remove one, edit `.env` |
+| `SECONDARIES` | remote | The providers' addresses that the relay lets in | `./rv provider` adds one. To remove one, edit `.env`. The status page in Rivendell says if they are wrong, and what to do |
 | `NTFY_URL` | both | The ntfy topic for [alerts](deploy/README.md#alerts). If empty, that machine sends none | `./rv alerts` |
 | `NTFY_TOKEN` | both | The token for that topic, which it needs | `./rv alerts` |
 | `NTFY_ALLOW_HTTP` | both | `true` allows a topic [over plain HTTP](deploy/README.md#a-topic-over-plain-http), on your own network. The default is `false` | Edit `.env` |
