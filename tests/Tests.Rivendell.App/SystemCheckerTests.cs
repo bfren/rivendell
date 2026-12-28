@@ -1,6 +1,8 @@
 // Rivendell: Unit Tests
 // Copyright (c) bfren - licensed under https://mit.bfren.dev/2026
 
+using System.Collections.Immutable;
+using System.Net;
 using Rivendell.Bind;
 using static Rivendell.App.Tests.PublishFixture;
 
@@ -13,6 +15,9 @@ public class SystemCheckerTests
 
 	private static readonly BindStatus Running =
 		new("9.20.30", Now);
+
+	private static readonly ImmutableArray<IPAddress> LetIn =
+		[IPAddress.Parse("192.0.2.1")];
 
 	[Fact]
 	public async Task When_The_Relay_Last_Answered_Is_Kept_After_It_Stops_Answering()
@@ -106,6 +111,7 @@ public class SystemCheckerTests
 		Assert.Single(log);
 		Assert.Equal(3, asked);
 		checker.Found.RemoteVersion.AssertSome().AssertFailure();
+		Assert.Equal(LetIn, checker.Found.Secondaries.AssertSome().AssertOk().AssertSome());
 		Assert.Equal(Running, checker.Found.Bind.AssertSome().AssertOk());
 		Assert.Equal(Now, checker.Found.At.AssertSome());
 		checker.Found.Relay.AssertSome();
@@ -115,6 +121,7 @@ public class SystemCheckerTests
 		new(
 			Endpoints: _ => R.Wrap("key=\t8.8.8.8:51820\n").AsTask(),
 			RemoteVersion: _ => R.Wrap(M.Wrap("0.5.0")).AsTask(),
+			Secondaries: _ => R.Wrap(M.Wrap(LetIn)).AsTask(),
 			Bind: _ => R.Wrap(Running).AsTask(),
 			Now: () => Now);
 }

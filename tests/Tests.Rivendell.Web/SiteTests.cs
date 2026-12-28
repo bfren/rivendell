@@ -479,10 +479,30 @@ public sealed class SiteTests : IAsyncLifetime
 		var page = await client.GetStringAsync("/status", Ct);
 
 		// Assert
-		string[] parts = ["Rivendell", "Remote&#x27;s version", "BIND", "Tunnel", "Home&#x27;s address", "Zones"];
+		string[] parts =
+		[
+			"Rivendell", "Remote&#x27;s version", "BIND", "Tunnel", "Home&#x27;s address", "Providers let in", "Zones",
+		];
 		Assert.Equal(parts, Regex.Matches(page, "<tr>\\s*<td[^>]*>([^<]+)</td>\\s*<td><span class=\"badge").Select(x => x.Groups[1].Value));
 		Assert.Contains("BIND has not been told yet: <a href=\"/zones/1\">example.com</a>", page);
 		Assert.Matches("<details class=\"card\">\\s*<summary[^>]*>\\s*<h2[^>]*>Technical details", page); // closed
+	}
+
+	[Fact]
+	public void What_To_Run_On_The_Remote_Can_Be_Copied_From_The_Status_Page()
+	{
+		// Arrange
+		var row = new StatusRow("Providers let in", new("!", "needs attention", ""), ["It is blocked."])
+		{
+			Steps = [new("Run this.", [new("Command", "./rv provider 192.0.2.1")])],
+		};
+
+		// Act
+		var html = Assert.IsType<HtmlReply>(
+			Reply.Html(Views.Status(new("Checked now", [row], [], new("", false, "", "")), "ben")).AssertOk()).Content!;
+
+		// Assert
+		Assert.Matches("(?s)It is blocked.*Run this.*data-copy=\"./rv provider 192.0.2.1\"", html);
 	}
 
 	// there is no topic here and no relay. A GET can come from another site, so it must not send anything

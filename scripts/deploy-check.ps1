@@ -486,6 +486,15 @@ httpd -p 80 -h /www
     Assert-That 'home is told its own address' ($address -match "\t$([regex]::Escape($homeIp)):\d+$") $address
     # these addresses are for documentation, so the app must refuse this one, but naming it proves that it asked
     Wait-For 'and the app asks for it' 'check-home' 'docker logs rivendell-app-1 2>&1' "sees home at $([regex]::Escape($homeIp))," 90
+    $letIn = Invoke-In 'check-home' "$inApp wget -T 3 -qO- http://10.18.7.1:8080/secondaries"
+    Assert-That 'home is told which addresses the relay lets in' ($letIn -match "(^|,)$([regex]::Escape($provider))(,|\s|$)") $letIn
+    $end = (Get-Date).AddSeconds(90)
+    do {
+        Start-Sleep -Seconds 2
+        $page = [Net.WebUtility]::HtmlDecode((Invoke-WebRequest "$base/status" -Headers $user).Content)
+        $seen = $page -match 'The relay lets in only the providers that zones use'
+    } while (-not $seen -and (Get-Date) -lt $end)
+    Assert-That 'and the status page says that they are right' $seen $page
     Assert-That "the remote's host can't ask for it" ((Invoke-In 'check-remote' (& $open 172.30.53.2 8080)) -eq 'closed')
     Assert-That 'and nor can a stranger' ((Invoke-In 'check-stranger' (& $open $remote 8080)) -eq 'closed')
 
