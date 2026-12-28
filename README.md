@@ -2,8 +2,14 @@
 
 Self-host your DNS safely at home, and publish it to public nameservers.
 
+[![Release](https://img.shields.io/github/v/release/bfren/rivendell?include_prereleases&label=Release)](https://github.com/bfren/rivendell/releases)
+[![Deploy check](https://github.com/bfren/rivendell/actions/workflows/deploy-check.yml/badge.svg?branch=main)](https://github.com/bfren/rivendell/actions/workflows/deploy-check.yml)
+
 [Releases](https://github.com/bfren/rivendell/releases) - [Deployment guide](deploy/README.md) -
 [Design](docs/design.md) - [Development](docs/development.md)
+
+**On this page:** [Features](#features) - [How it works](#how-it-works) - [Deploy](#deploy) - [Use](#use) -
+[Upgrade](#upgrade) - [Settings](#settings) - [Troubleshooting](#troubleshooting) - [FAQs](#faqs)
 
 ## Introduction
 
@@ -28,8 +34,10 @@ It might suit you if:
 - you have names that must follow your home's changing IP address;
 - you want a history of your DNS records, and a way to undo a mistake.
 
-It won't suit you if you need accounts or permissions for several people, or can't get a second machine with a
-public IPv4 address for the relay.
+You need a machine at home with Docker, a second machine with Docker and a public IPv4 address for the relay, and a
+domain. [Deploy](#deploy) has the details.
+
+It won't suit you if you need accounts or permissions for several people.
 
 > [!NOTE]
 > Versions before 1.0 may change without notice, so read the [release notes](https://github.com/bfren/rivendell/releases)
@@ -79,7 +87,7 @@ remote.
 
 ## Deploy
 
-You need:
+Rivendell comes as Docker images, on [quay.io](https://quay.io/repository/bfren/rivendell). You need:
 
 - **at home,** a machine with Docker, and a reverse proxy that can ask for a login:
   [bfren/caddy-proxy](https://github.com/bfren/docker-caddy-proxy) or Caddy itself;
@@ -107,6 +115,8 @@ Open Rivendell at the address that you gave it in your proxy. It calls a domain 
 2. Under **Zones**, use **Add a zone** for a new domain. For one that has records somewhere else, use **Import a zone**:
    paste its zone file, look at the preview, untick any records that you don't want, and use **Import**.
 3. On the zone's page, open **Settings**, and follow the steps there for each provider.
+
+![The steps for setting up example.com at Hetzner, each with the commands or values to copy](docs/settings.png)
 
 ### Change its records
 
@@ -138,6 +148,8 @@ passed.
 On the zone's page, open **History**. **Changes** shows what each version changed, and **Restore** puts back the records
 of an older one.
 
+![The history of example.com, with buttons to restore each version or see what it changed](docs/history.png)
+
 ### See what has happened
 
 **Activity** lists what has changed across all your zones. **Status** shows whether everything between your home and the
@@ -166,57 +178,8 @@ Your providers go on answering for your domains meanwhile. See also
 
 ## Settings
 
-Zones and providers are set up in Rivendell itself. Everything else is in `.env`, in Rivendell's folder on each machine.
-`./rv` fills it in, and an upgrade keeps your settings. If you edit it yourself, run `docker compose up -d --wait`
-afterwards.
-
-| Setting | Machine | What it is | How to change it |
-|---|---|---|---|
-| `RIVENDELL_ROLE` | both | Which machine this is: `home` or `remote` | Don't |
-| `RIVENDELL_VERSION` | both | The version of Rivendell | [`./rv upgrade VERSION`](#upgrade) |
-| `BF_BIND_VERSION` | home | The version of the BIND image | An upgrade does it |
-| `REMOTE_IP` | home | The remote's public IPv4 address | [These steps](#if-the-remotes-address-changes) |
-| `PROXY_SECRET` | home | What your proxy sends to show that a request came through it | [These steps](deploy/README.md#to-change-it) |
-| `RELAY_IP` | remote | The remote's own IPv4 address, which behind NAT isn't its public one | Edit `.env` |
-| `SECONDARIES` | remote | The providers' addresses that the relay lets in | `./rv provider` adds one. To remove one, edit `.env`. The status page in Rivendell says if they are wrong, and what to do |
-| `NTFY_URL` | both | The ntfy topic for [alerts](deploy/README.md#alerts). If empty, that machine sends none | `./rv alerts` |
-| `NTFY_TOKEN` | both | The token for that topic, which it needs | `./rv alerts` |
-| `NTFY_ALLOW_HTTP` | both | `true` allows a topic [over plain HTTP](deploy/README.md#a-topic-over-plain-http), on your own network. The default is `false` | Edit `.env` |
-| `BF_TZ` | home | The time zone of the daily backup. The default is `Europe/London` | Edit `.env` |
-| `BACKUP_KEEP_FOR` | both | How long [backups](deploy/README.md#backups) are kept, such as `14day`. The default is `28day` | Edit `.env` |
-
-Two more settings, at home, are environment variables of the app:
-
-| Variable | Default | What it is |
-|---|---|---|
-| `Rivendell__BindAlertAfter` | `00:10:00` | How long BIND can be behind before an alert is sent |
-| `Rivendell__UserHeader` | `X-authentik-username` | The header that your proxy puts the user's name in. It must replace any that a browser sends |
-
-To set one, put it in `docker-compose.override.yml`, which an upgrade never touches, then run
-`docker compose up -d --wait`:
-
-```yaml
-services:
-  app:
-    environment:
-      - Rivendell__BindAlertAfter=00:30:00
-```
-
-### If the remote's address changes
-
-1. **Home, terminal,** in Rivendell's folder: change the address in `Endpoint`, with `sudo`, in
-   `v/wg/wg-rivendell.conf`. Then run:
-
-   ```sh
-   ./rv home
-   docker compose up -d --wait
-   docker compose restart wg
-   ./rv check
-   ```
-
-2. **Rivendell, in your browser:** make a new key for each zone at Hetzner, in the zone's **Settings**, because the name
-   of the old one has the old address in it.
-3. **Each provider's website:** change the address of the primary server for each zone, and at Hetzner the key as well.
+Zones and providers are set up in Rivendell itself. The deployment guide lists
+[the other settings](deploy/README.md#settings), and says what to do [if the remote's address changes](deploy/README.md#if-the-remotes-address-changes).
 
 ## Troubleshooting
 
@@ -268,6 +231,17 @@ If none of this helps, [open an issue](https://github.com/bfren/rivendell/issues
 your keys and `.env`.
 
 ## FAQs
+
+### Why not just use my provider's control panel?
+
+If you have one provider and seldom change a record, it may be all that you need. With Rivendell, you change a record
+in one place for every provider, you can undo any change, and leaving a provider doesn't mean moving your records.
+
+### What leaves my home?
+
+Your zones' records, which are public DNS anyway, go through the remote to the providers that you choose. If you set up
+alerts, those go to ntfy. The remote also sees your home's IP address. The database, the history and your backups stay at home.
+[The design](docs/design.md#security) says what someone could do who took over the remote.
 
 ### What happens if home or the remote goes down?
 
