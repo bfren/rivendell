@@ -4,6 +4,16 @@ All notable changes to Rivendell are listed here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+## [0.11.2] - 2026-12-28
+
+### Changed
+
+- The [settings](deploy/README.md#settings), and what to do [if the remote's address changes](deploy/README.md#if-the-remotes-address-changes), have moved from the README to the deployment guide. Both pages are easier to scan, and the README has new [FAQs](README.md#faqs), such as what leaves your home ([#259](https://github.com/bfren/rivendell/issues/259)).
+
+### Fixed
+
+- When a box for longer text, such as a TXT record's **Text**, has a mistake in it, its red X is level with the first line. Before, it was too low ([#261](https://github.com/bfren/rivendell/issues/261)).
+
 ## [0.11.1] - 2026-12-28
 
 ### Changed
@@ -274,7 +284,8 @@ The first release. Versions before 1.0 may change without notice. It runs on Mer
 - `deploy/` has the files to run the relay on galadriel, and WireGuard, BIND (`quay.io/bfren/bind:1.0`) and the app at home (#34, #36, #45). See [deploy/README.md](deploy/README.md).
 - Publishing a release builds the `rivendell`, `rivendell-relay` and `rivendell-tunnel` images for amd64 and arm64, and pushes them to Quay.io and Docker Hub. The compose files in `deploy/` use them, pinned to the version (#61).
 
-[Unreleased]: https://github.com/bfren/rivendell/compare/v0.11.1...HEAD
+[Unreleased]: https://github.com/bfren/rivendell/compare/v0.11.2...HEAD
+[0.11.2]: https://github.com/bfren/rivendell/compare/v0.11.1...v0.11.2
 [0.11.1]: https://github.com/bfren/rivendell/compare/v0.11.0...v0.11.1
 [0.11.0]: https://github.com/bfren/rivendell/compare/v0.10.1...v0.11.0
 [0.10.1]: https://github.com/bfren/rivendell/compare/v0.10.0...v0.10.1
