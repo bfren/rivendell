@@ -268,16 +268,19 @@ public class ProviderSetupTests
 	[Theory]
 	[InlineData(
 		"NineteenEightyFour",
-		"./rv provider 185.112.145.12,194.58.192.36,93.95.226.52,185.42.137.114,93.95.226.53",
-		"allow-transfer { 185.112.145.12; 194.58.192.36; 93.95.226.52; 185.42.137.114; 93.95.226.53; };",
+		"./rv provider 93.95.224.6", // not its nameservers, which don't ask for the zone (#253)
+		"allow-transfer { 93.95.224.6; };",
+		"also-notify { 93.95.224.6; };",
 		"Zone", "Primary (master)")]
 	[InlineData(
 		"Afraid", "./rv provider 69.65.50.192,69.65.50.223", "allow-transfer { 69.65.50.192; };",
+		"also-notify { 69.65.50.223; };",
 		"Zone", "Primary (master)", "Port")]
 	public async Task A_Known_Provider_Without_TSIG_Has_A_Warning_Only_When_It_Is_Added_And_No_Key(
 		string kind,
 		string command,
 		string letIn,
+		string notified,
 		params string[] labels)
 	{
 		// Arrange
@@ -301,6 +304,7 @@ public class ProviderSetupTests
 		Assert.Equal(
 			labels, Assert.Single(setup.Steps, x => x.Values.Any(v => v.Label == "Zone")).Values.Select(x => x.Label));
 		Assert.Contains(letIn, fixture.ConfText());
+		Assert.Contains(notified, fixture.ConfText());
 		Assert.DoesNotContain("key \"", fixture.ConfText());
 		key.AssertFailure().AssertKind(FailureKind.NotFound);
 		newKey.AssertFailure().AssertKind(FailureKind.NotFound);
