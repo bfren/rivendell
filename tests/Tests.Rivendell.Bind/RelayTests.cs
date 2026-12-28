@@ -1,6 +1,7 @@
 // Rivendell: Unit Tests
 // Copyright (c) bfren - licensed under https://mit.bfren.dev/2026
 
+using System.Collections.Immutable;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
@@ -115,6 +116,44 @@ public class RelayTests
 		Assert.DoesNotContain("<b>", failure.ToString());
 	}
 
+	[Fact]
+	public async Task The_Addresses_That_The_Relay_Lets_In_Are_Returned() =>
+		Assert.Equal(
+			["192.0.2.1", "198.51.100.2"],
+			(await AskSecondariesAsync("200 OK", "192.0.2.1,198.51.100.2\n"))
+				.AssertOk().AssertSome().Select(x => x.ToString()));
+
+	// this many didn't fit in the limit that was enough for the other answers
+	[Fact]
+	public async Task A_Long_List_Of_Addresses_Can_Be_Read() =>
+		Assert.Equal(
+			200,
+			(await AskSecondariesAsync("200 OK", string.Join(',', Enumerable.Repeat("198.51.100.200", 200))))
+				.AssertOk().AssertSome().Length);
+
+	[Fact]
+	public async Task A_Remote_That_Is_Too_Old_Does_Not_Say_Which_Addresses_It_Lets_In() =>
+		(await AskSecondariesAsync("404 Not Found", "192.0.2.1")).AssertOk().AssertNone();
+
+	[Theory]
+	[InlineData("")]
+	[InlineData("192.0.2.1,")]
+	[InlineData("192.0.2.1,example.net")]
+	[InlineData("192.0.2.1\nexample.net")]
+	[InlineData("192.0.2.0/24")]
+	[InlineData("2001:db8::1")]
+	[InlineData("1")]
+	[InlineData("010.0.0.1")]
+	public async Task Anything_But_IPv4_Addresses_Is_Refused_And_Not_Repeated(string body)
+	{
+		// Act
+		var failure = (await AskSecondariesAsync("200 OK", body)).AssertFailure();
+
+		// Assert
+		failure.AssertKind(FailureKind.Unexpected);
+		Assert.EndsWith("is not a list of IPv4 addresses", failure.ToString());
+	}
+
 	[Theory]
 	[InlineData("200 OK", "sent\n", RemoteTest.Sent)]
 	[InlineData("200 OK", "unset\n", RemoteTest.NotSetUp)]
@@ -150,6 +189,9 @@ public class RelayTests
 
 	private static Task<Result<string>> AskAsync(string status, string body) =>
 		AskAsync(status, body, "GET / ", Relay.EndpointsAsync);
+
+	private static Task<Result<Maybe<ImmutableArray<IPAddress>>>> AskSecondariesAsync(string status, string body) =>
+		AskAsync(status, body, "GET /secondaries ", Relay.SecondariesAsync);
 
 	private static Task<Result<Maybe<string>>> AskVersionAsync(string status, string body) =>
 		AskAsync(status, body, "GET /version ", Relay.VersionAsync);

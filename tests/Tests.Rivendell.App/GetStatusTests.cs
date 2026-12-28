@@ -22,7 +22,7 @@ public class GetStatusTests
 
 		// Assert
 		Assert.Equal(
-			["Rivendell", "Remote's version", "BIND", "Tunnel", "Home's address", "Zones"],
+			["Rivendell", "Remote's version", "BIND", "Tunnel", "Home's address", "Providers let in", "Zones"],
 			model.Rows.Select(x => x.Name));
 		Assert.Equal("Checked 2026-12-19 12:00:00Z", model.Checked);
 		Assert.Equal(("3.50.4", "DiG 9.20.31"), (model.Technical.Sqlite, model.Technical.Dig));
@@ -47,7 +47,7 @@ public class GetStatusTests
 		// Assert
 		Assert.Equal("unavailable: no e_sqlite3", model.Technical.Sqlite);
 		Assert.Contains("no e_sqlite3", model.Rows[4].Details);
-		Assert.Contains("no e_sqlite3", model.Rows[5].Details);
+		Assert.Contains("no e_sqlite3", model.Rows[6].Details);
 	}
 
 	internal static StatusDeps FakeDeps(Result<string> sqlite, Result<string> dig) =>

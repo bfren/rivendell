@@ -179,10 +179,14 @@ echo '# mine' >> docker-compose.yml
 $setup upgrade 2>&1 < /dev/null || echo 'upgrade refused'
 tail -n 1 docker-compose.yml
 sed -i '/^# mine/d' docker-compose.yml
+echo '== provider'
+$setup provider hurricane 2>&1 < /dev/null || echo refused
 echo '== allowed'
 echo 'NTFY_ALLOW_HTTP="true" # by hand' >> .env
 $setup check 2>&1 < /dev/null
 '@
+Assert-That 'home refuses to let a provider in, and names the remote first' `
+    ($told.provider -match '(?m)^\W*This command is only for the remote\.' -and $told.provider -match 'refused') $told.provider
 Assert-That 'home can be set up with nowhere to send alerts' ($told.quiet -match 'This machine will send no alerts') $told.quiet
 Assert-That 'and check says so, but not as a warning' `
     ($told.quiet -match 'ok:      the files are right' -and $told.quiet -match '(?m)^note:    no alerts are set up' -and
@@ -213,6 +217,8 @@ own=$(ip -4 -o addr show eth0 | sed 's|.*inet \([0-9.]*\).*|\1|')
 echo '== quiet'
 $setup remote --home-key "$key" --own-ip "$own" 2>&1 < /dev/null
 $setup check 2>&1 < /dev/null
+echo '== provider'
+$setup provider 192.0.2.7 2>&1 < /dev/null
 echo '== half'
 sed -i 's/^NTFY_TOKEN=/NTFY_TOKEN=x/' .env
 $setup check 2>&1 < /dev/null
@@ -232,6 +238,8 @@ md5sum .env
 grep '^NTFY_TOKEN' .env
 $setup check 2>&1 < /dev/null
 '@
+Assert-That 'the remote lets a provider in, and says that the cloud firewall may need it too' `
+    ($told.provider -match 'lets these in: .*, 192\.0\.2\.7\s+If your cloud provider''s firewall limits') $told.provider
 Assert-That 'the remote can be set up with nowhere to send alerts' `
     ($told.quiet -match 'This machine will send no alerts' -and $told.quiet -match 'ok:      the files are right' -and
     $told.quiet -match '(?m)^note:    no alerts are set up' -and $told.quiet -notmatch 'warning:') $told.quiet

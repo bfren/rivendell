@@ -28,6 +28,31 @@ public class SystemViewTests
 	private static readonly Zone Example =
 		With() with { Providers = [Use(Hetzner with { NsAddresses = [Address] })] };
 
+	private static readonly IPAddress First =
+		IPAddress.Parse("192.0.2.1");
+
+	private static readonly IPAddress Second =
+		IPAddress.Parse("192.0.2.2");
+
+	private static readonly IPAddress Notified =
+		IPAddress.Parse("192.0.2.3");
+
+	private static readonly IPAddress Unused =
+		IPAddress.Parse("192.0.2.4");
+
+	// the relay has no IPv6, so that address is never asked for
+	private static readonly Provider One =
+		Hetzner with
+		{
+			Id = 101,
+			Name = "One",
+			TransferIps = [First, IPAddress.Parse("2001:db8::1")],
+			NotifyIps = [Notified],
+		};
+
+	private static readonly Provider Two =
+		Hetzner with { Id = 102, Name = "Two", TransferIps = [Second], NotifyIps = [Notified] };
+
 	[Fact]
 	public void Nothing_Is_Known_Before_The_First_Check()
 	{
@@ -38,6 +63,7 @@ public class SystemViewTests
 			SystemView.HomeAddress(SystemFound.Nothing, Home(M.None), Now),
 			SystemView.Remote(SystemFound.Nothing, "0.5.0"),
 			SystemView.Bind(SystemFound.Nothing),
+			SystemView.LetIn(SystemFound.Nothing, R.Wrap(ImmutableArray<Zone>.Empty)),
 			Zones([], []),
 		];
 
@@ -135,6 +161,82 @@ public class SystemViewTests
 	}
 
 	[Fact]
+	public void Only_The_Addresses_That_Zones_Need_Being_Let_In_Leaves_Nothing_To_Do()
+	{
+		// Act
+		var row = LetIn([First, Second, Notified], Uses(One), Uses(One, Two));
+
+		// Assert
+		Assert.Equal("✓", row.Pill.Text);
+		Assert.Empty(row.Steps);
+	}
+
+	// one command, because each run starts the relay again. The address that isn't needed can wait
+	[Fact]
+	public void A_Provider_That_Is_Blocked_Is_Named_With_The_Command_That_Lets_It_In()
+	{
+		// Act
+		var row = LetIn([First, Unused], Uses(One), Uses(Two));
+
+		// Assert
+		Assert.Equal(("!", "needs attention"), (row.Pill.Text, row.Pill.Meaning));
+		Assert.Equal(
+			[
+				"The relay doesn't let in One from 192.0.2.3.",
+				"The relay doesn't let in Two from 192.0.2.2, 192.0.2.3.",
+			],
+			row.Details);
+		Assert.Equal(["./rv provider 192.0.2.3,192.0.2.2"], Values(row));
+	}
+
+	[Fact]
+	public void An_Address_That_No_Zone_Needs_Is_Only_A_Tidy_Up()
+	{
+		// Act
+		var row = LetIn([Unused, Notified, First], Uses(One));
+
+		// Assert
+		Assert.Equal("✓", row.Pill.Text);
+		Assert.Equal(["SECONDARIES=192.0.2.1,192.0.2.3", "docker compose up -d --wait"], Values(row));
+	}
+
+	// an empty line would stop the relay from starting
+	[Fact]
+	public void No_Line_Is_Suggested_If_No_Address_Is_Needed()
+	{
+		// Act
+		var rows = new[] { LetIn([First]), LetIn([First], Uses()) };
+
+		// Assert
+		Assert.All(rows, x => Assert.Equal("✓", x.Pill.Text));
+		Assert.All(rows, x => Assert.Empty(x.Steps));
+	}
+
+	[Fact]
+	public void Which_Addresses_Are_Let_In_Is_Not_Known_If_The_Remote_Or_The_Zones_Can_Not_Say()
+	{
+		// Arrange
+		Result<Maybe<ImmutableArray<IPAddress>>> tooOld = R.Wrap<Maybe<ImmutableArray<IPAddress>>>(M.None);
+		var zones = R.Wrap(ImmutableArray.Create(Uses(One)));
+
+		// Act
+		StatusRow[] rows =
+		[
+			SystemView.LetIn(SystemFound.Nothing with { Secondaries = M.Wrap(tooOld) }, zones),
+			SystemView.LetIn(
+				SystemFound.Nothing with { Secondaries = R.Fail<Maybe<ImmutableArray<IPAddress>>>("no answer") },
+				zones),
+			SystemView.LetIn(Lets([First]), R.Fail("no zones")),
+		];
+
+		// Assert
+		Assert.All(rows, x => Assert.Equal("?", x.Pill.Text));
+		Assert.Contains("too old", rows[0].Details[0]);
+		Assert.Equal(["no answer"], rows[1].Details);
+		Assert.Equal(["no zones"], rows[2].Details);
+	}
+
+	[Fact]
 	public void Zones_Are_Counted_And_Those_That_Need_Looking_At_Are_Named()
 	{
 		// Arrange: each has an ID that says what the check found
@@ -196,6 +298,18 @@ public class SystemViewTests
 		Assert.EndsWith(
 			$", {expected}.",
 			SystemView.Rivendell("0.5.0", Now.AddMinutes(-minutes), Now).Details[1]);
+
+	private static StatusRow LetIn(ImmutableArray<IPAddress> addresses, params ImmutableArray<Zone> zones) =>
+		SystemView.LetIn(Lets(addresses), zones);
+
+	private static SystemFound Lets(ImmutableArray<IPAddress> addresses) =>
+		SystemFound.Nothing with { Secondaries = R.Wrap(M.Wrap(addresses)) };
+
+	private static Zone Uses(params Provider[] providers) =>
+		With() with { Providers = [.. providers.Select(x => Use(x))] };
+
+	private static IEnumerable<string> Values(StatusRow row) =>
+		row.Steps.SelectMany(x => x.Values).Select(x => x.Value);
 
 	private static StatusRow Zones(ImmutableArray<Zone> zones, ImmutableArray<DomainName> pending) =>
 		SystemView.Zones(zones, pending, Check);

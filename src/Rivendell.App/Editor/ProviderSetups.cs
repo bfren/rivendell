@@ -260,7 +260,7 @@ public static class ProviderSetups
 		};
 		return
 		[
-			.. LetIn(provider),
+			LetIn(provider),
 			new(
 				"On the remote, wait a minute and then run this in Rivendell's folder. Don't go on until it says " +
 				$"\"home answers for {name}\".",
@@ -318,8 +318,9 @@ public static class ProviderSetups
 				.Distinct(),
 		];
 
-	// Hetzner's addresses are in SECONDARIES as it ships, and rv knows Hurricane Electric's. Either can be edited here
-	private static ImmutableArray<SetupStep> LetIn(Provider provider)
+	// rv knows the addresses of two of them, but either can be edited here. Hetzner's are in SECONDARIES as it ships, but
+	// SystemView.LetIn says to take them out while no zone uses it (#254)
+	private static SetupStep LetIn(Provider provider)
 	{
 		var addresses = AtRelay(provider);
 		var known = KnownProviders.All
@@ -327,18 +328,18 @@ public static class ProviderSetups
 			.SelectMany(x => x.TransfersFrom.Concat(x.Notifies));
 		return provider.Kind switch
 		{
-			_ when addresses.Except(known).Any() => [Step(string.Join(',', addresses))],
-			ProviderKind.Hetzner => [],
-			ProviderKind.HurricaneElectric => [Step("hurricane")],
+			_ when addresses.Except(known).Any() => Step(string.Join(',', addresses)),
+			ProviderKind.Hetzner => Step("hetzner"),
+			ProviderKind.HurricaneElectric => Step("hurricane"),
 			ProviderKind.Other or ProviderKind.NineteenEightyFour or ProviderKind.Afraid =>
-				[Step(string.Join(',', addresses))],
+				Step(string.Join(',', addresses)),
 			_ => throw new InvalidOperationException($"{provider.Kind} is not a kind of provider."), // an enum is open
 		};
 
 		SetupStep Step(string who) =>
 			new(
 				$"On the remote, run this in Rivendell's folder. It adds {provider.Name} to SECONDARIES, so that the relay " +
-				"lets it in. Do this once only. If you've already done it for another zone, skip it.",
+				"lets it in. If \"Providers let in\" on the status page is green, skip it.",
 				[new("Command", $"./rv provider {who}".TrimEnd())]);
 	}
 

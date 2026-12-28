@@ -1,7 +1,9 @@
 // Rivendell: DNS Zone Manager for BIND
 // Copyright (c) bfren - licensed under https://mit.bfren.dev/2026
 
+using System.Collections.Immutable;
 using System.Net;
+using System.Net.Sockets;
 using System.Text;
 using System.Text.RegularExpressions;
 using Wrap;
@@ -28,7 +30,8 @@ public enum RemoteTest
 }
 
 /// <summary>
-/// Asks the relay where home's tunnel comes from, which version it is, and to send a test alert.
+/// Asks the relay where home's tunnel comes from, which version it is, which addresses it lets in, and to send a test
+/// alert.
 /// </summary>
 public static partial class Relay
 {
@@ -69,6 +72,21 @@ public static partial class Relay
 				: x.Text().Bind(Version));
 
 	/// <summary>
+	/// Ask which addresses the relay lets in.
+	/// </summary>
+	/// <param name="relay">Where the relay answers, inside the tunnel.</param>
+	/// <param name="ct">Cancellation token.</param>
+	/// <returns>
+	/// The addresses, or <c>None</c> if the remote is too old to say, or a failure if it did not answer or what it
+	/// answered is not a list of IPv4 addresses.
+	/// </returns>
+	public static Task<Result<Maybe<ImmutableArray<IPAddress>>>> SecondariesAsync(Uri relay, CancellationToken ct) =>
+		AskAsync(Client, HttpMethod.Get, new(relay, "/secondaries"), "the addresses that it lets in", ct).BindAsync(x =>
+			x.Status == HttpStatusCode.NotFound
+				? R.Wrap<Maybe<ImmutableArray<IPAddress>>>(M.None)
+				: x.Text().Bind(Secondaries));
+
+	/// <summary>
 	/// Ask the remote to send a test alert.
 	/// </summary>
 	/// <param name="relay">Where the relay answers, inside the tunnel.</param>
@@ -101,11 +119,25 @@ public static partial class Relay
 			? M.Wrap(text.Trim())
 			: R.Fail("The relay's answer is not a version").WithKind(FailureKind.Unexpected);
 
+	// the text is left out of the failure, as above
+	private static Result<Maybe<ImmutableArray<IPAddress>>> Secondaries(string text) =>
+		text.Trim().Split(',').Select(Secondary).Collect().Match(
+			fNone: () => R.Fail("The relay's answer is not a list of IPv4 addresses").WithKind(FailureKind.Unexpected),
+			fSome: x => R.Wrap(M.Wrap(x.ToImmutableArray())));
+
+	// TryParse also takes forms such as '1' and '010.0.0.1', which are not written back the same
+	private static Maybe<IPAddress> Secondary(string text) =>
+		IPAddress.TryParse(text, out var address)
+		&& address.AddressFamily == AddressFamily.InterNetwork
+		&& address.ToString() == text
+			? address
+			: M.None;
+
 	private static HttpClient MakeClient(TimeSpan timeout) =>
 		new(new SocketsHttpHandler { AllowAutoRedirect = false, UseProxy = false })
 		{
 			Timeout = timeout,
-			MaxResponseContentBufferSize = 1024,
+			MaxResponseContentBufferSize = 4096, // about 250 addresses that it lets in, the longest answer
 		};
 
 	private static Task<Result<Answer>> AskAsync(

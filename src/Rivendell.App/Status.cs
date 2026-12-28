@@ -14,7 +14,7 @@ namespace Rivendell.App;
 /// <summary>
 /// View model for the status page.
 /// </summary>
-/// <param name="Checked">When the remote's version and BIND were last checked.</param>
+/// <param name="Checked">When the remote and BIND were last checked.</param>
 /// <param name="Rows">Each part between here and the providers, then Rivendell itself.</param>
 /// <param name="Alerts">Home and the remote, each of which can send a test alert.</param>
 /// <param name="Technical">What the app is built with.</param>
@@ -91,6 +91,7 @@ public static class GetStatus
 				SystemView.Bind(found),
 				SystemView.Tunnel(found, home),
 				SystemView.HomeAddress(found, home, now),
+				SystemView.LetIn(found, zones),
 				SystemView.Zones(zones, pending, deps.Seen),
 			],
 			TestAlert.Rows(deps),

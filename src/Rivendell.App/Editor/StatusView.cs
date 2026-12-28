@@ -37,6 +37,12 @@ public sealed record StatusRow(string Name, StatusPill Pill, ImmutableArray<stri
 	/// </summary>
 	public ImmutableArray<ZonesLine> Zones { get; init; } =
 		[];
+
+	/// <summary>
+	/// Gets what to do about it, which comes after the other lines.
+	/// </summary>
+	public ImmutableArray<SetupStep> Steps { get; init; } =
+		[];
 }
 
 /// <summary>
