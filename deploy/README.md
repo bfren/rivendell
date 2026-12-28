@@ -1,18 +1,40 @@
 # Running Rivendell
 
+> [!IMPORTANT]
+> Read this page at the tag of the [latest release](https://github.com/bfren/rivendell/releases), and not on
+> `main`, which may name images that aren't published yet.
+
 Everything needed to run Rivendell on two machines: one at home, and a remote one with a public IPv4 address, such as a
 cloud server. [docs/design.md](../docs/design.md) says why it is like this.
 
+When you finish, the tunnel between the two is up, you log in to Rivendell through your proxy, and your providers serve
+your first domain.
+
 **Already running it?** See how to [upgrade](../README.md#upgrade).
 
+**Set it up:**
+
+1. [Get these ready](#step-1-get-these-ready)
+2. [Make the files](#step-2-make-the-files)
+3. [Start](#step-3-start)
+4. [Connect the proxy to Rivendell](#step-4-connect-the-proxy-to-rivendell)
+5. [Set up the login](#step-5-set-up-the-login), or [use Caddy directly](#using-caddy-directly) or
+   [use Authentik](#using-authentik)
+6. [Add your domain and a DNS provider](#step-6-add-your-domain-and-a-dns-provider)
+7. [Change the nameservers](#step-7-change-the-nameservers)
+
+**Look something up:** [The proxy's secret](#the-proxys-secret) - [Alerts](#alerts) - [Backups](#backups) -
+[Moving a domain that is in use](#moving-a-domain-that-is-in-use) -
+[Certificates for DDNS names](#certificates-for-ddns-names) -
+[Adding a zone or a provider](#adding-a-zone-or-a-provider) -
+[The BIND image](#the-bind-image) - [Settings](#settings) - [Restarting](#restarting) - [Upgrading](#upgrading)
+
 On both machines, everything goes in one folder, and a helper there, `./rv`, makes the files and checks them. It never
-replaces a key or a setting, so you can stop it with Ctrl+C and run it again. These steps use `/data/rivendell`, but any
-folder works: run every command in it.
+replaces a key or a setting, so you can stop it with Ctrl+C and run it again. On its own, `./rv` lists its commands.
+These steps use `/data/rivendell`, but any folder works: run every command in it.
 
 Do the steps in order. Each says where to do it, such as **Home, terminal**. If anything goes wrong, run
 `./rv check` on both machines: it says what is wrong and what to do about it. Its last line says whether everything works.
-
-Read this page at the tag of the latest release, and not on `main`, which may name images that aren't published yet.
 
 If your user isn't in the `docker` group, put `sudo` before `docker` and `./rv`.
 
@@ -515,6 +537,60 @@ at the registrar, and afterwards at the provider and on the remote.
 BIND runs from `quay.io/bfren/bind`. [Its README](https://github.com/bfren/docker-bind#readme) says how it treats the
 files that it is given, and what to do if it doesn't start. At each start it gives everything in `v/named` to its own
 user, so keep nothing else there.
+
+## Settings
+
+Zones and providers are set up in Rivendell itself. Everything else is in `.env`, in Rivendell's folder on each machine.
+`./rv` fills it in, and an upgrade keeps your settings. If you edit it yourself, run `docker compose up -d --wait`
+afterwards.
+
+| Setting | Machine | What it is | How to change it |
+|---|---|---|---|
+| `RIVENDELL_ROLE` | both | Which machine this is: `home` or `remote` | Don't |
+| `RIVENDELL_VERSION` | both | The version of Rivendell | [`./rv upgrade VERSION`](../README.md#upgrade) |
+| `BF_BIND_VERSION` | home | The version of the BIND image | An upgrade does it |
+| `REMOTE_IP` | home | The remote's public IPv4 address | [These steps](#if-the-remotes-address-changes) |
+| `PROXY_SECRET` | home | What your proxy sends to show that a request came through it | [These steps](#to-change-it) |
+| `RELAY_IP` | remote | The remote's own IPv4 address, which behind NAT isn't its public one | Edit `.env` |
+| `SECONDARIES` | remote | The providers' addresses that the relay lets in | `./rv provider` adds one. To remove one, edit `.env`. The status page in Rivendell says if they are wrong, and what to do |
+| `NTFY_URL` | both | The ntfy topic for [alerts](#alerts). If empty, that machine sends none | `./rv alerts` |
+| `NTFY_TOKEN` | both | The token for that topic, which it needs | `./rv alerts` |
+| `NTFY_ALLOW_HTTP` | both | `true` allows a topic [over plain HTTP](#a-topic-over-plain-http), on your own network. The default is `false` | Edit `.env` |
+| `BF_TZ` | home | The time zone of the daily backup. The default is `Europe/London` | Edit `.env` |
+| `BACKUP_KEEP_FOR` | both | How long [backups](#backups) are kept, such as `14day`. The default is `28day` | Edit `.env` |
+
+Two more settings, at home, are environment variables of the app:
+
+| Variable | Default | What it is |
+|---|---|---|
+| `Rivendell__BindAlertAfter` | `00:10:00` | How long BIND can be behind before an alert is sent |
+| `Rivendell__UserHeader` | `X-authentik-username` | The header that your proxy puts the user's name in. It must replace any that a browser sends |
+
+To set one, put it in `docker-compose.override.yml`, which an upgrade never touches, then run
+`docker compose up -d --wait`:
+
+```yaml
+services:
+  app:
+    environment:
+      - Rivendell__BindAlertAfter=00:30:00
+```
+
+### If the remote's address changes
+
+1. **Home, terminal,** in Rivendell's folder: change the address in `Endpoint`, with `sudo`, in
+   `v/wg/wg-rivendell.conf`. Then run:
+
+   ```sh
+   ./rv home
+   docker compose up -d --wait
+   docker compose restart wg
+   ./rv check
+   ```
+
+2. **Rivendell, in your browser:** make a new key for each zone at Hetzner, in the zone's **Settings**, because the name
+   of the old one has the old address in it.
+3. **Each provider's website:** change the address of the primary server for each zone, and at Hetzner the key as well.
 
 ## Restarting
 
