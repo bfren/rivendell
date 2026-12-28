@@ -657,6 +657,23 @@ public sealed class SiteTests : IAsyncLifetime
 		Assert.Matches(@"\.btn-red-on-hover \{[^}]*--tblr-btn-hover-bg: var\(--tblr-danger\);", styles);
 	}
 
+	// Tabler puts it as far from the top as from the side, which is below the middle of a box of one line. Its rule is
+	// !important, so without that this one does nothing (#261)
+	[Fact]
+	public async Task The_X_In_A_Textarea_With_A_Mistake_Is_Level_With_The_First_Line()
+	{
+		// Arrange
+		using var client = await StartAsync();
+
+		// Act
+		var styles = await client.GetStringAsync("/site.css", Ct);
+
+		// Assert
+		Assert.Matches(
+			@"textarea\.form-control\.is-invalid \{[^}]*: top var\(--tblr-btn-input-padding-y\) [^;}]*!important;",
+			styles);
+	}
+
 	[Fact]
 	public async Task Each_Record_And_Zone_File_Can_Be_Copied()
 	{
