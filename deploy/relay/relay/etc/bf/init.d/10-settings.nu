@@ -28,7 +28,8 @@ def main [] {
         ""
     ] | str join (char newline) | save --force /etc/rivendell/settings.nft
 
-    # what home is told that the relay lets in (#254)
+    # what home is told that the relay lets in. It can't change this, or anyone who got into home could open the firewall
+    # (#254)
     $secondaries | str join "," | save --force /srv/address/secondaries
     return
 }
