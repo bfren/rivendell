@@ -193,6 +193,12 @@ textarea {
   max-height: 60vh;
 }
 
+/* Level with the first line. Tabler puts the X as far from the top as from the side, which is too low (#261), and its
+   rule is !important, so this has to be too */
+textarea.form-control.is-invalid {
+  background-position: top var(--tblr-btn-input-padding-y) right var(--tblr-form-feedback-icon-inset) !important;
+}
+
 /* While a change is being sent (site.js), after a moment, so that it doesn't flash when the reply is quick */
 .page-body[inert] {
   opacity: 0.5;
