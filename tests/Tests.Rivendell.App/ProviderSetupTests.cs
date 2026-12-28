@@ -31,13 +31,15 @@ public class ProviderSetupTests
 		var secret = setup.Steps.SelectMany(x => x.Values).Single(x => x.Label == "TSIG key").Value;
 		Assert.Equal(
 			[
-				("Command", "./rv check example.com"), ("Zone", "example.com"), ("Primary", "198.51.100.1"),
+				("Command", "./rv provider hetzner"), ("Command", "./rv check example.com"), ("Zone", "example.com"), ("Primary", "198.51.100.1"),
 				("Port", "53"), ("TSIG key", secret), ("TSIG algorithm", "hmac-sha256"),
 				("TSIG key name", "example.com.198.51.100.1"), ("Command", "./rv check"),
 				("Nameserver", "ns1.first-ns.de"), ("Nameserver", "robotns2.second-ns.de"),
 				("Nameserver", "robotns3.second-ns.com"),
 			],
 			setup.Steps.SelectMany(x => x.Values).Select(x => (x.Label, x.Value)));
+		// the status page may have said to take its addresses out of SECONDARIES before a zone used it (#254)
+		Assert.Contains("\"Providers let in\" on the status page is green, skip it", setup.Steps[0].Text);
 		Assert.Contains($"key \"example.com.198.51.100.1\" {{ algorithm hmac-sha256; secret \"{secret}\"; }};", fixture.ConfText());
 	}
 
