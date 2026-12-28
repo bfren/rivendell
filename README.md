@@ -280,9 +280,10 @@ One is enough to try it. Use two for a domain that matters, so that it still wor
 
 ### Which providers can I use?
 
-Any that can copy a domain from your own DNS server, which they often call *secondary DNS*. Hetzner and Hurricane Electric have been tried with a real zone,
-but 1984 and FreeDNS haven't yet. Choose one that supports TSIG, a key that proves who is asking, because one that
-doesn't is [less safe](deploy/README.md#step-6-add-your-domain-and-a-dns-provider).
+Any that can copy a domain from your own DNS server, which they often call *secondary DNS*. Hetzner, Hurricane Electric
+and 1984 have been tried with a real zone, but FreeDNS (afraid.org) hasn't yet. Choose one that supports TSIG, a key
+that proves who is asking, because one that doesn't is
+[less safe](deploy/README.md#step-6-add-your-domain-and-a-dns-provider).
 
 ### Do I have to open a port at home?
 
