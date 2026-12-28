@@ -240,7 +240,12 @@ in one place for every provider, you can undo any change, and leaving a provider
 ### What leaves my home?
 
 Your zones' records, which are public DNS anyway, go through the remote to the providers that you choose. If you set up
-alerts, those go to ntfy. The remote also sees your home's IP address. The database, the history and your backups stay at home.
+alerts, those go to ntfy. The database, the history and your backups stay at home.
+
+Your home's IP address isn't a secret. The remote sees it, and so do the nameservers of your providers and registry,
+because home asks them directly whether they are up to date. ntfy sees it if home sends alerts, and a record that uses
+dynamic DNS publishes it.
+
 [The design](docs/design.md#security) says what someone could do who took over the remote.
 
 ### What happens if home or the remote goes down?
