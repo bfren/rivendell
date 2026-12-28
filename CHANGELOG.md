@@ -4,6 +4,17 @@ All notable changes to Rivendell are listed here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+## [0.11.1] - 2026-12-28
+
+### Changed
+
+- The **Status** page has a new row, **Providers let in**. It says whether the relay lets in the addresses of the providers that your zones use, and what to run on the remote if not ([#254](https://github.com/bfren/rivendell/issues/254)).
+- The steps for a new zone include letting Hetzner in, in case you have taken its addresses out of `SECONDARIES`. For any provider, skip that step if **Providers let in** is green ([#254](https://github.com/bfren/rivendell/issues/254)).
+
+### Fixed
+
+- 1984 can copy zones, because Rivendell now has the address that it transfers from. If you have already added 1984, edit it to put `93.95.224.6` in both **Transfer addresses** and **Notify addresses**, then do what **Providers let in** says ([#253](https://github.com/bfren/rivendell/issues/253)).
+
 ## [0.11.0] - 2026-12-27
 
 ### Added
@@ -263,7 +274,8 @@ The first release. Versions before 1.0 may change without notice. It runs on Mer
 - `deploy/` has the files to run the relay on galadriel, and WireGuard, BIND (`quay.io/bfren/bind:1.0`) and the app at home (#34, #36, #45). See [deploy/README.md](deploy/README.md).
 - Publishing a release builds the `rivendell`, `rivendell-relay` and `rivendell-tunnel` images for amd64 and arm64, and pushes them to Quay.io and Docker Hub. The compose files in `deploy/` use them, pinned to the version (#61).
 
-[Unreleased]: https://github.com/bfren/rivendell/compare/v0.11.0...HEAD
+[Unreleased]: https://github.com/bfren/rivendell/compare/v0.11.1...HEAD
+[0.11.1]: https://github.com/bfren/rivendell/compare/v0.11.0...v0.11.1
 [0.11.0]: https://github.com/bfren/rivendell/compare/v0.10.1...v0.11.0
 [0.10.1]: https://github.com/bfren/rivendell/compare/v0.10.0...v0.10.1
 [0.10.0]: https://github.com/bfren/rivendell/compare/v0.9.0...v0.10.0
