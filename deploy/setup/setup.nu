@@ -115,14 +115,15 @@ def "main provider" [
 ] {
     need_root
     if (role) == "home" {
-        stop "Rivendell makes the keys itself. In your browser, add the provider and choose it for a zone. The zone's settings
-then say what to do. This command is only for the remote."
+        stop "This command is only for the remote. If a provider needs it, the zone's settings in Rivendell show exactly what to run there."
     }
     let question = "hetzner, hurricane, or the addresses that it transfers from and takes NOTIFY at"
     let provider = value $provider $question $"^\(hetzner|hurricane|(ip_text)\(\\s*,\\s*(ip_text)\)*)$"
     let ips = if $provider in $providers { $providers | get $provider } else { $provider | split row "," | str trim }
     write_env SECONDARIES (secondaries | append $ips | uniq | str join ",")
     print $"The relay lets these in: (secondaries | str join ', ')"
+    # nothing here can see what that firewall drops (#254)
+    print "If your cloud provider's firewall limits who can reach port 53, allow these there too, over TCP and UDP."
 }
 
 # Change where this machine sends alerts
