@@ -27,5 +27,8 @@ def main [] {
         $"define home_port = ($port)"
         ""
     ] | str join (char newline) | save --force /etc/rivendell/settings.nft
+
+    # what home is told that the relay lets in (#254)
+    $secondaries | str join "," | save --force /srv/address/secondaries
     return
 }
