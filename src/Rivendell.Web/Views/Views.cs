@@ -147,6 +147,9 @@ internal static partial class Views
 	[Template("setup")]
 	private static partial Html Setup(ProviderSetup setup);
 
+	[Template("setup-step")]
+	private static partial Html Step(SetupStep step);
+
 	[Template("status")]
 	private static partial Html StatusBody(StatusModel status);
 

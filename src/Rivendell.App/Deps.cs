@@ -84,6 +84,7 @@ public static class Deps
 		new(
 			Endpoints: ct => Relay.EndpointsAsync(settings.Relay, ct),
 			RemoteVersion: ct => Relay.VersionAsync(settings.Relay, ct),
+			Secondaries: ct => Relay.SecondariesAsync(settings.Relay, ct),
 			Bind: ct => Rndc.StatusAsync(Proc.RunAsync, ct),
 			Now: () => DateTimeOffset.UtcNow);
 

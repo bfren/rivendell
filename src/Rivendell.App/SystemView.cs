@@ -2,6 +2,7 @@
 // Copyright (c) bfren - licensed under https://mit.bfren.dev/2026
 
 using System.Collections.Immutable;
+using System.Net;
 using Rivendell.Data;
 using Rivendell.Domain;
 using Wrap;
@@ -109,6 +110,31 @@ internal static class SystemView
 					f.ToString())));
 
 	/// <summary>
+	/// Return whether the relay lets in the addresses of the providers that zones use, and no others (#254).
+	/// </summary>
+	/// <param name="found">What was last found.</param>
+	/// <param name="zones">Every zone.</param>
+	/// <returns>
+	/// The row, with what to run on the remote if they differ. It is green if the relay only lets in more than it needs
+	/// to, and says nothing of that while an address is missing.
+	/// </returns>
+	internal static StatusRow LetIn(SystemFound found, Result<ImmutableArray<Zone>> zones)
+	{
+		const string name = "Providers let in";
+		return found.Secondaries.Match(
+			fNone: () => Row(name, Mark.Unknown, "Not checked yet."),
+			fSome: x => x switch
+			{
+				Ok<Maybe<ImmutableArray<IPAddress>>>(Some<ImmutableArray<IPAddress>>(var letIn)) => zones.Match(
+					fOk: all => LetIn(name, letIn, all),
+					fFail: f => Row(name, Mark.Unknown, f.ToString())),
+				Ok<Maybe<ImmutableArray<IPAddress>>>(None) =>
+					Row(name, Mark.Unknown, "The remote is too old to say which addresses it lets in."),
+				Failure f => Row(name, Mark.Unknown, f.ToString()),
+			});
+	}
+
+	/// <summary>
 	/// Return how many zones are up to date at home and at their providers. The registrar isn't counted, because it
 	/// differs for as long as a migration takes.
 	/// </summary>
@@ -163,6 +189,58 @@ internal static class SystemView
 	/// <returns>The row.</returns>
 	internal static StatusRow Rivendell(string version, DateTimeOffset started, DateTimeOffset now) =>
 		Row("Rivendell", Mark.Same, $"Running version {version}.", $"Started at {Time(started)}, {Ago(now - started)}.");
+
+	private static StatusRow LetIn(string name, ImmutableArray<IPAddress> letIn, ImmutableArray<Zone> zones)
+	{
+		ImmutableArray<(string Provider, ImmutableArray<IPAddress> Addresses)> used =
+		[
+			.. zones
+				.SelectMany(x => x.Providers)
+				.Select(x => x.Provider)
+				.DistinctBy(x => x.Id)
+				.Select(x => (x.Name, ProviderSetups.AtRelay(x))),
+		];
+		ImmutableArray<IPAddress> needed = [.. used.SelectMany(x => x.Addresses).Distinct()];
+		ImmutableArray<IPAddress> missing = [.. needed.Except(letIn)];
+		if (!missing.IsEmpty)
+		{
+			return Row(
+				name,
+				Mark.Different,
+				[
+					.. used
+						.Select(x => (x.Provider, Blocked: string.Join(", ", x.Addresses.Intersect(missing))))
+						.Where(x => x.Blocked.Length > 0)
+						.Select(x => $"The relay doesn't let in {x.Provider} from {x.Blocked}."),
+				]) with
+			{
+				Steps =
+				[
+					new(
+						"On the remote, run this in Rivendell's folder.",
+						[new("Command", $"./rv provider {string.Join(',', missing)}")]),
+				],
+			};
+		}
+
+		// the relay doesn't start without any address, so there is no line to suggest if none is needed
+		return needed.IsEmpty ? Row(name, Mark.Same, "No zone needs any yet.")
+			: !letIn.Except(needed).Any() ? Row(name, Mark.Same, "The relay lets in only the providers that zones use.")
+			: Row(
+				name,
+				Mark.Same,
+				"The relay lets in every provider that zones use, and some addresses that none of them needs.") with
+			{
+				// only from the addresses here, because a remote that is taken over could add its own to the others
+				Steps =
+				[
+					new(
+						"To tidy up, replace the SECONDARIES line in .env, in Rivendell's folder on the remote, with this.",
+						[new("Line", $"SECONDARIES={string.Join(',', needed)}")]),
+					new("Then run this there.", [new("Command", "docker compose up -d --wait")]),
+				],
+			};
+	}
 
 	// those that need looking at are named
 	private static ImmutableArray<ZonesLine> Counts(ImmutableArray<(Zone Zone, Mark Mark)> zones)

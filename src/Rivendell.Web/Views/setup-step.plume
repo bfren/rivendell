@@ -1,0 +1,8 @@
+{~ step.Text ~}
+{~@ each item in step.Values ~}
+<div class="setup-value">
+    <span class="text-secondary">{~ item.Label ~}</span>
+    {~ Copy(item.Value, "Copy: " + item.Label, "copy") ~}
+    <code class="text-break">{~ item.Value ~}</code>
+</div>
+{~@ /each ~}
