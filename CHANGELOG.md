@@ -4,6 +4,14 @@ All notable changes to Rivendell are listed here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+## [0.11.3] - 2026-12-29
+
+### Changed
+
+- A zone's **History** shows edits made within 10 minutes of each other as one row, so that you can compare or undo them together. **Show each** lists them one by one ([#269](https://github.com/bfren/rivendell/issues/269)).
+- An A or AAAA record that is given a whole network, such as `2001:db8:1:2::/64`, says so, and asks for one address from it. Before, it said only that it was not an address ([#267](https://github.com/bfren/rivendell/issues/267)).
+- The steps for Hurricane Electric say why to add a zone there as soon as its nameservers are listed at your registrar, and what to do if it refuses the zone ([#127](https://github.com/bfren/rivendell/issues/127)).
+
 ## [0.11.2] - 2026-12-28
 
 ### Changed
@@ -284,7 +292,8 @@ The first release. Versions before 1.0 may change without notice. It runs on Mer
 - `deploy/` has the files to run the relay on galadriel, and WireGuard, BIND (`quay.io/bfren/bind:1.0`) and the app at home (#34, #36, #45). See [deploy/README.md](deploy/README.md).
 - Publishing a release builds the `rivendell`, `rivendell-relay` and `rivendell-tunnel` images for amd64 and arm64, and pushes them to Quay.io and Docker Hub. The compose files in `deploy/` use them, pinned to the version (#61).
 
-[Unreleased]: https://github.com/bfren/rivendell/compare/v0.11.2...HEAD
+[Unreleased]: https://github.com/bfren/rivendell/compare/v0.11.3...HEAD
+[0.11.3]: https://github.com/bfren/rivendell/compare/v0.11.2...v0.11.3
 [0.11.2]: https://github.com/bfren/rivendell/compare/v0.11.1...v0.11.2
 [0.11.1]: https://github.com/bfren/rivendell/compare/v0.11.0...v0.11.1
 [0.11.0]: https://github.com/bfren/rivendell/compare/v0.10.1...v0.11.0
