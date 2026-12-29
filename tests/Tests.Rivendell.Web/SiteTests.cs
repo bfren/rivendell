@@ -176,7 +176,8 @@ public sealed class SiteTests : IAsyncLifetime
 	public void No_View_Has_A_Script_Or_A_Style_Of_Its_Own()
 	{
 		// Arrange
-		var views = Directory.GetFiles(Path.Combine(AppContext.BaseDirectory, "Views"));
+		var views = Directory.GetFiles(
+			Path.Combine(AppContext.BaseDirectory, "Views"), "*", SearchOption.AllDirectories);
 		var stopped = new Regex(
 			@"<script\b(?![^>]*\ssrc=)|<style\b|\sstyle\s*=|\son[a-z]+\s*=|\bhx-on\b|javascript:",
 			RegexOptions.IgnoreCase);
@@ -188,9 +189,10 @@ public sealed class SiteTests : IAsyncLifetime
 			.ToList();
 
 		// Assert
-		Assert.Contains(views, x => x.EndsWith("layout.plume", StringComparison.Ordinal));
+		Assert.Contains(views, x => x.EndsWith("Layout.plume", StringComparison.Ordinal));
+		Assert.Contains(views, x => Path.GetFileName(Path.GetDirectoryName(x)) != "Views");
 		Assert.Contains(views, x => x.EndsWith("Views.cs", StringComparison.Ordinal));
-		Assert.Equal(["no-user.plume: <style"], found);
+		Assert.Equal(["NoUser.plume: <style"], found);
 	}
 
 	[Fact]
