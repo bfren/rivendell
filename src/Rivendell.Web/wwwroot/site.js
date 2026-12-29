@@ -192,7 +192,7 @@ document.addEventListener("htmx:after:request", (e) => {
   if (response.status < 400 || response.status === 422) return;
   e.preventDefault();
   const page = new DOMParser().parseFromString(text, "text/html");
-  // the page for a request with no user has no alert (no-user.plume)
+  // the page for a request with no user has no alert (NoUser.plume)
   const message = page.querySelector("#main .alert > div, #main > p")?.textContent.trim();
   const other = response.status < 500 ? `Error ${response.status}` : noAnswer(e.detail.ctx);
   failed(e.detail.ctx.sourceElement, message ?? other);
