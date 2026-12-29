@@ -141,19 +141,37 @@ public static class RDataText
 			? "\"\""
 			: string.Join(' ', Encoding.UTF8.GetBytes(text).Chunk(MaxStringOctets).Select(x => RDataToken.Quote(x)));
 
-	// IPAddress also accepts short forms, octal and scopes: '010.0.0.1' is 8.0.0.1, and '1' is 0.0.0.1
 	private static Result<IPAddress> Address(RDataToken field, AddressFamily family) =>
-		field.IsPlain
-		&& IPAddress.TryParse(field.Octets, out var address)
+		(field.IsPlain ? field.Octets.Split('/') : []) switch
+		{
+			[var text] when ParseAddress(text, family) is Some<IPAddress>(var address) =>
+				address,
+			// not read as the address before the slash, which is often the network's own and not a server's (#267)
+			[var text, var size] when ParseAddress(text, family) is Some<IPAddress> && IsNetworkSize(size, family) =>
+				Invalid(
+					"'{Address}' covers a whole network. Enter one address from it, without the /{Size}",
+					field.Octets,
+					size),
+			_ =>
+				Invalid(
+					"'{Address}' is not an {Family} address",
+					field.Octets,
+					family == AddressFamily.InterNetwork ? "IPv4" : "IPv6"),
+		};
+
+	// IPAddress also accepts short forms, octal and scopes: '010.0.0.1' is 8.0.0.1, and '1' is 0.0.0.1
+	private static Maybe<IPAddress> ParseAddress(string text, AddressFamily family) =>
+		IPAddress.TryParse(text, out var address)
 		&& address.AddressFamily == family
 		&& (family == AddressFamily.InterNetworkV6
-			? field.Octets.All(c => char.IsAsciiHexDigit(c) || c is ':' or '.')
-			: address.ToString() == field.Octets)
+			? text.All(c => char.IsAsciiHexDigit(c) || c is ':' or '.')
+			: address.ToString() == text)
 			? address
-			: Invalid(
-				"'{Address}' is not an {Family} address",
-				field.Octets,
-				family == AddressFamily.InterNetwork ? "IPv4" : "IPv6");
+			: M.None;
+
+	private static bool IsNetworkSize(string text, AddressFamily family) =>
+		byte.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var size)
+		&& size <= (family == AddressFamily.InterNetwork ? 32 : 128);
 
 	// an escaped dot is part of a label, but looks like any other dot once unescaped, so refuse escapes
 	private static Result<DomainName> Name(RDataToken field) =>
