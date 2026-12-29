@@ -74,6 +74,14 @@ internal static class EditorPages
 		from reply in Reply.Html(Views.History(page, Guard.UserName(req)))
 		select reply;
 
+	public static HandlerAsync Run(EditorDeps deps) => req =>
+		from zone in req.Route<long>("zone")
+		from snapshot in req.Route<long>("snapshot")
+		from number in req.QueryOrNone<int>("page")
+		from page in HistoryPages.RunAsync(zone, snapshot, number.UnwrapOr(1), deps, req.Cancellation)
+		from reply in Reply.Html(Views.History(page, Guard.UserName(req)))
+		select reply;
+
 	public static HandlerAsync Snapshot(EditorDeps deps) => req =>
 		from zone in req.Route<long>("zone")
 		from snapshot in req.Route<long>("snapshot")

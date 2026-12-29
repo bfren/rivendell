@@ -32,6 +32,8 @@ internal static class Routes
 				.Get<EditorDeps>(EditorPages.History)
 			.Map("/zones/{zone:long}/history/{snapshot:long}")
 				.Get<EditorDeps>(EditorPages.Snapshot)
+			.Map("/zones/{zone:long}/history/{snapshot:long}/run")
+				.Get<EditorDeps>(EditorPages.Run)
 			.Map("/zones/{zone:long}/history/{snapshot:long}/restore")
 				.Get<EditorDeps>(EditorPages.Restoration)
 				.Post<EditorDeps>(EditorPages.RestoreSnapshot)
