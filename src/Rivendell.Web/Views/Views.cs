@@ -78,99 +78,99 @@ internal static partial class Views
 	private static FormModel Untitled(FormModel form) =>
 		form with { Title = "" };
 
-	[Template("layout")]
-	private static partial Html Layout(Html body, string title, string user);
-
-	[Template("activity")]
+	[Template("Activity/Index")]
 	private static partial Html ActivityBody(ActivityPage page);
 
-	[Template("alert-row")]
-	private static partial Html AlertRow(AlertRow row);
-
-	[Template("backups")]
+	[Template("Backups/Index")]
 	private static partial Html BackupsBody(BackupsPage page);
 
-	[Template("changes")]
-	private static partial Html ChangesBody(ChangesPage page);
+	[Template("Providers/Index")]
+	private static partial Html ProvidersBody(ProviderListModel list);
 
-	[Template("copy")]
+	[Template("Shared/Copy")]
 	private static partial Html Copy(string value, string label, string icon);
 
-	[Template("empty")]
+	[Template("Shared/Empty")]
 	private static partial Html EmptyBody(EmptyList empty);
 
-	[Template("error")]
+	[Template("Shared/Error")]
 	private static partial Html ErrorBody(int status, string message);
 
-	[Template("form")]
-	private static partial Html FormCard(FormModel form);
-
-	[Template("form-body")]
+	[Template("Shared/Forms/Body")]
 	private static partial Html FormBody(FormModel form);
+
+	[Template("Shared/Forms/Card")]
+	private static partial Html FormCard(FormModel form);
 
 	private static Html Field(FormField field) =>
 		Field(field, field.Problems.IsEmpty ? "" : " is-invalid");
 
-	[Template("field")]
+	[Template("Shared/Forms/Field")]
 	private static partial Html Field(FormField field, string invalid);
 
-	[Template("history")]
-	private static partial Html HistoryBody(HistoryPage page);
+	[Template("Shared/Layout")]
+	private static partial Html Layout(Html body, string title, string user);
 
-	[Template("import")]
-	private static partial Html ImportBody(ImportPage page);
-
-	[Template("logo")]
+	[Template("Shared/Logo")]
 	private static partial Html Logo();
 
-	[Template("no-user")]
+	[Template("Shared/NoUser")]
 	public static partial Html NoUser();
 
-	[Template("not-told")]
-	private static partial Html NotTold();
-
-	[Template("open-link")]
-	private static partial Html OpenLink(string css, string url, string label, string place);
-
-	[Template("pager")]
+	[Template("Shared/Pager")]
 	private static partial Html PageLinks(Pager pager);
 
-	[Template("pill")]
+	[Template("Shared/Pill")]
 	private static partial Html Pill(StatusPill pill);
 
-	[Template("providers")]
-	private static partial Html ProvidersBody(ProviderListModel list);
-
-	[Template("settings")]
-	private static partial Html SettingsBody(SettingsPage page);
-
-	[Template("setup")]
-	private static partial Html Setup(ProviderSetup setup);
-
-	[Template("setup-step")]
+	[Template("Shared/SetupStep")]
 	private static partial Html Step(SetupStep step);
 
-	[Template("status")]
+	[Template("Status/AlertRow")]
+	private static partial Html AlertRow(AlertRow row);
+
+	[Template("Status/Index")]
 	private static partial Html StatusBody(StatusModel status);
 
-	[Template("status-row")]
+	[Template("Status/Row")]
 	private static partial Html StatusRow(StatusRow row);
 
-	[Template("tick")]
-	private static partial Html Tick(string meaning);
+	[Template("Zones/Changes")]
+	private static partial Html ChangesBody(ChangesPage page);
 
-	[Template("zone")]
-	private static partial Html ZoneBody(ZonePage page);
-
-	[Template("zone-group")]
+	[Template("Zones/Group")]
 	private static partial Html ZoneGroup(RecordGroup group);
 
-	[Template("zone-row")]
+	[Template("Zones/History")]
+	private static partial Html HistoryBody(HistoryPage page);
+
+	[Template("Zones/Import")]
+	private static partial Html ImportBody(ImportPage page);
+
+	[Template("Zones/Index")]
+	private static partial Html ZonesBody(ZoneListModel list);
+
+	[Template("Zones/NotTold")]
+	private static partial Html NotTold();
+
+	[Template("Zones/OpenLink")]
+	private static partial Html OpenLink(string css, string url, string label, string place);
+
+	[Template("Zones/Row")]
 	private static partial Html ZoneRow(RecordRow row);
 
-	[Template("zone-text")]
+	[Template("Zones/Settings")]
+	private static partial Html SettingsBody(SettingsPage page);
+
+	[Template("Zones/Setup")]
+	private static partial Html Setup(ProviderSetup setup);
+
+	[Template("Zones/Text")]
 	private static partial Html ZoneTextBody(ZoneTextModel page);
 
-	[Template("zones")]
-	private static partial Html ZonesBody(ZoneListModel list);
+	[Template("Zones/Tick")]
+	private static partial Html Tick(string meaning);
+
+	[Template("Zones/Zone")]
+	private static partial Html ZoneBody(ZonePage page);
 }
