@@ -99,6 +99,6 @@ The providers believe that their primary is the remote. Every packet they send t
 | ISC's BIND image | It has no arm64 version, which home needs ([#36](https://github.com/bfren/rivendell/issues/36)) |
 | `bfren/wireguard` | It is a server that writes its own configuration, and has no nftables ([#36](https://github.com/bfren/rivendell/issues/36)) |
 | Running the relay without a container | The host's other services and Docker's rules would need a wider and more fragile firewall ([#34](https://github.com/bfren/rivendell/issues/34)) |
-| DDNS for IPv6 | No AAAA record needs it, and neither the relay nor the app can see home's IPv6 address ([#37](https://github.com/bfren/rivendell/issues/37)) |
+| DDNS for IPv6 | No AAAA record needs it, and it would take a helper on the home host, because neither the relay nor the app can see home's IPv6 address ([#265](https://github.com/bfren/rivendell/issues/265)) |
 | A log out button | The login is the proxy's, and a browser can't reliably be made to forget a password ([#72](https://github.com/bfren/rivendell/issues/72)) |
 | A setting for where backups go | `./rv`, Docker Compose and the app each read it in their own way, which caused most of the bugs that the reviews found. Backups are always in `v/backup` ([#239](https://github.com/bfren/rivendell/pull/239)) |

@@ -294,10 +294,12 @@ public static class ProviderSetups
 				? "If the domain has a DS record at your registrar, remove it first and wait for it to age " +
 					"out, which can take a day or two. If it is in use, get another provider green and listed " +
 					$"there before this one. Then add these nameservers there, because {chosen.Provider.Name} " +
-					"refuses a zone until they are listed. They can't answer for it until the next step is done, so " +
-					"do that as soon as Registrar, under Status on the zone's page, no longer says to add them. If " +
-					$"the zone is still refused, the change may not have reached {chosen.Provider.Name} yet, so wait " +
-					"and try again."
+					"refuses a zone until they are listed. Do the next step as soon as Registrar, under Status on the " +
+					"zone's page, no longer says to add them. Until the zone is added, they can't answer for it, and " +
+					$"anyone with an account at {chosen.Provider.Name} could add it and answer falsely. If you are " +
+					"refused with \"You must delegate to one or more of the slave nameservers\", " +
+					$"{chosen.Provider.Name} may not have seen the change yet. That can take a day or so, so wait and " +
+					"try again."
 				: "If the domain has a DS record at your registrar, remove it first and wait for it to age " +
 					"out, which can take a day or two. If it is in use, check that every record is in Rivendell. " +
 					"Once the provider's nameservers are green, add these at your registrar, and remove the old " +

@@ -214,8 +214,10 @@ Some of the steps are commands, to run in a **terminal** at home or on the remot
 
 The steps in Rivendell say when to do this for each provider, with its nameservers to copy.
 
-- **Hurricane Electric:** list its nameservers **before** you add the zone there, then add the zone straight away. It
-  can take up to an hour to start answering after it copies a zone.
+- **Hurricane Electric:** list its nameservers **before** you add the zone there, then add the zone straight away. Until
+  you do, they can't answer for it, and anyone with an account there could add it and answer falsely. If you are refused
+  with "You must delegate to one or more of the slave nameservers", wait and try again: it can take a day or so to see
+  the change. It can also take up to an hour to start answering after it copies a zone.
 - **Any other provider:** wait until the zone's status is green for it in Rivendell, and then list its nameservers.
 
 If your registrar allows only a few nameservers, untick the others under **Nameservers** in the zone's **Settings**.
