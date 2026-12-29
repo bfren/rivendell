@@ -148,6 +148,9 @@ passed.
 On the zone's page, open **History**. **Changes** shows what each version changed, and **Restore** puts back the records
 of an older one.
 
+Edits made within 10 minutes of each other share a row, so to undo them all, restore the row below. **Show each** lists
+them one by one.
+
 ![The history of example.com, with buttons to restore each version or see what it changed](docs/history.png)
 
 ### See what has happened
