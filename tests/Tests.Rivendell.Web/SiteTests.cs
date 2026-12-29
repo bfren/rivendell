@@ -423,6 +423,7 @@ public sealed class SiteTests : IAsyncLifetime
 			$"/providers/{zone.Providers[0].Provider.Id}", "/status", "/providers/new?kind=Other",
 			$"/zones/{zone.Id}/providers/{zone.Providers[0].Provider.Id}/key",
 			$"/zones/{zone.Id}/history/1/changes/1", $"/zones/{zone.Id}/history/2/changes/1", "/activity",
+			$"/zones/{zone.Id}/history/2/run",
 		];
 
 		// Act
@@ -436,7 +437,10 @@ public sealed class SiteTests : IAsyncLifetime
 		Assert.All(shown.Values, x => Assert.Contains("id=\"main\"", x));
 		Assert.Contains("name=\"port\"", shown[$"/zones/{zone.Id}/records/new?type=SRV"]);
 		Assert.Contains("value=\"192.0.2.1\"", shown[$"/zones/{zone.Id}/records/{zone.Records[0].Id}"]);
-		Assert.Contains($"href=\"/zones/{zone.Id}/history/1/restore\"", shown[$"/zones/{zone.Id}/history"]);
+		Assert.Contains($"href=\"/zones/{zone.Id}/history/2/run\">Show each</a>", shown[$"/zones/{zone.Id}/history"]);
+		Assert.DoesNotContain("/history/1/restore", shown[$"/zones/{zone.Id}/history"]); // it is in the run (#269)
+		Assert.Contains($"href=\"/zones/{zone.Id}/history/1/restore\"", shown[$"/zones/{zone.Id}/history/2/run"]);
+		Assert.Contains(">History of example.com: 2 edits</h1>", shown[$"/zones/{zone.Id}/history/2/run"]);
 		Assert.DoesNotContain("name=\"nameservers\"", shown["/providers/new"]);
 		Assert.Contains("name=\"nameservers\"", shown["/providers/new?kind=Other"]);
 		Assert.Contains("name=\"tsig-key\"", shown[$"/zones/{zone.Id}/providers/{zone.Providers[0].Provider.Id}/key"]);
@@ -457,7 +461,7 @@ public sealed class SiteTests : IAsyncLifetime
 		Assert.Contains("the old file", shown[$"/zones/{zone.Id}/history/1"]);
 		Assert.Contains("Nothing differs but the serial", shown[$"/zones/{zone.Id}/history/1/changes/1"]);
 		Assert.Contains("added: </span>the new file", shown[$"/zones/{zone.Id}/history/2/changes/1"]);
-		Assert.Contains($"href=\"/zones/{zone.Id}/history/2/changes/1\"", shown[$"/zones/{zone.Id}/history"]);
+		Assert.Contains($"href=\"/zones/{zone.Id}/history/2/changes/1\"", shown[$"/zones/{zone.Id}/history/2/run"]);
 		Assert.Contains($"href=\"/zones/{zone.Id}/history/1/changes/2\"", shown[$"/zones/{zone.Id}/history/1/restore"]);
 		Assert.Contains("<h1 class=\"card-title\">Activity</h1>", shown["/activity"]);
 		Assert.Contains("BIND not told yet", shown["/"]);
@@ -1038,6 +1042,7 @@ public sealed class SiteTests : IAsyncLifetime
 	[InlineData("/zones/1/providers/1/key")]
 	[InlineData("/zones/1/history")]
 	[InlineData("/zones/1/history/1")]
+	[InlineData("/zones/1/history/1/run")]
 	[InlineData("/zones/1/history/1/changes/1")]
 	[InlineData("/providers/1")]
 	[InlineData("/providers/1/delete")]

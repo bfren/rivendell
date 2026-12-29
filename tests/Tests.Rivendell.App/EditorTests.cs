@@ -1029,13 +1029,15 @@ public class EditorTests
 						"edit",
 						$"/zones/{zone.Id}/history/{ids[0]}",
 						M.None,
-						$"/zones/{zone.Id}/history/{ids[0]}/changes/{ids[1]}"),
+						$"/zones/{zone.Id}/history/{ids[0]}/changes/{ids[1]}",
+						M.None),
 					new(
 						"2026121900",
 						Time,
 						"import",
 						$"/zones/{zone.Id}/history/{ids[1]}",
 						$"/zones/{zone.Id}/history/{ids[1]}/restore",
+						M.None,
 						M.None),
 				],
 				page.Versions);
@@ -1049,7 +1051,7 @@ public class EditorTests
 			using var fixture = await PublishFixture.CreateAsync();
 			var zone = await fixture.AddAsync();
 			var versions = Enumerable.Range(1, 51)
-				.Select(x => new Snapshot(52 - x, zone.Id, (uint)(52 - x), Now, "edit"))
+				.Select(x => new Snapshot(52 - x, zone.Id, (uint)(52 - x), Now, "ddns"))
 				.ToImmutableArray();
 			var editor = fixture.Editor with { History = (_, _) => R.Wrap(versions).AsTask() };
 			var url = $"/zones/{zone.Id}/history";
@@ -1068,6 +1070,123 @@ public class EditorTests
 			Assert.Equal(("1", $"{url}/1/restore"), (last.Serial, last.RestoreUrl.AssertSome()));
 			last.ChangesUrl.AssertNone();
 			Assert.Empty(beyond.Versions);
+		}
+
+		// undoing many edits made in one go would otherwise mean finding the version before the first of them (#269)
+		[Fact]
+		public async Task Edits_Made_Close_Together_Are_One_Row_From_Before_The_First_To_The_Last()
+		{
+			// Arrange: three edits in one run, after another run that is just too long before it
+			using var fixture = await PublishFixture.CreateAsync();
+			var zone = await fixture.AddAsync();
+			var editor = WithHistory(
+				fixture, zone, (30, "edit"), (20, "edit"), (19, "edit"), (8.9, "edit"), (0, "edit"), (-5, "import"));
+			var url = $"/zones/{zone.Id}/history";
+
+			// Act
+			var page = (await HistoryPages.ViewAsync(zone.Id, 1, editor, Ct)).AssertOk();
+
+			// Assert
+			page.Run.AssertNone();
+			Assert.Equal(
+				[
+					new(
+						"6", "2026-12-19 12:19:00Z to 12:30:00Z", "3 edits",
+						$"{url}/6", M.None, $"{url}/6/changes/3", $"{url}/6/run"),
+					new(
+						"3", "2026-12-19 12:00:00Z to 12:08:54Z", "2 edits",
+						$"{url}/3", $"{url}/3/restore", $"{url}/3/changes/1", $"{url}/3/run"),
+					new("1", "2026-12-19 11:55:00Z", "import", $"{url}/1", $"{url}/1/restore", M.None, M.None),
+				],
+				page.Versions);
+		}
+
+		[Theory]
+		[InlineData("ddns")]
+		[InlineData("restore")]
+		[InlineData("import")]
+		[InlineData("provider")]
+		[InlineData("heartbeat")]
+		public async Task Any_Other_Version_Ends_A_Run_And_Is_Never_In_One(string reason)
+		{
+			// Arrange
+			using var fixture = await PublishFixture.CreateAsync();
+			var zone = await fixture.AddAsync();
+			var editor = WithHistory(
+				fixture, zone, (5, "edit"), (4, "edit"), (3, reason), (2, reason), (1, "edit"), (0, "edit"));
+
+			// Act
+			var page = (await HistoryPages.ViewAsync(zone.Id, 1, editor, Ct)).AssertOk();
+
+			// Assert
+			Assert.Equal(["2 edits", reason, reason, "2 edits"], page.Versions.Select(x => x.Reason));
+		}
+
+		[Fact]
+		public async Task A_Run_That_Passes_Midnight_Shows_Both_Dates()
+		{
+			// Arrange
+			using var fixture = await PublishFixture.CreateAsync();
+			var zone = await fixture.AddAsync();
+			var editor = WithHistory(fixture, zone, (725, "edit"), (719, "edit"));
+
+			// Act
+			var page = (await HistoryPages.ViewAsync(zone.Id, 1, editor, Ct)).AssertOk();
+
+			// Assert
+			Assert.Equal("2026-12-19 23:59:00Z to 2026-12-20 00:05:00Z", Assert.Single(page.Versions).Time);
+		}
+
+		// each can still be restored alone, and the first is compared with the version before the run
+		[Fact]
+		public async Task Each_Version_In_A_Run_Can_Be_Listed_From_Any_Of_Them()
+		{
+			// Arrange
+			using var fixture = await PublishFixture.CreateAsync();
+			var zone = await fixture.AddAsync();
+			var editor = WithHistory(
+				fixture, zone, (60, "edit"), (3, "edit"), (2, "edit"), (1, "edit"), (0, "import"));
+			var url = $"/zones/{zone.Id}/history";
+
+			// Act
+			var page = (await HistoryPages.RunAsync(zone.Id, 3, 1, editor, Ct)).AssertOk();
+			var missing = await HistoryPages.RunAsync(zone.Id, 6, 1, editor, Ct);
+
+			// Assert
+			Assert.Equal(("3 edits", url), (page.Run.AssertSome(), page.BackUrl));
+			Assert.Equal(["4", "3", "2"], page.Versions.Select(x => x.Serial));
+			Assert.Equal(
+				[$"{url}/4/restore", $"{url}/3/restore", $"{url}/2/restore"],
+				page.Versions.Select(x => x.RestoreUrl.AssertSome()));
+			Assert.Equal(
+				[$"{url}/4/changes/3", $"{url}/3/changes/2", $"{url}/2/changes/1"],
+				page.Versions.Select(x => x.ChangesUrl.AssertSome()));
+			Assert.All(page.Versions, x => x.RunUrl.AssertNone());
+			missing.AssertFailure().AssertKind(FailureKind.NotFound);
+		}
+
+		// a run split between two pages would look like two, and restoring the second would undo only half of it
+		[Fact]
+		public async Task A_Run_Is_Never_Split_Between_Pages_But_Its_Own_List_Has_Them()
+		{
+			// Arrange
+			using var fixture = await PublishFixture.CreateAsync();
+			var zone = await fixture.AddAsync();
+			var editor = WithHistory(
+				fixture, zone, [.. Enumerable.Range(0, 51).Select(x => (100.0 - x, "edit")), (0, "import")]);
+
+			// Act
+			var all = (await HistoryPages.ViewAsync(zone.Id, 1, editor, Ct)).AssertOk();
+			var first = (await HistoryPages.RunAsync(zone.Id, 52, 1, editor, Ct)).AssertOk();
+			var second = (await HistoryPages.RunAsync(zone.Id, 52, 2, editor, Ct)).AssertOk();
+
+			// Assert
+			Assert.Equal(["51 edits", "import"], all.Versions.Select(x => x.Reason));
+			Assert.False(all.Pager.Show);
+			var url = $"/zones/{zone.Id}/history/52/run";
+			Assert.Equal(new(1, M.None, $"{url}?page=2"), first.Pager);
+			Assert.Equal(new(2, url, M.None), second.Pager);
+			Assert.Equal("2", Assert.Single(second.Versions).Serial);
 		}
 
 		[Fact]
@@ -1273,6 +1392,23 @@ public class EditorTests
 
 		private static async Task<long> FirstAsync(PublishFixture fixture, Zone zone) =>
 			(await fixture.HistoryAsync(zone.Id)).Last().Id;
+
+		// newest first, each so many minutes after now. The IDs and serials count down to 1
+		private static EditorDeps WithHistory(
+			PublishFixture fixture,
+			Zone zone,
+			params (double Minutes, string Reason)[] versions) =>
+			fixture.Editor with
+			{
+				History = (_, _) => R.Wrap(versions
+					.Select((x, i) => new Snapshot(
+						versions.Length - i,
+						zone.Id,
+						(uint)(versions.Length - i),
+						Now.AddMinutes(x.Minutes),
+						x.Reason))
+					.ToImmutableArray()).AsTask(),
+			};
 	}
 
 	public class ProvidersTests
