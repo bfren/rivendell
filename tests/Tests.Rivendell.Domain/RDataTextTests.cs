@@ -121,6 +121,46 @@ public class RDataTextTests
 		RDataText.Parse(type, text).AssertFailure().AssertKind(FailureKind.Invalid);
 	}
 
+	// hosts give a server a whole /64, and `ip addr` puts the size after the server's own address (#267)
+	[Theory]
+	[InlineData("AAAA", "2001:db8:1:2::/64", "64")]
+	[InlineData("AAAA", "2001:db8:1:2::1/64", "64")]
+	[InlineData("AAAA", "2001:db8::1/128", "128")]
+	[InlineData("A", "192.0.2.0/24", "24")]
+	[InlineData("A", "192.0.2.1/32", "32")]
+	public void Parse_Says_When_An_Address_Is_A_Network(string type, string text, string size)
+	{
+		// Act
+		var failure = RDataText.Parse(type, text).AssertFailure();
+
+		// Assert
+		failure.AssertKind(FailureKind.Invalid);
+		Assert.EndsWith(
+			$"'{text}' covers a whole network. Enter one address from it, without the /{size}",
+			failure.ToString());
+	}
+
+	[Theory]
+	[InlineData("AAAA", "2001:db8::/129", "IPv6")]
+	[InlineData("AAAA", "2001:db8::/", "IPv6")]
+	[InlineData("AAAA", "2001:db8::/-1", "IPv6")]
+	[InlineData("AAAA", "2001:db8::/64/64", "IPv6")]
+	[InlineData("AAAA", "nonsense/64", "IPv6")]
+	[InlineData("AAAA", "/64", "IPv6")]
+	[InlineData("AAAA", "192.0.2.0/24", "IPv6")]
+	[InlineData("A", "192.0.2.0/33", "IPv4")]
+	[InlineData("A", "010.0.0.0/8", "IPv4")]
+	[InlineData("A", "2001:db8::/64", "IPv4")]
+	public void Parse_Says_When_Text_Is_Not_An_Address(string type, string text, string family)
+	{
+		// Act
+		var failure = RDataText.Parse(type, text).AssertFailure();
+
+		// Assert
+		failure.AssertKind(FailureKind.Invalid);
+		Assert.EndsWith($"'{text}' is not an {family} address", failure.ToString());
+	}
+
 	// BIND reads these as the real types, so they would get round the rules for those types
 	[Theory]
 	[InlineData("TYPE1")]
