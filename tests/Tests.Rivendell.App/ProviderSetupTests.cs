@@ -113,6 +113,13 @@ public class ProviderSetupTests
 			registrar.Text.IndexOf("If it is in use, ", StringComparison.Ordinal),
 			0,
 			registrar.Text.IndexOf("add these", StringComparison.Ordinal));
+
+		// why to hurry, and what the refusal looks like when nothing is wrong (#127)
+		Assert.Equal(before, registrar.Text.Contains(
+			"anyone with an account at Hurricane Electric could add it", StringComparison.Ordinal));
+		Assert.Equal(before, registrar.Text.Contains(
+			"\"You must delegate to one or more of the slave nameservers\"", StringComparison.Ordinal));
+		Assert.Equal(before, registrar.Text.Contains("take a day or so", StringComparison.Ordinal));
 	}
 
 	// the relay would drop what it sends from an address that isn't let in (#67)
