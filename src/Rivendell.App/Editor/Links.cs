@@ -117,6 +117,15 @@ public static class Links
 		Zone(zoneId, string.Create(CultureInfo.InvariantCulture, $"/history/{snapshotId}{page}"));
 
 	/// <summary>
+	/// Return the address of the list of each version in a run of edits.
+	/// </summary>
+	/// <param name="zoneId">The zone's ID.</param>
+	/// <param name="snapshotId">The ID of any snapshot in the run.</param>
+	/// <returns>The address.</returns>
+	public static string Run(long zoneId, long snapshotId) =>
+		Snapshot(zoneId, snapshotId, "/run");
+
+	/// <summary>
 	/// Return the address of what differs between two snapshots of a zone.
 	/// </summary>
 	/// <param name="zoneId">The zone's ID.</param>

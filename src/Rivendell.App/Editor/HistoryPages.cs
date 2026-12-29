@@ -14,27 +14,39 @@ namespace Rivendell.App;
 /// View model for a zone's history.
 /// </summary>
 /// <param name="Name">The zone's name, without its trailing dot.</param>
-/// <param name="Versions">One page of the versions that have been published, newest first.</param>
+/// <param name="Versions">One page of the rows, newest first.</param>
 /// <param name="Pager">The pages before and after this one.</param>
-/// <param name="BackUrl">The zone's page.</param>
-public sealed record HistoryPage(string Name, ImmutableArray<HistoryRow> Versions, Pager Pager, string BackUrl);
+/// <param name="BackUrl">The zone's page, or its whole history if this is only one run of edits.</param>
+public sealed record HistoryPage(string Name, ImmutableArray<HistoryRow> Versions, Pager Pager, string BackUrl)
+{
+	/// <summary>
+	/// Gets which run of edits this is, such as <c>11 edits</c>, or <c>None</c> if it is the whole history.
+	/// </summary>
+	public Maybe<string> Run { get; init; }
+}
 
 /// <summary>
-/// One version of a zone.
+/// One version of a zone, or a run of edits made close together.
 /// </summary>
-/// <param name="Serial">The serial.</param>
-/// <param name="Time">When it was published, in UTC.</param>
-/// <param name="Reason">Why, one of <see cref="PublishReason"/>.</param>
-/// <param name="FileUrl">The zone file that was published.</param>
-/// <param name="RestoreUrl">The form that restores it, or <c>None</c> if it is the current version.</param>
-/// <param name="ChangesUrl">What changed since the version before it, or <c>None</c> if it is the first.</param>
+/// <param name="Serial">The serial, which is the last one of a run.</param>
+/// <param name="Time">When it was published, in UTC, or from when to when for a run.</param>
+/// <param name="Reason">Why, one of <see cref="PublishReason"/>, or how many edits are in a run.</param>
+/// <param name="FileUrl">The zone file that was published, which is the last one of a run.</param>
+/// <param name="RestoreUrl">
+/// The form that restores it, or the last version of a run, or <c>None</c> if that is the current version.
+/// </param>
+/// <param name="ChangesUrl">
+/// What changed since the version before it, or before a run, or <c>None</c> if there is none before.
+/// </param>
+/// <param name="RunUrl">Each version in a run, or <c>None</c> if this is only one version.</param>
 public sealed record HistoryRow(
 	string Serial,
 	string Time,
 	string Reason,
 	string FileUrl,
 	Maybe<string> RestoreUrl,
-	Maybe<string> ChangesUrl);
+	Maybe<string> ChangesUrl,
+	Maybe<string> RunUrl);
 
 /// <summary>
 /// View model for what differs between two versions of a zone.
@@ -59,7 +71,14 @@ public sealed record ChangeLine(string Sign, string Meaning, string Css, string 
 public static class HistoryPages
 {
 	/// <summary>
-	/// Return one page of a zone's history.
+	/// How long after an edit the next one still belongs to the same run.
+	/// </summary>
+	public static readonly TimeSpan RunGap =
+		TimeSpan.FromMinutes(10);
+
+	/// <summary>
+	/// Return one page of a zone's history. A run of edits, each within <see cref="RunGap"/> of the one before, is one
+	/// row, so that everything done in one go can be compared and undone together.
 	/// </summary>
 	/// <param name="zoneId">The zone's ID.</param>
 	/// <param name="page">Which page, from 1. Anything less is the first.</param>
@@ -69,24 +88,111 @@ public static class HistoryPages
 	public static Task<Result<HistoryPage>> ViewAsync(long zoneId, int page, EditorDeps deps, CancellationToken ct) =>
 		from zone in deps.Zone(zoneId, ct)
 		from history in deps.History(zoneId, ct)
-		let skip = (int)Math.Min(Pager.Skip(page), history.Length)
-		select new HistoryPage(
-			ZonePages.Display(zone.Name),
-			[
-				// the newest is the current one. Another can have the same serial, if restoring it changed only comments
-				.. history.Index().Skip(skip).Take(Pager.Size).Select(row => ToRow(zoneId, history, row.Index)),
-			],
-			Pager.For(Links.Zone(zoneId, "/history"), page, history.Length - skip > Pager.Size),
-			Links.Zone(zoneId));
+		select ToPage(zone, history, Runs(history), page, Links.Zone(zoneId, "/history"), Links.Zone(zoneId));
 
-	private static HistoryRow ToRow(long zoneId, ImmutableArray<Snapshot> history, int i) =>
-		new(
-			Form.Text(history[i].Serial),
-			Time(history[i]),
-			history[i].Reason,
-			Links.Snapshot(zoneId, history[i].Id),
-			i == 0 ? M.None : Links.Snapshot(zoneId, history[i].Id, "/restore"),
-			i + 1 < history.Length ? Links.Changes(zoneId, history[i + 1].Id, history[i].Id) : M.None);
+	/// <summary>
+	/// Return one page of the versions in a run of edits, each in its own row.
+	/// </summary>
+	/// <param name="zoneId">The zone's ID.</param>
+	/// <param name="snapshotId">The ID of any snapshot in the run.</param>
+	/// <param name="page">Which page, from 1. Anything less is the first.</param>
+	/// <param name="deps">Effects to call.</param>
+	/// <param name="ct">Cancellation token.</param>
+	/// <returns>The view model, or a failure if the zone has no such snapshot or it can't be read.</returns>
+	public static Task<Result<HistoryPage>> RunAsync(
+		long zoneId,
+		long snapshotId,
+		int page,
+		EditorDeps deps,
+		CancellationToken ct) =>
+		from zone in deps.Zone(zoneId, ct)
+		from history in deps.History(zoneId, ct)
+		from run in Runs(history)
+			.FirstOrNone(x => history[x.Newest..(x.Oldest + 1)].Any(version => version.Id == snapshotId))
+			.ToResult(() => R
+				.Fail("There is no snapshot with ID {Id}", snapshotId)
+				.WithKind(FailureKind.NotFound))
+			.AsTask()
+		select ToPage(
+			zone,
+			history,
+			[.. Enumerable.Range(run.Newest, Count(run)).Select(i => (i, i))],
+			page,
+			Links.Run(zoneId, snapshotId),
+			Links.Zone(zoneId, "/history")) with
+		{
+			Run = Reason(history, run),
+		};
+
+	private static HistoryPage ToPage(
+		Zone zone,
+		ImmutableArray<Snapshot> history,
+		ImmutableArray<(int Newest, int Oldest)> rows,
+		int page,
+		string url,
+		string backUrl)
+	{
+		var skip = (int)Math.Min(Pager.Skip(page), rows.Length);
+		return new(
+			ZonePages.Display(zone.Name),
+			[.. rows.Skip(skip).Take(Pager.Size).Select(row => ToRow(zone.Id, history, row))],
+			Pager.For(url, page, rows.Length - skip > Pager.Size),
+			backUrl);
+	}
+
+	// the positions in the history, which is newest first, of the first and last version in each row. The time is from
+	// one edit to the next, because a fixed period could split a session halfway through a change (#269)
+	private static ImmutableArray<(int Newest, int Oldest)> Runs(ImmutableArray<Snapshot> history)
+	{
+		var runs = new List<(int Newest, int Oldest)>();
+		foreach (var (i, version) in history.Index())
+		{
+			if (i > 0 && IsSameRun(history[i - 1], version))
+			{
+				runs[^1] = (runs[^1].Newest, i);
+			}
+			else
+			{
+				runs.Add((i, i));
+			}
+		}
+
+		return [.. runs];
+	}
+
+	private static bool IsSameRun(Snapshot newer, Snapshot older) =>
+		newer.Reason == PublishReason.Edit
+		&& older.Reason == PublishReason.Edit
+		&& newer.CreatedAt - older.CreatedAt <= RunGap;
+
+	private static int Count((int Newest, int Oldest) run) =>
+		run.Oldest - run.Newest + 1;
+
+	private static HistoryRow ToRow(long zoneId, ImmutableArray<Snapshot> history, (int Newest, int Oldest) run)
+	{
+		var newest = history[run.Newest];
+		var before = run.Oldest + 1;
+		return new(
+			Form.Text(newest.Serial),
+			Period(history[run.Oldest], newest),
+			Reason(history, run),
+			Links.Snapshot(zoneId, newest.Id),
+			// the newest is the current one. Another can have the same serial, if restoring it changed only comments
+			run.Newest == 0 ? M.None : Links.Snapshot(zoneId, newest.Id, "/restore"),
+			before < history.Length ? Links.Changes(zoneId, history[before].Id, newest.Id) : M.None,
+			Count(run) > 1 ? Links.Run(zoneId, newest.Id) : M.None);
+	}
+
+	private static string Reason(ImmutableArray<Snapshot> history, (int Newest, int Oldest) run) =>
+		Count(run) == 1
+			? history[run.Newest].Reason
+			: string.Create(F.DisplayCulture, $"{Count(run)} edits");
+
+	private static string Period(Snapshot first, Snapshot last) =>
+		first.CreatedAt == last.CreatedAt ? Time(last)
+		: first.CreatedAt.Date == last.CreatedAt.Date
+			? $"{Time(first)} to {last.CreatedAt.ToString("HH:mm:ss'Z'", F.DisplayCulture)}"
+		: $"{Time(first)} to {Time(last)}";
 
 	/// <summary>
 	/// Return the zone file that a snapshot published.

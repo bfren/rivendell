@@ -1,6 +1,6 @@
 <div class="card">
     <div class="card-header">
-        <h1 class="card-title">History of {~ page.Name ~}</h1>
+        <h1 class="card-title">History of {~ page.Name ~}{~@ if page.Run is Some run ~}: {~ run ~}{~@ /if ~}</h1>
         <div class="card-actions"><a class="btn" href="{~ page.BackUrl ~}">Back</a></div>
     </div>
     <div class="table-responsive">
@@ -25,6 +25,9 @@
                         <a class="btn btn-sm" href="{~ changesUrl ~}">Changes</a>
                         {~@ /if ~}
                         <a class="btn btn-sm" href="{~ version.FileUrl ~}">AXFR</a>
+                        {~@ if version.RunUrl is Some runUrl ~}
+                        <a class="btn btn-sm" href="{~ runUrl ~}">Show each</a>
+                        {~@ /if ~}
                     </td>
                 </tr>
                 {~@ /each ~}
