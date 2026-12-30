@@ -4,6 +4,12 @@ All notable changes to Rivendell are listed here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+## [0.11.4] - 2026-12-30
+
+### Changed
+
+- Rivendell runs on [Merlin 1.0.0-rc.7](https://github.com/bfren/merlin/releases/tag/v1.0.0-rc.7) and [Wrap 3.0.0-rc.7](https://github.com/bfren/wrap/releases/tag/v3.0.0-rc.7) ([#275](https://github.com/bfren/rivendell/issues/275)).
+
 ## [0.11.3] - 2026-12-29
 
 ### Changed
@@ -292,7 +298,8 @@ The first release. Versions before 1.0 may change without notice. It runs on Mer
 - `deploy/` has the files to run the relay on galadriel, and WireGuard, BIND (`quay.io/bfren/bind:1.0`) and the app at home (#34, #36, #45). See [deploy/README.md](deploy/README.md).
 - Publishing a release builds the `rivendell`, `rivendell-relay` and `rivendell-tunnel` images for amd64 and arm64, and pushes them to Quay.io and Docker Hub. The compose files in `deploy/` use them, pinned to the version (#61).
 
-[Unreleased]: https://github.com/bfren/rivendell/compare/v0.11.3...HEAD
+[Unreleased]: https://github.com/bfren/rivendell/compare/v0.11.4...HEAD
+[0.11.4]: https://github.com/bfren/rivendell/compare/v0.11.3...v0.11.4
 [0.11.3]: https://github.com/bfren/rivendell/compare/v0.11.2...v0.11.3
 [0.11.2]: https://github.com/bfren/rivendell/compare/v0.11.1...v0.11.2
 [0.11.1]: https://github.com/bfren/rivendell/compare/v0.11.0...v0.11.1
