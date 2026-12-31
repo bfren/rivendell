@@ -3,6 +3,7 @@
 # Rivendell — Native AOT build on Alpine, so the binary links against musl, which the live image has too.
 # Any AOT or trim warning fails the publish (TreatWarningsAsErrors in src/Directory.Build.props).
 # The debug symbols are left out, because they are twice the size of the app and it doesn't need them to run (#29).
+# That setting misses the other projects' .pdb files, so they are deleted, with the .xml documentation (#279).
 
 ARG DOTNET_VERSION=11.0
 
@@ -18,7 +19,8 @@ RUN case "${TARGETARCH}" in \
         *) echo "Unsupported architecture: ${TARGETARCH}" >&2; exit 1 ;; \
     esac \
     && dotnet publish src/Rivendell.Web/Rivendell.Web.csproj -c Release -r "${rid}" -o /out \
-        -p:CopyOutputSymbolsToPublishDirectory=false
+        -p:CopyOutputSymbolsToPublishDirectory=false \
+    && rm -f /out/*.pdb /out/*.xml
 
 # The app runs as www, as an S6 service (overlay/). This Alpine must not be older than the build stage's, because a
 # binary may not run on an older musl.

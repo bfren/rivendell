@@ -14,7 +14,8 @@
       - a request without the proxy's header is refused, and so is a form sent by another site, but not by our own page;
       - a zone can be added, checked and imported, which runs named-checkzone and named-compilezone;
       - BIND, running as named in www's group, can sign a zone, and the app can then remove it and BIND's files;
-      - the image has no debug symbols, and requests are not logged.
+      - the image has no debug symbols or documentation files, and requests are not logged;
+      - a stack trace has file names and line numbers.
 
 .EXAMPLE
     ./scripts/aot-check.ps1
@@ -94,8 +95,13 @@ try {
     # the health check asks every 30 seconds, so logging each request would hide the rest (#29)
     if ($log -match 'Request starting') { throw 'Requests are logged.' }
 
-    docker exec $name test ! -e /app/Rivendell.Web.dbg
-    if ($LASTEXITCODE -ne 0) { throw 'The debug symbols are in the image.' }
+    $unused = docker exec $name find /app -name '*.dbg' -o -name '*.pdb' -o -name '*.xml'
+    if ($LASTEXITCODE -ne 0) { throw 'The files in /app could not be listed.' }
+    if ($unused) { throw "The image has files that the app doesn't need: $($unused -join ', ')" }
+
+    # without the proxy's secret the app stops with an exception, which should say where it was thrown (#281)
+    $trace = (docker run --rm --platform $Platform --entrypoint /app/Rivendell.Web $tag 2>&1) -join [Environment]::NewLine
+    if ($trace -notmatch 'Config\.cs:line \d+') { Write-Host $trace; throw 'A stack trace has no line numbers.' }
 
     # an ID is read from the path as a whole number: the app looks for zone 7, and anything else matches no route
     $browser = $user + @{ Accept = 'text/html' } # so the reason is in a page, as text
