@@ -19,6 +19,6 @@ RUN apk add --no-cache bind bind-tools diffutils sqlite wireguard-tools \
     && ln -s /rivendell/v/keys /etc/bind/keys \
     && ln -s /rivendell/v/named /var/lib/bind \
     && ln -s /rivendell/v/bind /var/lib/rivendell/bind \
-    && echo '0 23 * * * /usr/bin/nu /setup/setup.nu backup --alone > /proc/1/fd/1 2>&1' >> /etc/bf/templates/root.esh \
+    && echo '0 23 * * * /usr/bin/nu /setup/setup.nu backup --scheduled > /proc/1/fd/1 2>&1' >> /etc/bf/templates/root.esh \
     && BF_IMAGE=rivendell-setup BF_VERSION="$(cat /tmp/Version)" bf-install
 ENTRYPOINT ["/usr/bin/nu", "/setup/setup.nu"]
