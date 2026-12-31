@@ -22,7 +22,7 @@ namespace Rivendell.App;
 /// <param name="KeysDirectory">Where the keys are that were made before Rivendell made them itself (#69).</param>
 /// <param name="Ntfy">Where to send alerts, or <c>None</c> to send none.</param>
 /// <param name="BindAlertAfter">How long BIND can be behind before an alert is sent.</param>
-/// <param name="BackupDirectory">Where the backups are, of which the app can read only the names.</param>
+/// <param name="BackupDirectory">Where the backups are, of which the app can read only the names and reasons.</param>
 /// <param name="BackupKeepFor">How long backups are kept, which the app only shows.</param>
 public sealed record Settings(
 	string ConnectionString,

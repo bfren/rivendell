@@ -453,8 +453,10 @@ Home backs itself up every day at 23:00 and before each upgrade, and keeps each 
 the database, `.env`, every key, and the Compose, BIND, firewall and tunnel files. Rivendell goes on running meanwhile.
 
 - **To make one now:** `./rv backup`, in Rivendell's folder.
-- **To see them:** open **Backups** in Rivendell, which has the command to restore each.
+- **To see them:** open **Backups** in Rivendell, which says why each was made, and has the commands to restore and delete
+  it.
 - **To restore one:** `./rv restore 2026-12-26-2300`, with the name of yours.
+- **To delete one:** `./rv delete 2026-12-26-2300`. It asks if you are sure, because this can't be undone.
 
 The time is in the time zone `BF_TZ` in `.env`. To keep backups for longer or shorter, set `BACKUP_KEEP_FOR` there: a
 number and then `hr`, `day` or `wk`, with no space, such as `14day` or `8wk`. If it is empty or invalid, `28day` is used

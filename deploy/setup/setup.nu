@@ -36,6 +36,7 @@ def main [] {
     print "  check                       look for anything that is wrong, and say what to do about it"
     print "  check DOMAIN                on the remote: the same, and whether home answers for that domain"
     print "  backup                      back up everything. At home this is also done every day at 23:00"
+    print "  delete NAME                 delete one backup, after asking if you are sure"
     print "  restore NAME                stop, put back everything from that backup, and start again"
     print "  upgrade VERSION             back up, change to that version, start it and check it"
     print "  upgrade VERSION --verbose   the same, and show what Docker says and what is different in the files"
@@ -204,20 +205,43 @@ def print_images [compose: string, env_file: string] {
 # before this version
 def "main backup" [
     --alone      # Not before an upgrade, so a topic that would stop the new version doesn't matter
+    --scheduled  # The daily one, which isn't before an upgrade either
     --stopped    # Before a restore: Rivendell isn't running, and no old backup is deleted, or it could be the one to restore
 ] {
     need_root
     role | ignore
     # rv then starts the old version again. This one wouldn't start, and without the relay the providers can't reach
     # home. An rv from before this version runs it too, so the check has to be here and not in rv (#153)
-    if not ($alone or $stopped) {
+    if not ($alone or $scheduled or $stopped) {
         for problem in (check_topic) {
             stop $"($problem)\nNothing has been backed up or changed. Put it right, then upgrade again."
         }
     }
-    let name = make_backup $stopped
+    # the Backups page says what each of these means (Backups.cs)
+    let reason = if $stopped { "restore" } else if $scheduled { "schedule" } else if $alone { "manual" } else { "upgrade" }
+    let name = make_backup $stopped $reason
     if not $stopped { delete_old_backups }
     print $"Backed up as ($name). It has your keys in it, so keep it private.\nTo go back to it: ./rv restore ($name)"
+}
+
+# Delete one backup, whole or not. There is no way to skip the question, because this can't be undone (#296)
+def "main delete" [
+    name: string    # The backup's name
+] {
+    need_root
+    let names = backup_names
+    # this also means that the name can't be a path to anything else
+    if $name not-in $names { stop $"There is no backup called ($name). Nothing has been deleted." }
+    if not (is-terminal --stdin) {
+        stop "This asks if you are sure, so run it in a terminal. Nothing has been deleted."
+    }
+    let file = reason_file $name
+    let reason = if ($file | path exists) { $" \((open --raw $file | into string | str trim))" } else { "" }
+    if ($names | length) == 1 { print "This is the only backup here." }
+    let answer = input $"Delete the backup ($name)($reason)? This can't be undone. [y/N] " | str trim
+    if $answer !~ '(?i)^y(es)?$' { stop "Nothing has been deleted." }
+    delete_backups [$name]
+    print $"Deleted ($name)."
 }
 
 # Check that a backup can be restored, and list the images that it needs, for rv to get before it stops anything
@@ -298,6 +322,10 @@ def backup_names []: nothing -> list<string> {
     ls --short-names $backups | where type == dir and name =~ $backup_name | get name | sort
 }
 
+# Why a backup was made. It is beside the backup, because the app can't open one, and isn't in its name, because versions
+# before this one couldn't restore it (#295)
+def reason_file [name: string]: nothing -> string { $"($backups)/.($name).reason" }
+
 # Whether SQLite can read a copy of the database. It is read from another place, because opening it can write beside it
 def is_whole [path: string]: nothing -> bool {
     # deleted afterwards, because the daily container runs for months, and the keys are in it
@@ -311,7 +339,7 @@ def is_whole [path: string]: nothing -> bool {
 
 # Copy everything to a new folder, and return its name. It has another name until it is finished, so that half a backup
 # is never listed or restored
-def make_backup [stopped: bool]: nothing -> string {
+def make_backup [stopped: bool, reason: string]: nothing -> string {
     mkdir $backups
     let now = date now | format date "%Y-%m-%d-%H%M"
     # there can be two in a minute, and in the hour that a clock goes back
@@ -330,10 +358,11 @@ def make_backup [stopped: bool]: nothing -> string {
             copy_item $"($root)/v/($item)" $"($part)/v/($item)"
         }
         if not $stopped and ($"($root)/v/data" | path exists) { copy_data $"($part)/v/data" }
+        $reason | save --force --raw (reason_file $name)
         ^mv $part $"($backups)/($name)"
     } catch {|e|
         # $part always ends with a dot and a date
-        ^rm -rf $part
+        ^rm -rf $part (reason_file $name)
         stop $"The backup failed: ($e.msg)"
     }
     $name
@@ -368,9 +397,16 @@ def delete_old_backups [] {
     let parts = ls --all --short-names $backups | where type == dir and name starts-with "." | get name
         | where {|x| ($x | str substring 1..) =~ $backup_name and $x < $cut_off }
     # never the newest 7, so that a clock that is months ahead can't delete them all
-    for name in ((backup_names | drop 7 | where $it < $oldest) ++ $parts) {
-        # it matches $backup_name, so it can't be the folder itself or be outside it
-        ^rm -rf $"($backups)/($name)"
+    delete_backups (backup_names | drop 7 | where $it < $oldest)
+    for part in $parts { ^rm -rf $"($backups)/($part)" $"($backups)/($part).reason" }
+}
+
+# Delete backups, whose names must be from backup_names, so that none can be the folder itself or be outside it. Each is
+# renamed first, so that if this is cut off, half a backup is never listed, and a later backup deletes the rest
+def delete_backups [names: list<string>] {
+    for name in $names {
+        ^mv $"($backups)/($name)" $"($backups)/.($name)"
+        ^rm -rf $"($backups)/.($name)" (reason_file $name)
     }
 }
 

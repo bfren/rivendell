@@ -453,6 +453,11 @@ If .env has gone, copy it back from the newest folder in v/backup."
             fi ;;
         check) check "$2" ;;
         backup) setup backup --alone ;;
+        delete)
+            [ -n "$2" ] || stop "Say which backup, such as: ./rv delete 2026-12-26-2200
+They are listed on the Backups page in Rivendell, and are in v/backup"
+            use_terminal
+            setup delete "$2" ;;
         restore) restore "$2" ;;
         upgrade) shift; upgrade "$@" ;;
         help) setup ;;

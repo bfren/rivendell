@@ -80,7 +80,7 @@ public sealed class SiteTests : IAsyncLifetime
 	}
 
 	[Fact]
-	public async Task The_Backups_Page_Has_A_Button_To_Copy_Each_Command()
+	public async Task The_Backups_Page_Has_Each_Reason_And_A_Button_To_Copy_Each_Command()
 	{
 		// Arrange
 		using var client = await StartAsync();
@@ -88,6 +88,8 @@ public sealed class SiteTests : IAsyncLifetime
 		// Act
 		var none = await client.GetStringAsync("/backups", Ct);
 		folder.CreateSubdirectory("backup/2026-12-26-2200");
+		await File.WriteAllTextAsync(
+			Path.Combine(folder.FullName, "backup", ".2026-12-26-2200.reason"), "manual", Ct);
 		var one = await client.GetStringAsync("/backups", Ct);
 
 		// Assert
@@ -95,6 +97,8 @@ public sealed class SiteTests : IAsyncLifetime
 		Assert.Contains("data-copy=\"./rv backup\"", none);
 		Assert.Contains("Backups are kept for <strong>28 days</strong>", none);
 		Assert.Contains("data-copy=\"./rv restore 2026-12-26-2200\"", one);
+		Assert.Contains("data-copy=\"./rv delete 2026-12-26-2200\"", one);
+		Assert.Matches("<abbr [^>]*title=\"Someone ran ./rv backup.\"[^>]*>manual</abbr>", one);
 	}
 
 	// Guard refuses every other file too, so a page that asked for one would look broken (#66)
