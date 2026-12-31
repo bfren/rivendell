@@ -19,19 +19,29 @@ public sealed record BackupsPage(string KeepFor, ImmutableArray<BackupRow> Rows)
 /// One backup.
 /// </summary>
 /// <param name="Time">When it was made, in the server's time zone.</param>
-/// <param name="Command">The command that restores it.</param>
-public sealed record BackupRow(string Time, string Command);
+/// <param name="Reason">Why it was made, or empty if nothing says.</param>
+/// <param name="Meaning">What the reason means, or <c>None</c> if it isn't a known one.</param>
+/// <param name="Restore">The command that restores it.</param>
+/// <param name="Delete">The command that deletes it.</param>
+public sealed record BackupRow(string Time, string Reason, Maybe<string> Meaning, string Restore, string Delete);
 
 /// <summary>
 /// Effects and settings that <see cref="GetBackups"/> needs.
 /// </summary>
 /// <param name="Names">Lists the names of the folders that backups are in.</param>
+/// <param name="Reason">
+/// Returns why the backup with a name was made, or <c>None</c> if nothing says, as for those from before
+/// reasons were kept.
+/// </param>
 /// <param name="KeepFor">How long backups are kept.</param>
-public sealed record BackupsDeps(Func<Result<ImmutableArray<string>>> Names, TimeSpan KeepFor);
+public sealed record BackupsDeps(
+	Func<Result<ImmutableArray<string>>> Names,
+	Func<string, Maybe<string>> Reason,
+	TimeSpan KeepFor);
 
 /// <summary>
-/// The backups page: home's backups, with the commands that make and restore them. The app never runs those, and can't
-/// open a backup, because each has every key in it (#236).
+/// The backups page: home's backups, with the commands that make, restore and delete them. The app never runs those,
+/// and can't open a backup, because each has every key in it (#236).
 /// </summary>
 public static class GetBackups
 {
@@ -64,9 +74,7 @@ public static class GetBackups
 					.FilterMap(name => Parse(name).Map(x => (Name: name, x.Time, x.Number)))
 					.OrderByDescending(x => x.Time)
 					.ThenByDescending(x => x.Number)
-					.Select(x => new BackupRow(
-						x.Time.ToString("yyyy-MM-dd HH:mm", F.DisplayCulture),
-						$"./rv restore {x.Name}")),
+					.Select(x => Row(x.Name, x.Time, deps.Reason(x.Name))),
 			]));
 
 	/// <summary>
@@ -76,6 +84,25 @@ public static class GetBackups
 	/// <returns>True if it has the name of one.</returns>
 	internal static bool IsBackup(string name) =>
 		Parse(name) is Some<(DateTime, int)>;
+
+	private static BackupRow Row(string name, DateTime time, Maybe<string> reason) =>
+		new(
+			time.ToString("yyyy-MM-dd HH:mm", F.DisplayCulture),
+			reason.UnwrapOr(""),
+			reason.Bind(Meaning),
+			$"./rv restore {name}",
+			$"./rv delete {name}");
+
+	// as setup.nu writes them
+	private static Maybe<string> Meaning(string reason) =>
+		reason switch
+		{
+			"schedule" => "Rivendell made this at its daily time.",
+			"upgrade" => "./rv upgrade made this before it changed anything.",
+			"manual" => "Someone ran ./rv backup.",
+			"restore" => "./rv restore made this of what was there, before it put an earlier backup back.",
+			_ => M.None,
+		};
 
 	// in the largest unit that is exact, so that a day and a half isn't shown as 1 day
 	private static string Time(TimeSpan time) =>

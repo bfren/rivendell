@@ -54,6 +54,9 @@ public static class Deps
 	public static BackupsDeps ForBackups(Settings settings) =>
 		new(
 			Names: () => R.Try<ImmutableArray<string>>(() => [.. BackupFolders(settings).Select(x => x.Name)]),
+			// setup.nu writes it beside the backup, which the app can't open (#295)
+			Reason: name => R.Try(() => File.ReadAllText(Path.Combine(settings.BackupDirectory, $".{name}.reason")))
+				.Match(fFail: _ => M.None, fOk: x => M.Wrap(x.Trim())),
 			KeepFor: settings.BackupKeepFor);
 
 	/// <summary>
