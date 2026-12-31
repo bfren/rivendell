@@ -45,7 +45,9 @@ services:
       - ./v/bind:/var/lib/rivendell/bind
       - ./v/keys/rndc.key:/etc/bind/rndc.key:ro
       - ./v/keys:/etc/bind/keys:ro # keys made before Rivendell made them itself, which it reads when it starts (#69)
-      - ./v/backup:/backup:ro # it lists their names. Only root can open one
+      # it lists their names and reasons, and only root can open one. Read-only, or whoever took over the app could delete
+      # them all, or plant one whose rv would run on the server once it was restored (#296)
+      - ./v/backup:/backup:ro
     restart: unless-stopped
 
   bind:
