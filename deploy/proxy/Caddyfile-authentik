@@ -5,6 +5,8 @@
 
 rivendell.example.com {
 	route {
+		encode
+
 		reverse_proxy /outpost.goauthentik.io/* http://authentik:9000
 
 		# the app trusts this header, so never pass on one that a browser sent

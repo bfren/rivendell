@@ -3,6 +3,8 @@
 # 'caddy hash-password' makes, and <secret> to PROXY_SECRET from .env in Rivendell's folder.
 
 rivendell.example.com {
+	encode
+
 	basic_auth {
 		me <hash>
 	}
