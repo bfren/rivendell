@@ -5,7 +5,7 @@
 
 rivendell.example.com {
 	route {
-		encode
+		encode zstd gzip # Caddy before 2.9 compresses nothing unless they are named
 
 		reverse_proxy /outpost.goauthentik.io/* http://authentik:9000
 
