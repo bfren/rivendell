@@ -839,6 +839,7 @@ def compose_env [key: string]: nothing -> string {
     | reverse # the last one counts
     | get --optional 0
     | default ""
+    | str trim # first, because Compose takes a # that nothing comes before as the value
     | str replace --regex '\s+#.*$' ""
     | str trim
     | str replace --regex `^"(.*)"$|^'(.*)'$` "$1$2"
