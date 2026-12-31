@@ -161,7 +161,7 @@ def find_address [host: string]: nothing -> any {
 
 # Until 0.2.0 it was in docker-compose.yml
 def kept_address []: nothing -> any {
-    let kept = read_env (settings) REMOTE_IP
+    let kept = compose_env REMOTE_IP
     if $kept != "" { return $kept }
     if not ($compose | path exists) { return null }
     open --raw $compose | parse --regex 'Rivendell__PrimaryAddress=(?<it>[0-9.]+)' | get --optional 0.it
@@ -196,7 +196,7 @@ def print_images [compose: string, env_file: string] {
     let settings = open --raw $env_file | into string
     open --raw $compose
     | parse --regex '(?m)^\s*image: (?<name>[^$\s]+)\$\{(?<key>\w+)'
-    | each {|x| print $"($x.name)(read_env $settings $x.key)" }
+    | each {|x| print $"($x.name)(compose_env $x.key $settings)" }
     | ignore
 }
 
@@ -284,7 +284,7 @@ def find_backup [name: string]: nothing -> string {
     for file in [.env docker-compose.yml rv] {
         if not ($path | path join $file | path exists) { stop $"($name) has no ($file), so it isn't a whole backup. Nothing has been changed." }
     }
-    let theirs = read_env (open --raw $"($path)/.env" | into string) RIVENDELL_ROLE
+    let theirs = compose_env RIVENDELL_ROLE (open --raw $"($path)/.env" | into string)
     if $theirs not-in ["" (role)] { stop $"($name) is a backup of the other machine: ($theirs). Nothing has been changed." }
     let copy = $path | path join "v/data/rivendell.db"
     if ($copy | path exists) and not (is_whole $copy) {
@@ -505,7 +505,7 @@ def check_home []: nothing -> list<string> {
     if not ($named | path exists) or not ($tunnel | path exists) { return $found }
 
     let host = endpoint
-    let address = read_env (settings) REMOTE_IP
+    let address = compose_env REMOTE_IP
     let now = if $host == null { null } else { find_address $host }
     if (read_env (settings) PROXY_SECRET) == "" { $found ++= ["PROXY_SECRET in .env is empty. Run 'home' again."] }
     if $host == null {
@@ -547,7 +547,6 @@ def check_remote []: nothing -> list<string> {
     if not ($root | path join docker-compose.yml | path exists) {
         $found ++= ["docker-compose.yml is missing. Run 'remote' again."]
     }
-    let settings = settings
     for key in [RELAY_IP SECONDARIES] {
         if (compose_env $key) == "" { $found ++= [$"($key) in .env is empty. Run 'remote' again."] }
     }
@@ -560,7 +559,7 @@ def check_remote []: nothing -> list<string> {
             $found ++= ["AllowedIPs in v/wg/wg-rivendell.conf must be 10.18.7.2/32 on the remote."]
         }
     }
-    let own = read_env $settings RELAY_IP
+    let own = compose_env RELAY_IP
     let here = ^ip -4 -o addr | parse --regex 'inet (?<ip>[0-9.]+)' | get ip
     if $own != "" and (own_address) != null and $own not-in $here {
         $found ++= [$"RELAY_IP in .env is ($own), but this machine's own address is (own_address). Use that one."]
@@ -657,7 +656,7 @@ def need_root [] {
 
 # Which machine this is. Until 0.2.0 it wasn't in .env, and only home had named.conf (#88)
 def find_role []: nothing -> any {
-    let role = read_env (settings) RIVENDELL_ROLE
+    let role = compose_env RIVENDELL_ROLE
     if $role in ["home" "remote"] { return $role }
     if $role != "" { stop $"RIVENDELL_ROLE in .env is '($role)', but must be home or remote." }
     if ($named | path exists) { return "home" }
@@ -835,8 +834,11 @@ def read_env [text: string, key: string]: nothing -> string {
 # A setting as Docker Compose gives it to a container, however its line is spaced, and without its quotes or a comment
 # after it, or a topic that works when it is written by hand would be refused here. Only for looking: what is written
 # back must be read with read_env, which keeps the quotes that stop Compose reading a $ as its own (#153)
-def compose_env [key: string]: nothing -> string {
-    settings
+def compose_env [
+    key: string
+    text?: string    # another .env, such as a backup's
+]: nothing -> string {
+    $text | default (settings)
     | lines
     | parse --regex ('^\s*(?:export\s+)?' + $key + '\s*=(?<it>.*)$')
     | get it
