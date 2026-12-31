@@ -103,7 +103,7 @@ When `Version` changes, change it in both `.env.example` files and `deploy/READM
 
 ## Vendored front-end files
 
-Pinned copies in `src/Rivendell.Web/wwwroot/lib/`, unmodified. From npm packages:
+Pinned copies in `src/Rivendell.Web/wwwroot/lib/`, unmodified except for the icons. From npm packages:
 
 | File | npm package | Version | Licence |
 |---|---|---|---|
@@ -113,6 +113,9 @@ Pinned copies in `src/Rivendell.Web/wwwroot/lib/`, unmodified. From npm packages
 | `bootstrap-icons/bootstrap-icons.svg` | `bootstrap-icons` | 1.13.2 | MIT |
 
 htmx 4 is on npm's `next` tag; `latest` is still htmx 2.
+
+`bootstrap-icons.svg` has only the icons in use, because the whole file is 1.1 MB. To add one, copy its `<symbol>` from
+the same file in the npm package. A test fails if an icon is missing or no longer used.
 
 Fonts, from GitHub:
 

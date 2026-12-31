@@ -230,6 +230,27 @@ public sealed class SiteTests : IAsyncLifetime
 			types);
 	}
 
+	// a missing icon would only show as blank. Copy.plume is given its icon's name, as its last argument (#280)
+	[Fact]
+	public void The_Icon_File_Has_Only_The_Icons_In_Use()
+	{
+		// Arrange
+		var views = Directory.GetFiles(
+			Path.Combine(AppContext.BaseDirectory, "Views"), "*", SearchOption.AllDirectories);
+		var webroot = Path.Combine(AppContext.BaseDirectory, "wwwroot");
+		var icons = File.ReadAllText(Path.Combine(webroot, "lib", "bootstrap-icons", "bootstrap-icons.svg"));
+
+		// Act
+		var used = views.Append(Path.Combine(webroot, "site.js"))
+			.SelectMany(x => Regex.Matches(
+				File.ReadAllText(x), "bootstrap-icons\\.svg#([a-z0-9-]+)|\\{~ Copy\\(.*?, \"([a-z0-9-]+)\"\\) ~\\}"))
+			.Select(x => x.Groups[1].Value + x.Groups[2].Value)
+			.Distinct();
+
+		// Assert
+		Assert.Equal(used.Order(), Regex.Matches(icons, " id=\"([^\"]+)\"").Select(x => x.Groups[1].Value).Order());
+	}
+
 	// a browser draws the page without waiting for an image, so a logo in a file of its own flickers on every page (#95)
 	[Fact]
 	public async Task The_Logo_Is_In_The_Page()
