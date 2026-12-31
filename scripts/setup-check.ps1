@@ -546,5 +546,52 @@ Assert-That 'a time to keep backups for that has no unit deletes none that are n
 Assert-That 'and it is read however Compose lets it be written' `
     ([regex]::Matches($told.spaced, "BACKUP_KEEP_FOR in .env is ([567]|# 8), which isn't a time").Count -eq 4) $told.spaced
 
+$told = Invoke-Setup @'
+$setup home --remote-key "$key" --remote-ip "$REMOTE" $topic > /dev/null < /dev/null
+# script gives rv a terminal, which it needs to ask
+answer() { { sleep 2; printf '%s\r' "$2"; sleep 1; } | script -q -c "./rv delete $1" /dev/null 2>&1 || true; }
+echo '== last'
+mkdir -p v/backup/2026-01-01-2300
+answer 2026-01-01-2300 y
+ls -A v/backup
+echo '== reasons'
+./rv backup > /dev/null 2>&1 < /dev/null
+first=$(ls v/backup)
+$setup backup --scheduled > /dev/null 2>&1 < /dev/null
+$setup backup > /dev/null 2>&1 < /dev/null
+$setup backup --stopped > /dev/null 2>&1 < /dev/null
+for name in $(ls v/backup); do cat "v/backup/.$name.reason"; echo; done
+stat -c 'mode %a' "v/backup/.$first.reason"
+echo '== wrong'
+mkdir v/backup/mine
+for bad in 2020-01-01-2300 mine .. "../backup/$first" "$first/" ".$first" ""; do
+    ./rv delete "$bad" 2>&1 < /dev/null || echo refused
+done
+./rv delete "$first" 2>&1 < /dev/null || echo refused
+ls v/backup
+echo '== no'
+answer "$first" ''
+answer "$first" n
+ls v/backup
+echo '== yes'
+answer "$first" y
+ls -A v/backup
+'@
+Assert-That 'each backup has the reason that it was made, which the app can read' `
+    ($told.reasons -match '(?s)^manual\s+schedule\s+upgrade\s+restore\s+mode 644\s*$') $told.reasons
+Assert-That 'only a backup can be deleted, and only where it can ask' `
+    ([regex]::Matches($told.wrong, 'There is no backup called').Count -eq 6 -and $told.wrong -match 'Say which backup' -and
+    $told.wrong -match 'run it in a terminal' -and [regex]::Matches($told.wrong, '(?m)^refused$').Count -eq 8 -and
+    [regex]::Matches($told.wrong, '(?m)^20\S+$').Count -eq 4 -and $told.wrong -match '(?m)^mine$') $told.wrong
+Assert-That 'and nothing is deleted without a yes' `
+    ($told.no -match 'Delete the backup \S+ \(manual\)\?' -and [regex]::Matches($told.no, 'Nothing has been deleted').Count -eq 2 -and
+    [regex]::Matches($told.no, '(?m)^20\S+$').Count -eq 4) $told.no
+Assert-That 'and then only that backup and its reason are' `
+    ($told.yes -match 'Deleted 20' -and [regex]::Matches($told.yes, '(?m)^20\S+$').Count -eq 3 -and
+    [regex]::Matches($told.yes, '(?m)^\.20\S+\.reason$').Count -eq 3 -and $told.yes -match '(?m)^mine$') $told.yes
+Assert-That 'and it says if it is the only one, and needs no reason' `
+    ($told.last -match 'the only backup here' -and $told.last -match 'Delete the backup [\d-]+\?' -and
+    $told.last -match 'Deleted 2026' -and $told.last -notmatch '(?m)^\.?20\S+$') $told.last
+
 if ($failures.Count -gt 0) { throw "Setup check failed:`n - $($failures -join "`n - ")" }
 Write-Host 'Setup check passed.' -ForegroundColor Green
