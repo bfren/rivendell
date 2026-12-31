@@ -327,6 +327,29 @@ Assert-That 'and not that it is down' ($told.blind -notmatch "isn't answering|No
 Assert-That 'check finds a container that has stopped' ($told.stopped -match 'PROBLEM: app is exited' -and $told.stopped -match 'ended with 1') $told.stopped
 Assert-That 'check says that the remote is not answering' ($told.down -match "PROBLEM: The remote isn't answering") $told.down
 
+# rv and setup.nu each read .env, and a value that only one of them takes can stop an upgrade halfway, or a restore (#291)
+foreach ($machine in 'home', 'remote') {
+    $told = Invoke-Setup ("machine=$machine`n" + @'
+own=$(ip -4 -o addr show eth0 | sed 's|.*inet \([0-9.]*\).*|\1|')
+if [ $machine = home ]; then set -- --remote-key "$key" --remote-ip "$REMOTE"; else set -- --home-key "$key" --own-ip "$own"; fi
+$setup $machine "$@" $topic > /dev/null < /dev/null
+sed -i 's/^\([A-Z_]*\)=\(.*\)$/\1="\2"/' .env
+echo '== check'
+grep ROLE .env
+./rv check 2>&1 < /dev/null || echo "ended with $?"
+echo '== restorable'
+./rv upgrade "$VERSION" > /dev/null 2>&1 < /dev/null || echo "ended with $?"
+name=$(ls v/backup)
+grep VERSION= "v/backup/$name/.env"
+$setup restorable "$name" 2>&1 < /dev/null || echo "ended with $?"
+'@)
+    Assert-That "check finds nothing wrong with quotes in .env ($machine)" `
+        ($told.check -match "RIVENDELL_ROLE=""$machine""" -and $told.check -match '(?m)^Everything here works\.$') $told.check
+    Assert-That 'and an upgrade works, and its backup can be restored' `
+        ($told.restorable -match 'VERSION="' -and $told.restorable -match '(?m)^quay\.io/bfren/rivendell' -and
+        $told.restorable -notmatch 'ended with|(?m)^quay.*"') $told.restorable
+}
+
 Write-Host '== Test alerts' -ForegroundColor Cyan
 $told = Invoke-Setup @'
 $setup home --remote-key "$key" --remote-ip "$REMOTE" $topic > /dev/null < /dev/null
