@@ -58,6 +58,7 @@ This works only when `ASPNETCORE_ENVIRONMENT` is `Development`, which is also th
 | `Rivendell__HomeServer` | `10.18.7.2:5353` | Where home BIND answers DNS queries, as an address and port, for the status checks |
 | `Rivendell__Relay` | `http://10.18.7.1:8080` | Where the relay says which address home has, inside the tunnel, for DDNS |
 | `Rivendell__BackupDirectory` | `/backup` | Where the backups are, for their names and times |
+| `Rivendell__BackupKeepSeconds` | `2419200` | How long backups are kept, for the Backups page. In the image, its start script makes this from `Rivendell__BackupKeepFor`, which is a time such as `28day` |
 | `Rivendell__PrimaryAddress` | none | The remote's public IPv4 address, which the names of keys for Hetzner have in them |
 | `Rivendell__KeysDirectory` | `/etc/bind/keys` | Where keys made before Rivendell made them itself are read from when it starts |
 | `Rivendell__NtfyUrl` | none | The [ntfy](https://ntfy.sh) topic to send alerts to, which must be `https`. Without it, none are sent |
