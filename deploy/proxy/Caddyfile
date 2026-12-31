@@ -3,6 +3,8 @@
 # 'caddy hash-password' makes, and <secret> to PROXY_SECRET from .env in Rivendell's folder.
 
 rivendell.example.com {
+	encode zstd gzip # Caddy before 2.9 compresses nothing unless they are named
+
 	basic_auth {
 		me <hash>
 	}
