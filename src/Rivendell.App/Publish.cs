@@ -109,7 +109,8 @@ public static class PublishReason
 		reason switch
 		{
 			Edit => "Someone changed the zone in Rivendell.",
-			Ddns => "The home IP address changed, so the records that use it were updated.",
+			// not that it changed, because restoring an old address has the same reason
+			Ddns => "Records that use the home IP address were updated to match it.",
 			Restore => "Someone restored an earlier version.",
 			Import => "The zone was imported from a zone file.",
 			Provider => "A DNS provider that serves the zone was changed or deleted.",
