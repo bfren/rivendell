@@ -456,8 +456,9 @@ the database, `.env`, every key, and the Compose, BIND, firewall and tunnel file
 - **To see them:** open **Backups** in Rivendell, which has the command to restore each.
 - **To restore one:** `./rv restore 2026-12-26-2300`, with the name of yours.
 
-The time is in the time zone `BF_TZ` in `.env`. To keep backups for longer or shorter, set `BACKUP_KEEP_FOR` there, such as
-`14day`. The newest 7 are always kept, however old they are.
+The time is in the time zone `BF_TZ` in `.env`. To keep backups for longer or shorter, set `BACKUP_KEEP_FOR` there: a
+number and then `hr`, `day` or `wk`, with no space, such as `14day` or `8wk`. If it is empty or invalid, `28day` is used
+instead. The newest 7 are always kept, however old they are.
 
 `./rv restore` stops Rivendell, backs up what is there now, puts everything back and starts it again. Changes made since
 then are lost, but are in the backup that it has just made. If you changed a zone's key at a provider since then, enter the
@@ -559,7 +560,7 @@ afterwards.
 | `NTFY_TOKEN` | both | The token for that topic, which it needs | `./rv alerts` |
 | `NTFY_ALLOW_HTTP` | both | `true` allows a topic [over plain HTTP](#a-topic-over-plain-http), on your own network. The default is `false` | Edit `.env` |
 | `BF_TZ` | home | The time zone of the daily backup. The default is `Europe/London` | Edit `.env` |
-| `BACKUP_KEEP_FOR` | both | How long [backups](#backups) are kept, such as `14day`. The default is `28day` | Edit `.env` |
+| `BACKUP_KEEP_FOR` | both | How long [backups](#backups) are kept: a number and then `hr`, `day` or `wk`, with no space, such as `14day` or `8wk`. The default is `28day` | Edit `.env` |
 
 Two more settings, at home, are environment variables of the app:
 
