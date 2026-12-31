@@ -828,11 +828,17 @@ def read_env [text: string, key: string]: nothing -> string {
     | str trim
 }
 
-# A setting as Docker Compose gives it to a container, without its quotes or a comment after it, or a topic that works
-# when it is written by hand would be refused here. Only for looking: what is written back must be read with read_env,
-# which keeps the quotes that stop Compose reading a $ as its own (#153)
+# A setting as Docker Compose gives it to a container, however its line is spaced, and without its quotes or a comment
+# after it, or a topic that works when it is written by hand would be refused here. Only for looking: what is written
+# back must be read with read_env, which keeps the quotes that stop Compose reading a $ as its own (#153)
 def compose_env [key: string]: nothing -> string {
-    read_env (settings) $key
+    settings
+    | lines
+    | parse --regex ('^\s*(?:export\s+)?' + $key + '\s*=(?<it>.*)$')
+    | get it
+    | reverse # the last one counts
+    | get --optional 0
+    | default ""
     | str replace --regex '\s+#.*$' ""
     | str trim
     | str replace --regex `^"(.*)"$|^'(.*)'$` "$1$2"

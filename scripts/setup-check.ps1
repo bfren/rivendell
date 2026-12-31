@@ -439,6 +439,11 @@ sed -i 's/^BACKUP_KEEP_FOR=.*/BACKUP_KEEP_FOR=28/' .env
 ./rv backup 2>&1 < /dev/null
 ls v/backup
 $setup check 2>&1 < /dev/null
+echo '== spaced'
+for line in 'BACKUP_KEEP_FOR = 5' ' BACKUP_KEEP_FOR=6' 'export BACKUP_KEEP_FOR=7'; do
+    sed -i "s/^.*BACKUP_KEEP_FOR *=.*/$line/" .env
+    $setup check 2>&1 < /dev/null
+done
 '@
 Assert-That 'a new backup deletes only old ones, and what is left of one that was cut off' `
     ($told.old -match 'Backed up as \d' -and $told.old -notmatch '2020-01-01' -and $told.old -match '(?m)^2021-01-01-2300$' -and
@@ -455,6 +460,9 @@ Assert-That 'but not a whole one, and its images are listed' ($told.whole -match
 Assert-That 'a time to keep backups for that has no unit deletes none that are newer than 28 days, and check says so' `
     ($told.unit -match 'Backed up as \d' -and [regex]::Matches($told.unit, '(?m)^\d{4}-\d\d-\d\d-000[1-8]$').Count -eq 8 -and
     $told.unit -match "BACKUP_KEEP_FOR in .env is 28, which isn't a time such as 28day") $told.unit
+# Compose gives the app these, so the Backups page would show a time that the backups didn't go by (#287)
+Assert-That 'and it is read however Compose lets it be written' `
+    ([regex]::Matches($told.spaced, "BACKUP_KEEP_FOR in .env is [567], which isn't a time").Count -eq 3) $told.spaced
 
 if ($failures.Count -gt 0) { throw "Setup check failed:`n - $($failures -join "`n - ")" }
 Write-Host 'Setup check passed.' -ForegroundColor Green
