@@ -449,7 +449,7 @@ def upgrade_tunnel [] {
     let values = {
         "<home-private>": '(?m)^\s*PrivateKey\s*=\s*(?<it>\S+)'
         "<remote-public>": '(?m)^\s*PublicKey\s*=\s*(?<it>\S+)'
-        "<remote-ipv4>": '(?m)^\s*Endpoint\s*=\s*(?<it>\S+):\d+'
+        "<remote-ipv4>:51820": '(?m)^\s*Endpoint\s*=\s*(?<it>\S+:\d+)' # with the port, which may be another (#291)
     }
     let example = open --raw /setup/wireguard/home.conf.example
     let new = $values | transpose gap pattern | reduce --fold $example {|x, conf|
@@ -479,6 +479,7 @@ def replace [file: string, text: string, --diff] {
         print (do { ^diff -u -L $"($file).old" -L $file $"($path).old" $path } | complete | get stdout)
     }
     if $file == "docker-compose.yml" { print "If you had made changes to it, put them in docker-compose.override.yml." }
+    if $path == $tunnel { print "If you had made other changes to it, make them again. It has the same keys, address and port." }
 }
 
 
@@ -548,14 +549,16 @@ def check_remote []: nothing -> list<string> {
     }
     let settings = settings
     for key in [RELAY_IP SECONDARIES] {
-        if (read_env $settings $key) == "" { $found ++= [$"($key) in .env is empty. Run 'remote' again."] }
+        if (compose_env $key) == "" { $found ++= [$"($key) in .env is empty. Run 'remote' again."] }
     }
     for ip in (secondaries | where $it !~ (ip_pattern)) {
         $found ++= [$"'($ip)' in SECONDARIES in .env is not an IPv4 address."]
     }
-    let allowed = open --raw $tunnel | parse --regex '(?m)^\s*AllowedIPs\s*=\s*(?<ips>.*?)\s*$' | get --optional 0.ips
-    if $allowed != "10.18.7.2/32" {
-        $found ++= ["AllowedIPs in v/wg/wg-rivendell.conf must be 10.18.7.2/32 on the remote."]
+    if ($tunnel | path exists) {
+        let allowed = open --raw $tunnel | parse --regex '(?m)^\s*AllowedIPs\s*=\s*(?<ips>.*?)\s*$' | get --optional 0.ips
+        if $allowed != "10.18.7.2/32" {
+            $found ++= ["AllowedIPs in v/wg/wg-rivendell.conf must be 10.18.7.2/32 on the remote."]
+        }
     }
     let own = read_env $settings RELAY_IP
     let here = ^ip -4 -o addr | parse --regex 'inet (?<ip>[0-9.]+)' | get ip
@@ -810,7 +813,8 @@ def add_settings [role: string] {
 }
 
 def secondaries []: nothing -> list<string> {
-    read_env (settings) SECONDARIES | split row "," | str trim | where $it != ""
+    # without its quotes, or 'provider' would add to it after them (#291). An address has no $ that needs them
+    compose_env SECONDARIES | split row "," | str trim | where $it != ""
 }
 
 def env_keys [text: string]: nothing -> list<string> {
