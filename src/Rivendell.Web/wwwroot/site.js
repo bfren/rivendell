@@ -18,11 +18,12 @@ if (navigator.clipboard) {
   });
 }
 
-// A tooltip is for a mouse. A tap counts as pointing at the button too, and would leave it open
+// A button's tooltip is for a mouse. A tap counts as pointing at the button too, and would leave it open. One that also
+// opens on focus works with a tap, because the next tap elsewhere closes it (#289)
 let mouse = true;
 document.addEventListener("pointerover", (e) => (mouse = e.pointerType === "mouse"), true);
 document.addEventListener("show.bs.tooltip", (e) => {
-  if (!mouse) e.preventDefault();
+  if (!mouse && e.target.dataset.bsTrigger === "hover") e.preventDefault();
 });
 
 // While a change is being sent, nothing on the page can be clicked or typed in, or the reply would lose it, and the change
