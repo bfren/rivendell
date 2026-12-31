@@ -4,6 +4,8 @@
 
   <PropertyGroup>
     <PublishAot>true</PublishAot>
+    <!-- the image has no debug symbols, so the log has file names and line numbers only with this (#281) -->
+    <StackTraceLineNumberSupport>true</StackTraceLineNumberSupport>
     <InvariantGlobalization>true</InvariantGlobalization>
   </PropertyGroup>
 
