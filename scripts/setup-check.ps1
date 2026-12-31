@@ -431,6 +431,14 @@ cat /tmp/calls
 echo '== whole'
 cp -p /tmp/good.db "v/backup/$name/v/data/rivendell.db"
 $setup restorable "$name" 2>&1 < /dev/null
+echo '== unit'
+# 9 with the new one, so 2 aren't among the newest 7
+yesterday=$(date -d "@$(($(date +%s) - 86400))" +%Y-%m-%d)
+for n in 1 2 3 4 5 6 7 8; do mkdir "v/backup/$yesterday-000$n"; done
+sed -i 's/^BACKUP_KEEP_FOR=.*/BACKUP_KEEP_FOR=28/' .env
+./rv backup 2>&1 < /dev/null
+ls v/backup
+$setup check 2>&1 < /dev/null
 '@
 Assert-That 'a new backup deletes only old ones, and what is left of one that was cut off' `
     ($told.old -match 'Backed up as \d' -and $told.old -notmatch '2020-01-01' -and $told.old -match '(?m)^2021-01-01-2300$' -and
@@ -443,6 +451,10 @@ Assert-That 'a damaged database is refused' `
     ($told.damaged -match 'The database in \S+ is damaged. Choose another backup. Nothing has been changed' -and $told.damaged -match '(?m)^refused$') $told.damaged
 Assert-That 'and all of those before anything is stopped' ($told.calls -notmatch 'compose (stop|up)') $told.calls
 Assert-That 'but not a whole one, and its images are listed' ($told.whole -match "(?m)^quay.io/bfren/rivendell:$([regex]::Escape($version))$") $told.whole
+# Nushell reads a number by itself as nanoseconds, which would delete all but the newest 7 (#288)
+Assert-That 'a time to keep backups for that has no unit deletes none that are newer than 28 days, and check says so' `
+    ($told.unit -match 'Backed up as \d' -and [regex]::Matches($told.unit, '(?m)^\d{4}-\d\d-\d\d-000[1-8]$').Count -eq 8 -and
+    $told.unit -match "BACKUP_KEEP_FOR in .env is 28, which isn't a time such as 28day") $told.unit
 
 if ($failures.Count -gt 0) { throw "Setup check failed:`n - $($failures -join "`n - ")" }
 Write-Host 'Setup check passed.' -ForegroundColor Green

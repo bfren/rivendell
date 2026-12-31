@@ -390,10 +390,13 @@ def raise_serials [database: string] {
     ^sqlite3 -bail $database $"UPDATE zone SET serial = max\(serial, ($today)\) + 1"
 }
 
-# How long backups are kept: BACKUP_KEEP_FOR in .env, written as Nushell writes a time, or nothing if it isn't one
+# How long backups are kept: BACKUP_KEEP_FOR in .env, written as Nushell writes a time, or nothing if it isn't one. The
+# app's start script (overlay) has the same rules, for the Backups page
 def keep_for []: nothing -> any {
+    let text = compose_env BACKUP_KEEP_FOR
+    if $text !~ '[a-z]' { return null } # Nushell would read a number with no unit as nanoseconds (#288)
     try {
-        let given = compose_env BACKUP_KEEP_FOR | into duration
+        let given = $text | into duration
         if $given >= 0sec { $given } else { null }
     } catch { null }
 }
