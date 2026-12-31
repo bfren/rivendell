@@ -15,6 +15,7 @@
       - the relay stops if a setting is missing or wrong, or its firewall can't be loaded, but starts without alerts;
       - Caddy and bfren/caddy-proxy reach the app, which refuses a user name that a browser sent, or that anything sent
         without the proxy's secret;
+      - both send pages and stylesheets compressed;
       - bfren/caddy-proxy lets nobody else read the secret's file after it regenerates;
       - a zone added only through the app, with a key that the app made, is copied by a provider, which is told of a
         change;
@@ -314,6 +315,7 @@ docker compose up -d --no-build --wait
         'bfren/caddy-proxy with a password' = 'https://rivendell.example.com/', $basic
         'bfren/caddy-proxy with Authentik' = 'https://authentik.example.com/', 'Cookie: check-user=1'
         'Caddy with a password' = 'http://127.0.0.1:81/', $basic
+        'Caddy with Authentik' = 'http://127.0.0.1/', 'Cookie: check-user=1'
     }
     foreach ($login in $logins.Keys) {
         $url, $header = $logins[$login]
@@ -321,6 +323,12 @@ docker compose up -d --no-build --wait
         Wait-For "$login lets the right user in" 'check-home' "$get '$header'" ' 200 '
         $forged = Invoke-In 'check-home' "$get 'X-Authentik-Username: forged' || true"
         Assert-That "$login refuses a user name from a browser" ($forged -match ' 401 ' -and $forged -notmatch ' 200 ') $forged
+        # the app compresses nothing itself, so the proxy must (#282)
+        foreach ($path in '', 'lib/tabler/tabler.min.css') {
+            $sent = Invoke-In 'check-home' `
+                "wget --no-check-certificate -S -qO /dev/null --header '$header' --header 'Accept-Encoding: gzip' $url$path 2>&1"
+            Assert-That "$login compresses /$path" ($sent -match ' 200 ' -and $sent -match 'Content-Encoding: gzip') $sent
+        }
     }
     # before 2.1.3, a regenerate let everyone on the proxy's machine read the secret (#163)
     $modes = Invoke-In 'check-home' 'cd /data/proxy/sites && stat -c "%a %n" . rivendell.example.com.d rivendell.example.com.d/20-secret.json'
