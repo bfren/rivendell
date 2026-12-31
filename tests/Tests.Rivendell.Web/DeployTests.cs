@@ -61,6 +61,12 @@ public class DeployTests
 		Assert.All(used, x => Assert.Contains(x, settings));
 	}
 
+	// The Backups page would say 28 days, whatever the setting is (#287).
+	[Fact]
+	public void The_App_Is_Told_How_Long_Backups_Are_Kept() =>
+		Assert.Contains(
+			"- Rivendell__BackupKeepFor=${BACKUP_KEEP_FOR:-28day}", Read("deploy/primary/docker-compose.yml"));
+
 	// The relay would drop what a provider sends from an address that isn't let in (#69).
 	[Theory]
 	[InlineData(ProviderKind.Hetzner, "setup/setup.nu", @"hetzner: \[(.*)\]")]

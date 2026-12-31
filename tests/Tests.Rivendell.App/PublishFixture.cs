@@ -57,7 +57,8 @@ internal sealed class PublishFixture : IDisposable
 			Keys,
 			M.None,
 			Alerter.DefaultBindLimit,
-			Path.Combine(folder.FullName, "backup"));
+			Path.Combine(folder.FullName, "backup"),
+			GetBackups.DefaultKeepFor);
 
 	/// <summary>
 	/// Gets the dependencies of the zone, record and provider pages, with the same database, files and tools.

@@ -93,6 +93,7 @@ public sealed class SiteTests : IAsyncLifetime
 		// Assert
 		Assert.Contains("There are no backups yet", none);
 		Assert.Contains("data-copy=\"./rv backup\"", none);
+		Assert.Contains("Backups are kept for <strong>28 days</strong>", none);
 		Assert.Contains("data-copy=\"./rv restore 2026-12-26-2200\"", one);
 	}
 

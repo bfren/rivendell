@@ -11,6 +11,7 @@
       - the image has the certificates that sending an alert needs, and the app can be run to send a test alert;
       - the app runs as www, which can open the folder that rndc's key is mounted in, and the health check passes;
       - the status page (a Merlin template in its layout) renders, and an ID in a path is read as a whole number;
+      - the backups page says how long backups are kept, as the setting has it;
       - a request without the proxy's header is refused, and so is a form sent by another site, but not by our own page;
       - a zone can be added, checked and imported, which runs named-checkzone and named-compilezone;
       - BIND, running as named in www's group, can sign a zone, and the app can then remove it and BIND's files;
@@ -48,7 +49,8 @@ if ($LASTEXITCODE -ne 0) { throw 'AOT publish failed - check the build output fo
 Write-Host '== Smoke test' -ForegroundColor Cyan
 $name = 'rivendell-aot-check'
 $secret = 'aot-check-' * 4 # what the proxy sends, which the app doesn't start without
-docker run -d --rm --platform $Platform --name $name -p "127.0.0.1:${Port}:8080" -e "Rivendell__ProxySecret=$secret" $tag | Out-Null
+docker run -d --rm --platform $Platform --name $name -p "127.0.0.1:${Port}:8080" -e "Rivendell__ProxySecret=$secret" `
+    -e 'Rivendell__BackupKeepFor=2wk' $tag | Out-Null
 try {
     $base = "http://127.0.0.1:$Port"
     $user = @{ 'X-authentik-username' = 'aot-check'; 'X-Rivendell-Secret' = $secret } # what the proxy adds
@@ -66,6 +68,10 @@ try {
     if ($page -notmatch '<th>Native AOT</th><td>yes</td>') { throw 'App is not running as Native AOT.' }
     if ($page -notmatch '<th>SQLite</th><td>[0-9.]+</td>') { throw 'SQLite native library did not load.' }
     if ($page -notmatch '<th>dig</th><td>DiG [0-9.]+') { throw 'dig could not be run.' }
+
+    # .env has this as Nushell writes it, and the service's start script makes it into what the app can read (#287)
+    $page = (Invoke-WebRequest "$base/backups" -Headers $user).Content
+    if ($page -notmatch 'kept for <strong>14 days</strong>') { throw 'The backups page does not say how long backups are kept.' }
 
     docker exec $name pgrep -u www Rivendell.Web
     if ($LASTEXITCODE -ne 0) { throw 'The app is not running as www.' }
