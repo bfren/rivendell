@@ -3,11 +3,13 @@
         <h1 class="card-title">Backups</h1>
     </div>
     <div class="card-body">
-        <p>Rivendell backs up everything at home every day at 23:00 and before each upgrade, and deletes old ones. To make one now, run this in Rivendell's folder at home:</p>
+        <p>Rivendell backs up everything at home every day at 23:00 and before each upgrade. To make one now, run this in Rivendell's folder at home:</p>
         <div class="setup-value">
             {~ Copy(GetBackups.BackupCommand, "Copy the command", "copy") ~}
             <code>{~ GetBackups.BackupCommand ~}</code>
         </div>
+        <p class="mt-3">Backups are kept for <strong>{~ page.KeepFor ~}</strong>, and the most recent 7 are always kept, no matter how old they are. Old backups are deleted after the next one is made.</p>
+        <p class="mb-0">To change how long, set <code>BACKUP_KEEP_FOR</code> in <code>.env</code> in the same folder, such as <code>14day</code> or <code>8wk</code>, then run <code>docker compose up -d --wait</code>.</p>
     </div>
 </div>
 <div class="card">

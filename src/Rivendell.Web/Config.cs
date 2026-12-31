@@ -24,7 +24,8 @@ internal static class Config
 	/// <c>Rivendell__Relay=http://10.18.7.1:8080</c>, <c>Rivendell__PrimaryAddress=192.0.2.1</c>,
 	/// <c>Rivendell__KeysDirectory=/etc/bind/keys</c>, <c>Rivendell__NtfyUrl=https://ntfy.sh/my-topic</c>,
 	/// <c>Rivendell__NtfyToken=tk_…</c>, <c>Rivendell__NtfyAllowHttp=true</c>,
-	/// <c>Rivendell__BindAlertAfter=00:10:00</c>, <c>Rivendell__BackupDirectory=/backup</c>.
+	/// <c>Rivendell__BindAlertAfter=00:10:00</c>, <c>Rivendell__BackupDirectory=/backup</c>,
+	/// <c>Rivendell__BackupKeepSeconds=2419200</c>.
 	/// </summary>
 	public static Settings ReadSettings(IConfiguration config) =>
 		new(
@@ -39,7 +40,8 @@ internal static class Config
 				ReadIfSet(config, "Rivendell:NtfyToken"),
 				config["Rivendell:NtfyAllowHttp"] == "true"),
 			ReadBindAlertAfter(ReadIfSet(config, "Rivendell:BindAlertAfter")),
-			config["Rivendell:BackupDirectory"] ?? "/backup");
+			config["Rivendell:BackupDirectory"] ?? "/backup",
+			ReadBackupKeepFor(ReadIfSet(config, "Rivendell:BackupKeepSeconds")));
 
 	/// <summary>
 	/// Reads who can use the app. <c>Rivendell__UserHeader</c> is the proxy's header, and
@@ -109,6 +111,16 @@ internal static class Config
 				.Filter(time => time >= TimeSpan.Zero)
 				.UnwrapOrElse(() => throw new InvalidOperationException(
 					$"Rivendell__BindAlertAfter is '{x}', but must be a time such as 00:10:00.")));
+
+	// in the image, the service's start script (overlay) makes this from Rivendell__BackupKeepFor (#287)
+	private static TimeSpan ReadBackupKeepFor(Maybe<string> text) =>
+		text.Match(
+			fNone: () => GetBackups.DefaultKeepFor,
+			fSome: x => M.Parse<long>(x, CultureInfo.InvariantCulture)
+				.Filter(seconds => seconds >= 0)
+				.Map(seconds => TimeSpan.FromSeconds(seconds))
+				.UnwrapOrElse(() => throw new InvalidOperationException(
+					$"Rivendell__BackupKeepSeconds is '{x}', but must be a whole number, such as 2419200.")));
 
 	// Docker Compose gives an empty value for a setting that isn't in .env
 	private static Maybe<string> ReadIfSet(IConfiguration config, string key) =>

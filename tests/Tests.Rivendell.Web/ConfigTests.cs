@@ -144,6 +144,24 @@ public class ConfigTests
 	public void A_Time_That_Can_Not_Be_Read_Stops_The_App(string value) =>
 		Assert.Throws<InvalidOperationException>(() => Config.ReadSettings(With(value, "BindAlertAfter")));
 
+	[Theory]
+	[InlineData(null, 28)]
+	[InlineData("", 28)]
+	[InlineData("1209600", 14)]
+	public void How_Long_Backups_Are_Kept_Is_Read_Or_Has_A_Default(string? value, int days) =>
+		Assert.Equal(TimeSpan.FromDays(days), Config.ReadSettings(With(value, "BackupKeepSeconds")).BackupKeepFor);
+
+	// 'docker exec' runs the app for a test alert without the start script, so it sees what .env has (#287)
+	[Fact]
+	public void The_Time_To_Keep_Backups_That_The_Start_Script_Reads_Is_Not_Read_By_The_App() =>
+		Assert.Equal(TimeSpan.FromDays(28), Config.ReadSettings(With("2wk", "BackupKeepFor")).BackupKeepFor);
+
+	[Theory]
+	[InlineData("14day")]
+	[InlineData("-1")]
+	public void A_Time_To_Keep_Backups_That_Can_Not_Be_Read_Stops_The_App(string value) =>
+		Assert.Throws<InvalidOperationException>(() => Config.ReadSettings(With(value, "BackupKeepSeconds")));
+
 	// without it, anything that can reach the app could send a user name (#150)
 	[Theory]
 	[InlineData("Production", null)]

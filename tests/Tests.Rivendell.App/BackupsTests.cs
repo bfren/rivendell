@@ -2,6 +2,7 @@
 // Copyright (c) bfren - licensed under https://mit.bfren.dev/2026
 
 using System.Collections.Immutable;
+using System.Globalization;
 
 namespace Rivendell.App.Tests;
 
@@ -12,7 +13,7 @@ public class BackupsTests
 	{
 		// Arrange
 		var deps = new BackupsDeps(() => R.Wrap<ImmutableArray<string>>(
-			["2026-12-25-2300", "2026-12-26-2200-10", "2026-12-26-2200", "2026-12-26-2200-2"]));
+			["2026-12-25-2300", "2026-12-26-2200-10", "2026-12-26-2200", "2026-12-26-2200-2"]), default);
 
 		// Act
 		var page = GetBackups.Handle(deps).AssertOk();
@@ -41,13 +42,32 @@ public class BackupsTests
 	public void Anything_Else_In_The_Folder_Is_Left_Out(string name)
 	{
 		// Arrange
-		var deps = new BackupsDeps(() => R.Wrap<ImmutableArray<string>>([name]));
+		var deps = new BackupsDeps(() => R.Wrap<ImmutableArray<string>>([name]), default);
 
 		// Act
 		var page = GetBackups.Handle(deps).AssertOk();
 
 		// Assert
 		Assert.Empty(page.Rows);
+	}
+
+	[Theory]
+	[InlineData("28.00:00:00", "28 days")]
+	[InlineData("1.00:00:00", "1 day")]
+	[InlineData("1.12:00:00", "36 hours")]
+	[InlineData("01:30:00", "90 minutes")]
+	[InlineData("00:00:00", "0 days")]
+	public void How_Long_Backups_Are_Kept_Is_In_The_Largest_Exact_Unit(string time, string expected)
+	{
+		// Arrange
+		var deps = new BackupsDeps(
+			() => R.Wrap<ImmutableArray<string>>([]), TimeSpan.Parse(time, CultureInfo.InvariantCulture));
+
+		// Act
+		var page = GetBackups.Handle(deps).AssertOk();
+
+		// Assert
+		Assert.Equal(expected, page.KeepFor);
 	}
 
 	[Fact]
@@ -57,7 +77,7 @@ public class BackupsTests
 		var failure = R.Fail("no permission");
 
 		// Act
-		var result = GetBackups.Handle(new(() => failure));
+		var result = GetBackups.Handle(new(() => failure, default));
 
 		// Assert
 		Assert.Equal("no permission", result.AssertFailure().Message);

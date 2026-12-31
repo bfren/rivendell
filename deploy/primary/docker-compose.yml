@@ -39,6 +39,7 @@ services:
       - Rivendell__NtfyUrl=${NTFY_URL:-} # without these, it sends no alerts
       - Rivendell__NtfyToken=${NTFY_TOKEN:-}
       - Rivendell__NtfyAllowHttp=${NTFY_ALLOW_HTTP:-} # only 'true' lets the topic be plain http (#153)
+      - Rivendell__BackupKeepFor=${BACKUP_KEEP_FOR:-28day} # only to show it: the backups read .env themselves
     volumes:
       - ./v/data:/data
       - ./v/bind:/var/lib/rivendell/bind

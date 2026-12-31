@@ -390,10 +390,13 @@ def raise_serials [database: string] {
     ^sqlite3 -bail $database $"UPDATE zone SET serial = max\(serial, ($today)\) + 1"
 }
 
-# How long backups are kept: BACKUP_KEEP_FOR in .env, written as Nushell writes a time, or nothing if it isn't one
+# How long backups are kept: BACKUP_KEEP_FOR in .env, written as Nushell writes a time, or nothing if it isn't one. The
+# app's start script (overlay) has the same rules, for the Backups page
 def keep_for []: nothing -> any {
+    let text = compose_env BACKUP_KEEP_FOR
+    if $text !~ '[a-z]' { return null } # Nushell would read a number with no unit as nanoseconds (#288)
     try {
-        let given = compose_env BACKUP_KEEP_FOR | into duration
+        let given = $text | into duration
         if $given >= 0sec { $given } else { null }
     } catch { null }
 }
@@ -825,11 +828,18 @@ def read_env [text: string, key: string]: nothing -> string {
     | str trim
 }
 
-# A setting as Docker Compose gives it to a container, without its quotes or a comment after it, or a topic that works
-# when it is written by hand would be refused here. Only for looking: what is written back must be read with read_env,
-# which keeps the quotes that stop Compose reading a $ as its own (#153)
+# A setting as Docker Compose gives it to a container, however its line is spaced, and without its quotes or a comment
+# after it, or a topic that works when it is written by hand would be refused here. Only for looking: what is written
+# back must be read with read_env, which keeps the quotes that stop Compose reading a $ as its own (#153)
 def compose_env [key: string]: nothing -> string {
-    read_env (settings) $key
+    settings
+    | lines
+    | parse --regex ('^\s*(?:export\s+)?' + $key + '\s*=(?<it>.*)$')
+    | get it
+    | reverse # the last one counts
+    | get --optional 0
+    | default ""
+    | str trim # first, because Compose takes a # that nothing comes before as the value
     | str replace --regex '\s+#.*$' ""
     | str trim
     | str replace --regex `^"(.*)"$|^'(.*)'$` "$1$2"
