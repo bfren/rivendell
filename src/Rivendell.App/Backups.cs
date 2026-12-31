@@ -11,8 +11,9 @@ namespace Rivendell.App;
 /// <summary>
 /// View model for the backups page.
 /// </summary>
+/// <param name="KeepFor">How long backups are kept, such as <c>28 days</c>.</param>
 /// <param name="Rows">Home's backups, newest first.</param>
-public sealed record BackupsPage(ImmutableArray<BackupRow> Rows);
+public sealed record BackupsPage(string KeepFor, ImmutableArray<BackupRow> Rows);
 
 /// <summary>
 /// One backup.
@@ -22,10 +23,11 @@ public sealed record BackupsPage(ImmutableArray<BackupRow> Rows);
 public sealed record BackupRow(string Time, string Command);
 
 /// <summary>
-/// Effects that <see cref="GetBackups"/> needs.
+/// Effects and settings that <see cref="GetBackups"/> needs.
 /// </summary>
 /// <param name="Names">Lists the names of the folders that backups are in.</param>
-public sealed record BackupsDeps(Func<Result<ImmutableArray<string>>> Names);
+/// <param name="KeepFor">How long backups are kept.</param>
+public sealed record BackupsDeps(Func<Result<ImmutableArray<string>>> Names, TimeSpan KeepFor);
 
 /// <summary>
 /// The backups page: home's backups, with the commands that make and restore them. The app never runs those, and can't
@@ -39,6 +41,12 @@ public static class GetBackups
 	public const string BackupCommand =
 		"./rv backup";
 
+	/// <summary>
+	/// How long backups are kept if no setting says so, which is what setup.nu does.
+	/// </summary>
+	public static readonly TimeSpan DefaultKeepFor =
+		TimeSpan.FromDays(28);
+
 	// as setup.nu names them
 	private const string NameFormat =
 		"yyyy-MM-dd-HHmm";
@@ -50,15 +58,16 @@ public static class GetBackups
 	/// <returns>The view model, or a failure if the folder can't be read.</returns>
 	public static Result<BackupsPage> Handle(BackupsDeps deps) =>
 		deps.Names().Map(names => new BackupsPage(
-		[
-			.. names
-				.FilterMap(name => Parse(name).Map(x => (Name: name, x.Time, x.Number)))
-				.OrderByDescending(x => x.Time)
-				.ThenByDescending(x => x.Number)
-				.Select(x => new BackupRow(
-					x.Time.ToString("yyyy-MM-dd HH:mm", F.DisplayCulture),
-					$"./rv restore {x.Name}")),
-		]));
+			Time(deps.KeepFor),
+			[
+				.. names
+					.FilterMap(name => Parse(name).Map(x => (Name: name, x.Time, x.Number)))
+					.OrderByDescending(x => x.Time)
+					.ThenByDescending(x => x.Number)
+					.Select(x => new BackupRow(
+						x.Time.ToString("yyyy-MM-dd HH:mm", F.DisplayCulture),
+						$"./rv restore {x.Name}")),
+			]));
 
 	/// <summary>
 	/// Return whether a folder is a finished backup.
@@ -67,6 +76,15 @@ public static class GetBackups
 	/// <returns>True if it has the name of one.</returns>
 	internal static bool IsBackup(string name) =>
 		Parse(name) is Some<(DateTime, int)>;
+
+	// in the largest unit that is exact, so that a day and a half isn't shown as 1 day
+	private static string Time(TimeSpan time) =>
+		time switch
+		{
+			_ when time.Ticks % TimeSpan.TicksPerDay == 0 => Form.Count((uint)time.TotalDays, "day"),
+			_ when time.Ticks % TimeSpan.TicksPerHour == 0 => Form.Count((uint)time.TotalHours, "hour"),
+			_ => Form.Count((uint)time.TotalMinutes, "minute"),
+		};
 
 	// the whole name, because it becomes part of a command that someone runs. One that isn't finished starts with a dot.
 	// A second backup in the same minute ends with -2

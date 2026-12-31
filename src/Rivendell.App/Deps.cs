@@ -50,9 +50,11 @@ public static class Deps
 	/// Return the dependencies of <see cref="GetBackups"/>: the real folder.
 	/// </summary>
 	/// <param name="settings">App settings.</param>
-	/// <returns>Functions that run each effect when called.</returns>
+	/// <returns>Functions that run each effect when called, and how long backups are kept.</returns>
 	public static BackupsDeps ForBackups(Settings settings) =>
-		new(Names: () => R.Try<ImmutableArray<string>>(() => [.. BackupFolders(settings).Select(x => x.Name)]));
+		new(
+			Names: () => R.Try<ImmutableArray<string>>(() => [.. BackupFolders(settings).Select(x => x.Name)]),
+			KeepFor: settings.BackupKeepFor);
 
 	/// <summary>
 	/// Return what <see cref="StatusLog"/> saves its entries with: the real database.

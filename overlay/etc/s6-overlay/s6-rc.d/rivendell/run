@@ -11,6 +11,14 @@ def main [
     # set executable name - used to make log output more useful
     bf env x_set --override run $name
 
+    # .NET can't read a time as Nushell writes it, so the app gets seconds. The rules are those that the backups go by
+    # (keep_for in deploy/setup/setup.nu), so that the page says what they do (#287).
+    # The seconds are a setting of their own, because a test alert runs the app without this script (docker exec)
+    let given = $env.Rivendell__BackupKeepFor? | default ""
+    let time = try { if $given =~ '[a-z]' { $given | into duration } else { 28day } } catch { 28day }
+    let keep = if $time < 0sec { 28day } else { $time }
+    $env.Rivendell__BackupKeepSeconds = $keep // 1sec | into string
+
     bf write "Starting Rivendell."
     bf-s6 svc launch s6-setuidgid www /app/Rivendell.Web
 }
