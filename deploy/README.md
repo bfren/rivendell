@@ -620,8 +620,9 @@ shows that, and what is different in the files.
 - **`docker-compose.yml`, `named.conf`, `rivendell.nft` and `rv`** are Rivendell's. The remote has only the first and
   the last. It replaces those that the release changes, and leaves the old one beside it as `*.old`. With
   `--verbose`, it shows what is different in all but `rv`.
-- **`v/wg/wg-rivendell.conf`**, at home, is the tunnel's settings. It keeps the keys and the remote's address in it, and
-  replaces the rest in the same way if the release changes it. It doesn't show what is different, because of the keys.
+- **`v/wg/wg-rivendell.conf`**, at home, is the tunnel's settings. It keeps the keys and the remote's address and port in
+  it, and replaces the rest in the same way if it differs, so make any other changes of your own again. It doesn't show
+  what is different, because of the keys.
 - **`docker-compose.override.yml`** is for changes of your own to `docker-compose.yml`, which Docker Compose
   [adds to it](https://docs.docker.com/compose/how-tos/multiple-compose-files/merge/). It never touches this.
 
@@ -633,4 +634,5 @@ Each upgrade makes a [backup](#backups) first, and says what it is called. To go
 ./rv restore 2026-12-26-2200
 ```
 
-That puts back everything, because a new version can change the database. Changes made since then are lost.
+That puts back everything, because a new version can change the database. Changes made since then are lost. For the same
+reason, `./rv upgrade` refuses an older version.
