@@ -4,6 +4,14 @@ All notable changes to Rivendell are listed here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+## [0.11.5] - 2026-12-31
+
+### Changed
+
+- The [examples for Caddy](deploy/proxy) compress pages and stylesheets, so that there is less to download. If you run Caddy itself, add `encode zstd gzip` to your own Caddyfile where the example has it, and reload Caddy; with bfren/caddy-proxy there is nothing to do ([#282](https://github.com/bfren/rivendell/issues/282)).
+- The file of icons that pages use is 1.8 KB instead of 1.1 MB, because it has only the icons in use ([#280](https://github.com/bfren/rivendell/issues/280)).
+- When something fails in the app, the log says which file and line the error came from ([#281](https://github.com/bfren/rivendell/issues/281)).
+
 ## [0.11.4] - 2026-12-30
 
 ### Changed
@@ -298,7 +306,8 @@ The first release. Versions before 1.0 may change without notice. It runs on Mer
 - `deploy/` has the files to run the relay on galadriel, and WireGuard, BIND (`quay.io/bfren/bind:1.0`) and the app at home (#34, #36, #45). See [deploy/README.md](deploy/README.md).
 - Publishing a release builds the `rivendell`, `rivendell-relay` and `rivendell-tunnel` images for amd64 and arm64, and pushes them to Quay.io and Docker Hub. The compose files in `deploy/` use them, pinned to the version (#61).
 
-[Unreleased]: https://github.com/bfren/rivendell/compare/v0.11.4...HEAD
+[Unreleased]: https://github.com/bfren/rivendell/compare/v0.11.5...HEAD
+[0.11.5]: https://github.com/bfren/rivendell/compare/v0.11.4...v0.11.5
 [0.11.4]: https://github.com/bfren/rivendell/compare/v0.11.3...v0.11.4
 [0.11.3]: https://github.com/bfren/rivendell/compare/v0.11.2...v0.11.3
 [0.11.2]: https://github.com/bfren/rivendell/compare/v0.11.1...v0.11.2
