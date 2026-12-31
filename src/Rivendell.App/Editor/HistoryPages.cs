@@ -31,6 +31,7 @@ public sealed record HistoryPage(string Name, ImmutableArray<HistoryRow> Version
 /// <param name="Serial">The serial, which is the last one of a run.</param>
 /// <param name="Time">When it was published, in UTC, or from when to when for a run.</param>
 /// <param name="Reason">Why, one of <see cref="PublishReason"/>, or how many edits are in a run.</param>
+/// <param name="Meaning">What the reason means, or <c>None</c> if it isn't a known one.</param>
 /// <param name="FileUrl">The zone file that was published, which is the last one of a run.</param>
 /// <param name="RestoreUrl">
 /// The form that restores it, or the last version of a run, or <c>None</c> if that is the current version.
@@ -43,6 +44,7 @@ public sealed record HistoryRow(
 	string Serial,
 	string Time,
 	string Reason,
+	Maybe<string> Meaning,
 	string FileUrl,
 	Maybe<string> RestoreUrl,
 	Maybe<string> ChangesUrl,
@@ -176,6 +178,7 @@ public static class HistoryPages
 			Form.Text(newest.Serial),
 			Period(history[run.Oldest], newest),
 			Reason(history, run),
+			Meaning(newest, run),
 			Links.Snapshot(zoneId, newest.Id),
 			// the newest is the current one. Another can have the same serial, if restoring it changed only comments
 			run.Newest == 0 ? M.None : Links.Snapshot(zoneId, newest.Id, "/restore"),
@@ -187,6 +190,13 @@ public static class HistoryPages
 		Count(run) == 1
 			? history[run.Newest].Reason
 			: string.Create(F.DisplayCulture, $"{Count(run)} edits");
+
+	private static Maybe<string> Meaning(Snapshot newest, (int Newest, int Oldest) run) =>
+		Count(run) == 1
+			? PublishReason.Meaning(newest.Reason)
+			: string.Create(
+				F.DisplayCulture,
+				$"Changes made close together, each within {RunGap.TotalMinutes} minutes of the one before.");
 
 	private static string Period(Snapshot first, Snapshot last) =>
 		first.CreatedAt == last.CreatedAt ? Time(last)

@@ -16,7 +16,13 @@
                         {~@ /if ~}
                     </td>
                     <td>{~ version.Time ~}</td>
-                    <td>{~ version.Reason ~}</td>
+                    <td>
+                        {~@ if version.Meaning is Some meaning ~}
+                        <abbr tabindex="0" title="{~ meaning ~}" data-bs-toggle="tooltip" data-bs-trigger="hover focus" data-bs-placement="top" data-bs-container="body">{~ version.Reason ~}</abbr>
+                        {~@ else ~}
+                        {~ version.Reason ~}
+                        {~@ /if ~}
+                    </td>
                     <td class="stacked-wide text-nowrap text-end">
                         {~@ if version.RestoreUrl is Some restoreUrl ~}
                         <a class="btn btn-sm" href="{~ restoreUrl ~}">Restore</a>

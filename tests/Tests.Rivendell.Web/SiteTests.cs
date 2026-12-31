@@ -465,6 +465,9 @@ public sealed class SiteTests : IAsyncLifetime
 		Assert.DoesNotContain("/history/1/restore", shown[$"/zones/{zone.Id}/history"]); // it is in the run (#269)
 		Assert.Contains($"href=\"/zones/{zone.Id}/history/1/restore\"", shown[$"/zones/{zone.Id}/history/2/run"]);
 		Assert.Contains(">History of example.com: 2 edits</h1>", shown[$"/zones/{zone.Id}/history/2/run"]);
+		Assert.Matches( // it has to take the focus, or a keyboard or a tap couldn't open the tooltip (#289)
+			"<abbr tabindex=\"0\" title=\"Changes made [^\"]+\" data-bs-toggle=\"tooltip\"[^>]+>2 edits</abbr>",
+			shown[$"/zones/{zone.Id}/history"]);
 		Assert.DoesNotContain("name=\"nameservers\"", shown["/providers/new"]);
 		Assert.Contains("name=\"nameservers\"", shown["/providers/new?kind=Other"]);
 		Assert.Contains("name=\"tsig-key\"", shown[$"/zones/{zone.Id}/providers/{zone.Providers[0].Provider.Id}/key"]);

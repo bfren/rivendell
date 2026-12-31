@@ -99,6 +99,26 @@ public static class PublishReason
 
 	/// <summary>Nothing changed, but it had gone too long without a new serial (#151).</summary>
 	public const string Heartbeat = "heartbeat";
+
+	/// <summary>
+	/// Return what a reason means, for someone who sees it in a zone's history.
+	/// </summary>
+	/// <param name="reason">The reason.</param>
+	/// <returns>A sentence or two, or <c>None</c> if it isn't one of these.</returns>
+	public static Maybe<string> Meaning(string reason) =>
+		reason switch
+		{
+			Edit => "Someone changed the zone in Rivendell.",
+			// not that it changed, because restoring an old address has the same reason
+			Ddns => "Records that use the home IP address were updated to match it.",
+			Restore => "Someone restored an earlier version.",
+			Import => "The zone was imported from a zone file.",
+			Provider => "A DNS provider that serves the zone was changed or deleted.",
+			Heartbeat =>
+				"Nothing changed. A zone that goes a while without a change gets a new serial, to check that the " +
+				"providers are still picking up updates.",
+			_ => M.None,
+		};
 }
 
 /// <summary>

@@ -1027,6 +1027,7 @@ public class EditorTests
 						"2026121901",
 						Time,
 						"edit",
+						PublishReason.Meaning("edit"),
 						$"/zones/{zone.Id}/history/{ids[0]}",
 						M.None,
 						$"/zones/{zone.Id}/history/{ids[0]}/changes/{ids[1]}",
@@ -1035,6 +1036,7 @@ public class EditorTests
 						"2026121900",
 						Time,
 						"import",
+						PublishReason.Meaning("import"),
 						$"/zones/{zone.Id}/history/{ids[1]}",
 						$"/zones/{zone.Id}/history/{ids[1]}/restore",
 						M.None,
@@ -1087,16 +1089,19 @@ public class EditorTests
 			var page = (await HistoryPages.ViewAsync(zone.Id, 1, editor, Ct)).AssertOk();
 
 			// Assert
+			const string Meaning = "Changes made close together, each within 10 minutes of the one before.";
 			page.Run.AssertNone();
 			Assert.Equal(
 				[
 					new(
-						"6", "2026-12-19 12:19:00Z to 12:30:00Z", "3 edits",
+						"6", "2026-12-19 12:19:00Z to 12:30:00Z", "3 edits", Meaning,
 						$"{url}/6", M.None, $"{url}/6/changes/3", $"{url}/6/run"),
 					new(
-						"3", "2026-12-19 12:00:00Z to 12:08:54Z", "2 edits",
+						"3", "2026-12-19 12:00:00Z to 12:08:54Z", "2 edits", Meaning,
 						$"{url}/3", $"{url}/3/restore", $"{url}/3/changes/1", $"{url}/3/run"),
-					new("1", "2026-12-19 11:55:00Z", "import", $"{url}/1", $"{url}/1/restore", M.None, M.None),
+					new(
+						"1", "2026-12-19 11:55:00Z", "import", PublishReason.Meaning("import"),
+						$"{url}/1", $"{url}/1/restore", M.None, M.None),
 				],
 				page.Versions);
 		}
@@ -1120,6 +1125,22 @@ public class EditorTests
 
 			// Assert
 			Assert.Equal(["2 edits", reason, reason, "2 edits"], page.Versions.Select(x => x.Reason));
+		}
+
+		// a new reason would otherwise show with nothing to say what it means (#289)
+		[Fact]
+		public void Every_Reason_Has_A_Meaning()
+		{
+			// Arrange
+			var reasons = typeof(PublishReason).GetFields().Select(x => (string)x.GetRawConstantValue()!).ToList();
+
+			// Act
+			var meanings = reasons.Select(PublishReason.Meaning).ToList();
+
+			// Assert
+			Assert.NotEmpty(meanings);
+			Assert.All(meanings, x => x.AssertSome());
+			PublishReason.Meaning("something else").AssertNone();
 		}
 
 		[Fact]
