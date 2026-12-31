@@ -52,7 +52,7 @@ case "$1" in
             shift
         done
         exec nu /setup/setup.nu "$@" ;;
-    image) case "$3" in *:0.0.0) exit 1 ;; esac; exit 0 ;;
+    image) case "$3" in *:99.9.9) exit 1 ;; esac; exit 0 ;;
     pull) read -r reply; echo "manifest unknown, answer: [$reply]"; exit 1 ;;
 esac
 shift # compose
@@ -67,6 +67,7 @@ case "$*" in
     *version.bind) echo '"9.20"' ;;
     *test-alert) answer test sent ;;
     *"GET /version"*) answer http "$(printf 'HTTP/1.1 200 OK\r\n\r\n%s' "$VERSION")" ;;
+    "logs "*) cat /tmp/fake/log 2> /dev/null || true ;;
     stop | "up "*) echo " Container rivendell-app-1 $1" >&2 ;;
 esac
 END
@@ -237,7 +238,21 @@ $setup remote 2>&1 < /dev/null
 md5sum .env
 grep '^NTFY_TOKEN' .env
 $setup check 2>&1 < /dev/null
+echo '== secondaries'
+sed -i 's/^SECONDARIES=.*/SECONDARIES="192.0.2.8,192.0.2.9"/' .env
+$setup provider 192.0.2.7 2>&1 < /dev/null
+grep '^SECONDARIES' .env
+sed -i 's/^SECONDARIES=.*/SECONDARIES=""/' .env
+$setup check 2>&1 < /dev/null
+echo '== lost'
+rm v/wg/wg-rivendell.conf
+$setup check 2>&1 < /dev/null || echo failed
 '@
+Assert-That 'a provider is added inside the quotes of others, and none in them is a problem' `
+    ($told.secondaries -match '(?m)^SECONDARIES=192\.0\.2\.8,192\.0\.2\.9,192\.0\.2\.7$' -and
+    $told.secondaries -match 'PROBLEM: SECONDARIES in .env is empty') $told.secondaries
+Assert-That "check says that the tunnel's settings are missing" `
+    ($told.lost -match 'PROBLEM: v/wg/wg-rivendell.conf is missing' -and $told.lost -notmatch '(?m)^failed$') $told.lost
 Assert-That 'the remote lets a provider in, and says that the cloud firewall may need it too' `
     ($told.provider -match 'lets these in: .*, 192\.0\.2\.7\s+If your cloud provider''s firewall limits') $told.provider
 Assert-That 'the remote can be set up with nowhere to send alerts' `
@@ -276,7 +291,32 @@ rm /tmp/fake/states
 echo '== down'
 echo "peer $(($(date +%s) - 1000))" > /tmp/fake/handshake
 ./rv check 2>&1 < /dev/null || echo "ended with $?"
+rm /tmp/fake/handshake
+echo '== escapes'
+# this image's shell doesn't do as dash does, where echo reads \0 and a number as a byte, so this makes it
+sed '2i echo() { printf "%b\\n" "$*"; }' rv > dash
+echo '31-Dec-2026 17:42:33.685 client @0x1 192.0.2.1#53: request has invalid signature: TSIG \0033[2JEVIL: tsig verify failure (BADKEY)' > /tmp/fake/log
+sh dash check 2>&1 < /dev/null || echo "ended with $?"
+rm dash /tmp/fake/log
+echo '== unknown'
+: > /tmp/calls
+./rv bakcup 2>&1 < /dev/null || echo "ended with $?"
+echo '== help'
+for command in provider alerts; do ./rv $command --help 2>&1 < /dev/null; done
+./rv 2>&1 < /dev/null
+cat /tmp/calls
+echo '== zone'
+sed -i 's|^BF_TZ=.*|BF_TZ="Asia/Tokyo" # mine|' .env
+./rv backup > /dev/null 2>&1 < /dev/null
+cat /tmp/calls
 '@
+# whoever controls the remote chooses the name, and could hide what check says (#291)
+Assert-That "check prints a key's name from BIND's log as it is there" `
+    ($told.escapes -notmatch "`e" -and $told.escapes -match 'the key name \\0033\[2JEVIL') $told.escapes
+Assert-That 'a command that is not there fails' `
+    ($told.unknown -match 'There is no command bakcup' -and $told.unknown -match 'ended with 1') $told.unknown
+Assert-That 'asking for help only shows it' ($told.help -match 'ntfy-url' -and $told.help -match 'ADDRESS' -and $told.help -notmatch 'compose up') $told.help
+Assert-That 'the time zone is read without its quotes' ($told.zone -match 'TZ=Asia/Tokyo ') $told.zone
 Assert-That 'check finds nothing wrong with a machine that works' ($told.fine -match '(?m)^Everything here works\.$') $told.fine
 Assert-That 'check warns of a key that is in the wrong place' ($told.stray -match 'warning: copy.key is a key outside v/keys') $told.stray
 Assert-That 'which does not stop it from saying that it works' ($told.stray -match 'Everything here works, with 1 warning') $told.stray
@@ -286,6 +326,29 @@ Assert-That "check says that it couldn't look at the tunnel, and why" `
 Assert-That 'and not that it is down' ($told.blind -notmatch "isn't answering|Nothing has arrived") $told.blind
 Assert-That 'check finds a container that has stopped' ($told.stopped -match 'PROBLEM: app is exited' -and $told.stopped -match 'ended with 1') $told.stopped
 Assert-That 'check says that the remote is not answering' ($told.down -match "PROBLEM: The remote isn't answering") $told.down
+
+# rv and setup.nu each read .env, and a value that only one of them takes can stop an upgrade halfway, or a restore (#291)
+foreach ($machine in 'home', 'remote') {
+    $told = Invoke-Setup ("machine=$machine`n" + @'
+own=$(ip -4 -o addr show eth0 | sed 's|.*inet \([0-9.]*\).*|\1|')
+if [ $machine = home ]; then set -- --remote-key "$key" --remote-ip "$REMOTE"; else set -- --home-key "$key" --own-ip "$own"; fi
+$setup $machine "$@" $topic > /dev/null < /dev/null
+sed -i 's/^\([A-Z_]*\)=\(.*\)$/\1="\2"/' .env
+echo '== check'
+grep ROLE .env
+./rv check 2>&1 < /dev/null || echo "ended with $?"
+echo '== restorable'
+./rv upgrade "$VERSION" > /dev/null 2>&1 < /dev/null || echo "ended with $?"
+name=$(ls v/backup)
+grep VERSION= "v/backup/$name/.env"
+$setup restorable "$name" 2>&1 < /dev/null || echo "ended with $?"
+'@)
+    Assert-That "check finds nothing wrong with quotes in .env ($machine)" `
+        ($told.check -match "RIVENDELL_ROLE=""$machine""" -and $told.check -match '(?m)^Everything here works\.$') $told.check
+    Assert-That 'and an upgrade works, and its backup can be restored' `
+        ($told.restorable -match 'VERSION="' -and $told.restorable -match '(?m)^quay\.io/bfren/rivendell' -and
+        $told.restorable -notmatch 'ended with|(?m)^quay.*"') $told.restorable
+}
 
 Write-Host '== Test alerts' -ForegroundColor Cyan
 $told = Invoke-Setup @'
@@ -320,20 +383,21 @@ try() { # name, answer for the remote's version (or -), arguments
     ! grep '^compose \(stop\|up\)' /tmp/calls || echo 'TOUCHED'
 }
 $setup home --remote-key "$key" --remote-ip "$REMOTE" $topic > /dev/null < /dev/null
-try missing 'HTTP/1.1 200 OK\r\n\r\n0.0.0' 0.0.0
+try missing 'HTTP/1.1 200 OK\r\n\r\n99.9.9' 99.9.9
 try older - 99.0.0
 try old 'HTTP/1.1 404 Not Found\r\n\r\n' "$VERSION"
 try forged 'HTTP/1.1 200 OK\r\n\r\n0.0.1\033[2J' 99.0.0
-try silent '' 0.0.0
-try told '' 0.0.0 --remote-upgraded
+try silent '' 99.9.9
+try told '' 99.9.9 --remote-upgraded
+try back - 0.0.1 --remote-upgraded
 try option - "$VERSION" --verbos
 '@
-foreach ($name in 'missing', 'older', 'old', 'forged', 'silent', 'told', 'option') {
+foreach ($name in 'missing', 'older', 'old', 'forged', 'silent', 'told', 'back', 'option') {
     Assert-That "an upgrade that is refused changes and stops nothing ($name)" `
         ($told[$name] -match 'Nothing has been changed' -and $told[$name] -match '(?m)^refused$' -and $told[$name] -notmatch 'TOUCHED') $told[$name]
 }
 Assert-That 'a version that is not there is refused, and it shows why' `
-    ($told.missing -match '(?m)^Downloading rivendell-setup 0\.0\.0\.\.\. failed\nmanifest unknown.*\nThere is no version 0\.0\.0') $told.missing
+    ($told.missing -match '(?m)^Downloading rivendell-setup 99\.9\.9\.\.\. failed\nmanifest unknown.*\nThere is no version 99\.9\.9') $told.missing
 # a question from Compose would be hidden, and the upgrade would wait for an answer with Rivendell stopped (#145)
 Assert-That 'an upgrade never waits for an answer to what it hides' ($told.missing -match 'answer: \[\]') $told.missing
 Assert-That 'home is not upgraded before the remote' ($told.older -match "upgrade the remote first. It has $([regex]::Escape($version))\.") $told.older
@@ -347,7 +411,10 @@ Assert-That 'nor if the remote does not answer' `
     ($told.silent -match 'You need to upgrade the remote first' -and $told.silent -match 'add --remote-upgraded' -and
     $told.silent -notmatch 'There is no version') $told.silent
 Assert-That 'unless it is told that the remote has been upgraded' `
-    ($told.told -match 'There is no version 0\.0\.0' -and $told.told -notmatch 'upgrade the remote first') $told.told
+    ($told.told -match 'There is no version 99\.9\.9' -and $told.told -notmatch 'upgrade the remote first') $told.told
+# the app doesn't start with a newer version's database (#291)
+Assert-That 'an older version is refused, and it says how to go back' `
+    ($told.back -match '0\.0\.1 is older' -and $told.back -match './rv restore') $told.back
 Assert-That 'an option that is not there is refused' ($told.option -match 'There is no option --verbos') $told.option
 
 Write-Host '== Upgrading' -ForegroundColor Cyan
@@ -402,6 +469,20 @@ cat /tmp/calls
         $told.refusedcalls -match '(?ms)^compose stop$.*^compose up -d --wait$' -and $told.refusedcalls -notmatch 'upgrade --from-rv') `
         ($told.refused + $told.refusedcalls)
 }
+
+$told = Invoke-Setup @'
+$setup home --remote-key "$key" --remote-ip "$REMOTE" $topic > /dev/null < /dev/null
+sed -i 's/:51820/:443/' v/wg/wg-rivendell.conf
+echo '== port'
+$setup upgrade 2>&1 < /dev/null
+echo '# mine' >> v/wg/wg-rivendell.conf
+echo '== other'
+$setup upgrade 2>&1 < /dev/null
+grep Endpoint v/wg/wg-rivendell.conf
+'@
+Assert-That "an upgrade keeps the tunnel's port" ($told.port -notmatch 'Replaced' -and $told.other -match "$([regex]::Escape($remote)):443") $told.port
+Assert-That "and says what to do about other changes to the tunnel's settings" `
+    ($told.other -match 'If you had made other changes to it, make them again') $told.other
 
 Write-Host '== Backups' -ForegroundColor Cyan
 $told = Invoke-Setup @'

@@ -5,10 +5,14 @@
 
 cd "$(dirname "$0")" || exit 1
 
-# A setting in .env. Docker Compose takes the last one, if it is there twice
-get() { sed -n "s/^$1=//p" .env 2> /dev/null | tail -n 1 | tr -d '[:space:]'; }
+# A setting in .env, without quotes or a comment. Docker Compose takes the last one, if it is there twice
+get() { sed -n "s/^$1=//p" .env 2> /dev/null | tail -n 1 | sed 's/[[:space:]]#.*//' | tr -d "[:space:]\"'"; }
 
-stop() { echo "$*" >&2; exit 1; }
+# For anything that isn't written here. In some shells, echo turns \0 and a number into a byte, so a key's name in BIND's
+# log, which whoever controls the remote can choose, could send codes to the terminal (#291)
+say() { printf '%s\n' "$*"; }
+
+stop() { say "$*" >&2; exit 1; }
 
 version=$(get RIVENDELL_VERSION)
 image=quay.io/bfren/rivendell-setup:$version
@@ -30,11 +34,11 @@ verbose=
 tty=
 use_terminal() { [ -t 0 ] && [ -t 1 ] && tty=-it; }
 
-good() { echo "ok:      $*"; }
-warn() { echo "warning: $*"; warnings=$((warnings + 1)); }
-bad() { echo "PROBLEM: $*"; problems=$((problems + 1)); }
+good() { say "ok:      $*"; }
+warn() { say "warning: $*"; warnings=$((warnings + 1)); }
+bad() { say "PROBLEM: $*"; problems=$((problems + 1)); }
 # for anything that this couldn't look at, which says nothing about whether it works (#88)
-unsure() { echo "unknown: $*"; unknown=$((unknown + 1)); }
+unsure() { say "unknown: $*"; unknown=$((unknown + 1)); }
 
 things() { if [ "$1" = 1 ]; then echo "1 $2"; else echo "$1 $2s"; fi; }
 
@@ -66,11 +70,11 @@ check() {
 check_files() {
     # it fails only if it couldn't look
     if files=$(setup check); then
-        echo "$files"
-        problems=$((problems + $(echo "$files" | grep -c '^PROBLEM:')))
-        warnings=$((warnings + $(echo "$files" | grep -c '^warning:')))
+        say "$files"
+        problems=$((problems + $(say "$files" | grep -c '^PROBLEM:')))
+        warnings=$((warnings + $(say "$files" | grep -c '^warning:')))
     else
-        [ -z "$files" ] || echo "$files"
+        [ -z "$files" ] || say "$files"
         unsure "The files couldn't be checked. The reason is above."
     fi
 }
@@ -168,7 +172,7 @@ ask_home() {
         unsure "Home couldn't be asked. The reason is above."
         return 1
     fi
-    answer=$(echo "$answer" | grep -v '^;')
+    answer=$(say "$answer" | grep -v '^;')
     return 0
 }
 
@@ -179,7 +183,7 @@ check_home() {
         unsure "BIND's log couldn't be read. The reason is above."
         return
     fi
-    found=$(echo "$log" | awk '
+    found=$(say "$log" | awk '
         # who asked, and for which zone: a provider asks for every zone from the same address
         function asked(line) { sub(/#.*/, "", line); sub(/.* /, "", line); return line " " zone($0) }
         function zone(line) { sub(/^[^\047]*\047/, "", line); sub(/\/.*/, "", line); return line }
@@ -275,6 +279,12 @@ upgrade() {
     done
     [ -n "$to" ] || stop "Say which version, such as: ./rv upgrade 0.3.0
 They are listed here: https://github.com/bfren/rivendell/releases"
+    # the app doesn't start with a database that a newer version has changed (#291)
+    if [ "$to" != "$version" ] && [ "$(printf '%s\n' "$to" "$version" | sort -V | head -n 1)" = "$to" ]; then
+        stop "$to is older than $version, which is here. To go back to it, restore the backup from before you upgraded:
+    ./rv restore NAME
+They are listed in v/backup. Nothing has been changed."
+    fi
     [ "$role" = remote ] || remote_first "$to"
     image=quay.io/bfren/rivendell-setup:$to
     fetch "$image" || stop "There is no version $to, or it couldn't be downloaded. Nothing has been changed."
@@ -422,6 +432,13 @@ main() {
         stop "RIVENDELL_VERSION or RIVENDELL_ROLE is missing from .env in $PWD, or this user can't read it.
 If .env has gone, copy it back from the newest folder in v/backup."
     fi
+    # before the commands, because some start Rivendell once setup has ended well
+    for each in "$@"; do
+        case "$each" in -h | --help)
+            case "$1" in home | remote | provider | alerts) setup "$1" --help ;; *) setup ;; esac
+            return ;;
+        esac
+    done
     case "${1:-help}" in
         home | remote) use_terminal; setup "$@" ;;
         provider)
@@ -438,7 +455,8 @@ If .env has gone, copy it back from the newest folder in v/backup."
         backup) setup backup --alone ;;
         restore) restore "$2" ;;
         upgrade) shift; upgrade "$@" ;;
-        *) setup ;;
+        help) setup ;;
+        *) stop "There is no command $1. To see them all: ./rv" ;;
     esac
 }
 
