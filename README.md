@@ -302,4 +302,4 @@ Nothing at home by hand: it backs up everything each day, and before each upgrad
 
 ## Copyright
 
-> Copyright (c) 2026 [bfren](https://bfren.dev) (unless otherwise stated)
+> Copyright (c) 2026-2027 [bfren](https://bfren.dev) (unless otherwise stated)
