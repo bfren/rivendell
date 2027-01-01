@@ -4,6 +4,10 @@ All notable changes to Rivendell are listed here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+### Changed
+
+- The icon in the browser's tab is slightly larger and sharper ([#301](https://github.com/bfren/rivendell/issues/301)).
+
 ## [0.11.5] - 2026-12-31
 
 ### Changed
