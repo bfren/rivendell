@@ -25,3 +25,7 @@ deploy/**/*.env
 
 # what is mounted in the containers: keys, the database, zone files and signed copies
 /deploy/*/v/
+
+# personal Claude Code files: only the shared settings are tracked
+.claude/*
+!.claude/settings.json
