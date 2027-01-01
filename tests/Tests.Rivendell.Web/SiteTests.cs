@@ -296,7 +296,7 @@ public sealed class SiteTests : IAsyncLifetime
 
 		// Assert
 		Assert.Matches(
-			"<footer[^>]*>\\s*<div[^>]*>copyright &copy; 2026 <a href=\"https://github.com/bfren/rivendell\">bfren</a><br>"
+			"<footer[^>]*>\\s*<div[^>]*>copyright &copy; 2026-2027 <a href=\"https://github.com/bfren/rivendell\">bfren</a><br>"
 			+ $"Rivendell {Regex.Escape(version)}</div>",
 			page);
 	}
