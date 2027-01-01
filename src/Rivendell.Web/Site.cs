@@ -58,7 +58,7 @@ internal static class Site
 			ctx.Response.Headers.ContentSecurityPolicy =
 				"default-src 'self'; " +
 				"style-src 'self' 'sha256-joSEFQxNP/YPSHBwvdMoFOBn6oBismxd5Q/8qkYRXo0=' " +
-				"'sha256-iU4bNp1DjFd1Q7xtx9z2yglhjgJxfviOx3kGRn/QvUs='; " +
+				"'sha256-Vl8Lp8nxHRSZDv80lja4IirbB9oF0ZbpXTaKgROW5rw='; " +
 				"img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'";
 			return next(ctx);
 		}));
