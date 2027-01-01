@@ -1,4 +1,6 @@
-# <picture><source media="(prefers-color-scheme: dark)" srcset="docs/logo/logo-dark.svg"><img src="docs/logo/logo-light.svg" alt="Rivendell" height="64"></picture>
+# Rivendell
+
+![Rivendell: self-hosted DNS, published safely](docs/logo/banner.png)
 
 Self-host your DNS safely at home, and publish it to public nameservers.
 
