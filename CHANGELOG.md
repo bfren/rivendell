@@ -4,9 +4,34 @@ All notable changes to Rivendell are listed here. The format follows [Keep a Cha
 
 ## [Unreleased]
 
+## [0.12.0] - 2027-01-01
+
+### Added
+
+- `./rv delete NAME` deletes one backup, after asking if you are sure. The **Backups** page has the command for each, beside the one that restores it ([#296](https://github.com/bfren/rivendell/issues/296)).
+- The **Backups** page says why each backup was made: on schedule, by hand, or before an upgrade or a restore. Those from earlier versions have no reason ([#295](https://github.com/bfren/rivendell/issues/295)).
+- In a zone's **History**, each reason has a tooltip that says what it means. On a touch screen, tap the reason to see it ([#289](https://github.com/bfren/rivendell/issues/289)).
+
 ### Changed
 
+- The **Backups** page says how long backups are kept, and how to change that. If you change `BACKUP_KEEP_FOR`, run `docker compose up -d --wait` at home, so that the page shows the new time ([#287](https://github.com/bfren/rivendell/issues/287)).
+- `./rv upgrade` refuses a version older than the one you have, and says how to go back with `./rv restore`. The app doesn't start with a newer version's database ([#291](https://github.com/bfren/rivendell/issues/291)).
+- `./rv` fails if you give it a command that doesn't exist, and `--help` after a command only shows help. Before, `./rv provider --help` and `./rv alerts --help` went on to start Rivendell ([#291](https://github.com/bfren/rivendell/issues/291)).
+- Rivendell runs on [Merlin 1.0.0](https://github.com/bfren/merlin/releases/tag/v1.0.0), [Wrap 3.0.0](https://github.com/bfren/wrap/releases/tag/v3.0.0) and [Tabler 1.8.8](https://github.com/tabler/tabler/releases/tag/%40tabler/core%401.8.8). None of them is a prerelease now ([#307](https://github.com/bfren/rivendell/issues/307)).
 - The logo matches my other projects': the dot is amber, and the name has a capital letter. The icon in the browser's tab is larger and sharper ([#301](https://github.com/bfren/rivendell/issues/301)).
+
+### Fixed
+
+- If `BACKUP_KEEP_FOR` has no unit, such as `28`, backups are kept for 28 days, and `./rv check` warns you. Before, all but the newest 7 were deleted ([#288](https://github.com/bfren/rivendell/issues/288)).
+- The [deployment guide](deploy/README.md#backups) says which units `BACKUP_KEEP_FOR` takes: `hr`, `day` or `wk`, with no space before them ([#293](https://github.com/bfren/rivendell/issues/293)).
+- Settings in `.env` can have quotes, and `BACKUP_KEEP_FOR` can have spaces around its `=`, as Docker Compose allows. Before, quotes around `BF_TZ` gave backups names in UTC, and `./rv provider` broke a quoted `SECONDARIES` ([#287](https://github.com/bfren/rivendell/issues/287), [#291](https://github.com/bfren/rivendell/issues/291)).
+- An upgrade at home keeps the tunnel's port, if yours isn't 51820. It says to make any other changes of your own to `wg-rivendell.conf` again ([#291](https://github.com/bfren/rivendell/issues/291)).
+- `./rv check` on the remote says when `wg-rivendell.conf` is missing. Before, it ended with an error ([#291](https://github.com/bfren/rivendell/issues/291)).
+- If deleting a backup is cut off, what is left of it is no longer listed as a backup ([#296](https://github.com/bfren/rivendell/issues/296)).
+
+### Security
+
+- `./rv check` prints the name of a key from BIND's log exactly as it is. Before, in some shells, someone who controlled the remote could use that name to send control codes to your terminal ([#291](https://github.com/bfren/rivendell/issues/291)).
 
 ## [0.11.5] - 2026-12-31
 
@@ -310,7 +335,8 @@ The first release. Versions before 1.0 may change without notice. It runs on Mer
 - `deploy/` has the files to run the relay on galadriel, and WireGuard, BIND (`quay.io/bfren/bind:1.0`) and the app at home (#34, #36, #45). See [deploy/README.md](deploy/README.md).
 - Publishing a release builds the `rivendell`, `rivendell-relay` and `rivendell-tunnel` images for amd64 and arm64, and pushes them to Quay.io and Docker Hub. The compose files in `deploy/` use them, pinned to the version (#61).
 
-[Unreleased]: https://github.com/bfren/rivendell/compare/v0.11.5...HEAD
+[Unreleased]: https://github.com/bfren/rivendell/compare/v0.12.0...HEAD
+[0.12.0]: https://github.com/bfren/rivendell/compare/v0.11.5...v0.12.0
 [0.11.5]: https://github.com/bfren/rivendell/compare/v0.11.4...v0.11.5
 [0.11.4]: https://github.com/bfren/rivendell/compare/v0.11.3...v0.11.4
 [0.11.3]: https://github.com/bfren/rivendell/compare/v0.11.2...v0.11.3
